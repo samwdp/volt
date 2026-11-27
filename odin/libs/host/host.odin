@@ -12,6 +12,9 @@ User_Library :: struct {
 	abi_version: u32,
 	// Owned by the User Library; valid until `unload`.
 	packages:    []sdk.Package,
+	// Optional exports: empty when the library does not export them.
+	languages:   []sdk.Language,
+	themes:      []sdk.Theme,
 }
 
 Library_Not_Found :: struct {
@@ -60,7 +63,20 @@ load :: proc(path: string) -> (lib: User_Library, err: Load_Error) {
 	count: c.size_t
 	packages := (sdk.Packages_Proc)(packages_ptr)(&count)
 
-	return {handle = handle, abi_version = found, packages = packages[:count]}, nil
+	lib = {
+		handle      = handle,
+		abi_version = found,
+		packages    = packages[:count],
+	}
+	if address, has := dynlib.symbol_address(handle, sdk.LANGUAGES_SYMBOL); has {
+		languages := (sdk.Languages_Proc)(address)(&count)
+		lib.languages = languages[:count]
+	}
+	if address, has := dynlib.symbol_address(handle, sdk.THEMES_SYMBOL); has {
+		themes := (sdk.Themes_Proc)(address)(&count)
+		lib.themes = themes[:count]
+	}
+	return lib, nil
 }
 
 unload :: proc(lib: ^User_Library) {

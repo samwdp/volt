@@ -104,6 +104,14 @@ draw_text :: proc(s: ^Shell, x, y: f32, line: string) {
 	sdl.RenderDebugText(s.renderer, x, y, c_line)
 }
 
+// Like `draw_text`, with a color as 0xRRGGBBAA.
+draw_text_colored :: proc(s: ^Shell, x, y: f32, line: string, rgba: u32) {
+	c_line := strings.clone_to_cstring(line)
+	defer delete(c_line)
+	sdl.SetRenderDrawColor(s.renderer, u8(rgba >> 24), u8(rgba >> 16), u8(rgba >> 8), u8(rgba))
+	sdl.RenderDebugText(s.renderer, x, y, c_line)
+}
+
 present :: proc(s: ^Shell) -> bool {
 	return sdl.RenderPresent(s.renderer) && s.running
 }

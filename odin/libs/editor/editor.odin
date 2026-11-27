@@ -9,6 +9,7 @@ import "libs:command_stream"
 import "libs:input"
 import "libs:model"
 import "libs:process"
+import "libs:syntax"
 
 SCRATCH_NAME :: "*scratch*"
 
@@ -20,6 +21,7 @@ Editor :: struct {
 	keymap:    []Binding,
 	processes: process.Process_Registry,
 	stream:    command_stream.Stream,
+	syntax:    syntax.Service,
 }
 
 // Boots with the Default Workspace and a focused Scratch Buffer in its Pane, in Normal mode.
@@ -35,6 +37,7 @@ init :: proc(e: ^Editor, allocator := context.allocator) {
 }
 
 destroy :: proc(e: ^Editor) {
+	syntax.destroy(&e.syntax)
 	process.destroy(&e.processes)
 	model.destroy(&e.model)
 }
@@ -55,6 +58,7 @@ handle_input :: proc(e: ^Editor, event: input.Event) {
 		}
 		handle_chord(e, &focused.text, ev)
 	}
+	refresh_highlight(e, focused)
 }
 
 focused_buffer :: proc(e: ^Editor) -> ^model.Buffer {
@@ -108,6 +112,10 @@ open_file :: proc(e: ^Editor, path: string) -> bool {
 	b := model.find_buffer(workspace, id)
 	b.path = strings.clone(path, e.model.allocator)
 	buffer.load(&b.text, string(data))
+	if language, found := syntax.language_for_path(&e.syntax, path); found {
+		b.language = language
+		refresh_highlight(e, b)
+	}
 	return model.focus_buffer(workspace, id)
 }
 

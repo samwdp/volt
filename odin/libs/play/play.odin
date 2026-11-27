@@ -25,12 +25,13 @@ open :: proc() -> (p: Play, ok: bool) {
 }
 
 // Like `open`, but boots through the User Library at `path` the way `volt` does.
-open_with_user_library :: proc(path: string) -> (p: Play, err: app.Open_Error) {
+// `grammar_dir` overrides where tree-sitter grammars are loaded from (default: the installed ones).
+open_with_user_library :: proc(path: string, grammar_dir := "") -> (p: Play, err: app.Open_Error) {
 	options := shell.DEFAULT_OPTIONS
 	options.title = "Volt Play"
 	options.hidden = true
 
-	p.app = app.open(options, path) or_return
+	p.app = app.open(options, path, grammar_dir) or_return
 	if !app.frame(&p.app) {
 		app.close(&p.app)
 		return {}, app.Shell_Open_Failed{}
@@ -91,6 +92,21 @@ write_fixture :: proc(name, contents: string) -> (path: string, ok: bool) {
 	}
 	path = strings.join({dir, name}, "/")
 	if os.write_entire_file(path, contents) != nil {
+		delete(path)
+		return "", false
+	}
+	return path, true
+}
+
+// An empty directory named `name` in the shared fixture directory. Returns the path; caller owns it.
+fixture_dir :: proc(name: string) -> (path: string, ok: bool) {
+	temp, temp_err := os.temp_directory(context.allocator)
+	if temp_err != nil {
+		return "", false
+	}
+	defer delete(temp)
+	path = strings.join({temp, "volt-play", name}, "/")
+	if err := os.make_directory_all(path); err != nil && err != .Exist {
 		delete(path)
 		return "", false
 	}
