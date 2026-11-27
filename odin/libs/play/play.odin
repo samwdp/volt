@@ -5,6 +5,7 @@ package play
 import "core:os"
 import "core:strings"
 import "core:testing"
+import "core:time"
 import "libs:app"
 import "libs:buffer"
 import "libs:editor"
@@ -259,6 +260,94 @@ assert_buffer_slice :: proc(
 		end,
 		expected,
 		actual,
+		loc = loc,
+	)
+}
+
+// Launches an External Command through Process Launch and focuses its Command Stream Popup.
+launch_external_command :: proc(
+	p: ^Play,
+	program: string,
+	args: []string,
+) -> (
+	id: editor.Owned_Process_Id,
+	ok: bool,
+) {
+	id = editor.launch_external_command(&p.app.editor, program, args) or_return
+	ok = app.frame(&p.app)
+	return
+}
+
+// Pumps frames until the focused Command Stream contains `text`, or `timeout` elapses.
+wait_for_stream :: proc(p: ^Play, text: string, timeout: time.Duration) -> bool {
+	start := time.now()
+	for time.since(start) < timeout {
+		if !app.frame(&p.app) {
+			return false
+		}
+		focused := editor.focused_buffer(&p.app.editor)
+		if focused != nil {
+			actual := buffer.contents(&focused.text)
+			defer delete(actual)
+			if strings.contains(actual, text) {
+				return true
+			}
+		}
+		time.sleep(10 * time.Millisecond)
+	}
+	return false
+}
+
+// Pumps frames until the Owned Process has exited, or `timeout` elapses.
+wait_owned_process :: proc(p: ^Play, id: editor.Owned_Process_Id, timeout: time.Duration) -> bool {
+	start := time.now()
+	for time.since(start) < timeout {
+		if !app.frame(&p.app) {
+			return false
+		}
+		if editor.owned_process_exited(&p.app.editor, id) {
+			return true
+		}
+		time.sleep(10 * time.Millisecond)
+	}
+	return false
+}
+
+assert_popup_focus :: proc(t: ^testing.T, p: ^Play, loc := #caller_location) {
+	testing.expect(t, editor.popup_focused(&p.app.editor), "Popup should be focused", loc = loc)
+	focused := editor.focused_buffer(&p.app.editor)
+	testing.expect(t, focused != nil, "Command Stream should be focused", loc = loc)
+	if focused == nil {
+		return
+	}
+	testing.expect(t, focused.kind == .Command_Stream, "focused Buffer should be the Command Stream", loc = loc)
+}
+
+assert_stream_text :: proc(t: ^testing.T, p: ^Play, expected: string, loc := #caller_location) {
+	assert_popup_focus(t, p, loc)
+	assert_buffer_text(t, p, expected, loc)
+}
+
+assert_owned_process_running :: proc(
+	t: ^testing.T,
+	p: ^Play,
+	id: editor.Owned_Process_Id,
+	loc := #caller_location,
+) {
+	testing.expect(t, editor.owned_process_running(&p.app.editor, id), "Owned Process should be registered and running", loc = loc)
+}
+
+assert_owned_process_completed :: proc(
+	t: ^testing.T,
+	p: ^Play,
+	id: editor.Owned_Process_Id,
+	exit_code: int,
+	loc := #caller_location,
+) {
+	testing.expect(
+		t,
+		editor.owned_process_completed(&p.app.editor, id, exit_code),
+		"Owned Process should be registered and completed",
 		loc = loc,
 	)
 }

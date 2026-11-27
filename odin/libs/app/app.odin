@@ -69,6 +69,7 @@ frame :: proc(a: ^App) -> bool {
 	for event in events {
 		editor.handle_input(&a.editor, event)
 	}
+	editor.poll_streams(&a.editor)
 
 	shell.begin_frame(&a.shell)
 	draw_focused_buffer(a)

@@ -1,5 +1,5 @@
 // Package model is the EditorModel: Window -> Workspace -> Pane/Popup -> Buffer.
-// Popups are not modelled yet; Panes and Buffers are enough for Scratch editing.
+// Popup is the overlay that holds a Command Stream. Picker Minor Mode comes later.
 package model
 
 import "base:runtime"
@@ -14,6 +14,7 @@ NO_BUFFER :: Buffer_Id(0)
 Buffer_Kind :: enum {
 	Scratch,
 	File,
+	Command_Stream,
 }
 
 Buffer :: struct {
@@ -29,6 +30,14 @@ Pane :: struct {
 	buffer: Buffer_Id,
 }
 
+// Overlay above the Panes. Focused while a Command Stream is showing.
+Popup :: struct {
+	open:    bool,
+	focused: bool,
+	title:   string,
+	buffer:  Buffer_Id,
+}
+
 Workspace :: struct {
 	id:          Workspace_Id,
 	name:        string,
@@ -38,6 +47,7 @@ Workspace :: struct {
 	panes:       [dynamic]Pane,
 	active_pane: int,
 	next_buffer: Buffer_Id,
+	popup:       Popup,
 }
 
 Window :: struct {
@@ -71,6 +81,9 @@ destroy :: proc(m: ^EditorModel) {
 		delete(workspace.buffers)
 		delete(workspace.panes)
 		delete(workspace.name, m.allocator)
+		if len(workspace.popup.title) > 0 {
+			delete(workspace.popup.title, m.allocator)
+		}
 	}
 	delete(m.window.workspaces)
 	m^ = {}
@@ -117,6 +130,27 @@ find_file_buffer :: proc(w: ^Workspace, path: string) -> ^Buffer {
 	return nil
 }
 
+// Opens `id` in the Popup and focuses it. The Pane underneath stays as it was.
+open_popup :: proc(m: ^EditorModel, w: ^Workspace, title: string, id: Buffer_Id) -> bool {
+	if w == nil || find_buffer(w, id) == nil {
+		return false
+	}
+	if len(w.popup.title) > 0 {
+		delete(w.popup.title, m.allocator)
+	}
+	w.popup = {
+		open    = true,
+		focused = true,
+		title   = strings.clone(title, m.allocator),
+		buffer  = id,
+	}
+	return true
+}
+
+popup_focused :: proc(w: ^Workspace) -> bool {
+	return w != nil && w.popup.open && w.popup.focused
+}
+
 // Shows the buffer in the workspace's active Pane.
 focus_buffer :: proc(w: ^Workspace, id: Buffer_Id) -> bool {
 	pane := active_pane(w)
@@ -136,11 +170,14 @@ find_buffer :: proc(w: ^Workspace, id: Buffer_Id) -> ^Buffer {
 	return nil
 }
 
-// The Buffer shown in the active Pane of the active Workspace, or nil.
+// The Buffer shown in the focused Popup, or else the active Pane of the active Workspace.
 focused_buffer :: proc(m: ^EditorModel) -> ^Buffer {
 	w := active_workspace(m)
 	if w == nil {
 		return nil
+	}
+	if w.popup.open && w.popup.focused {
+		return find_buffer(w, w.popup.buffer)
 	}
 	pane := active_pane(w)
 	if pane == nil || pane.buffer == NO_BUFFER {
