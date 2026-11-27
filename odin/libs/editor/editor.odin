@@ -59,6 +59,7 @@ init :: proc(e: ^Editor, allocator := context.allocator) {
 }
 
 destroy :: proc(e: ^Editor) {
+	quit(e)
 	delete(e.keymap)
 	delete(e.commands)
 	delete(e.hook_bindings)

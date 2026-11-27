@@ -47,6 +47,7 @@ Action :: enum {
 	Workspace_Next,
 	Workspace_Previous,
 	Workspace_Switch,
+	Workspace_Close,
 	Dock_Toggle,
 	Dock_Focus,
 	Dock_Leave,

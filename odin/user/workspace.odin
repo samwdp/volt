@@ -11,12 +11,14 @@ workspace_specs := [?]Command_Spec {
 	{"workspace.next", "Switch to the next Project Workspace", "workspace_next"},
 	{"workspace.previous", "Switch to the previous Project Workspace", "workspace_previous"},
 	{"workspace.switch", "Pick an open Workspace to switch to", "workspace_switch"},
+	{"workspace.close", "Close the active Project Workspace and its Owned Processes", "workspace_close"},
 }
 
 @(private)
 workspace_key_bindings := [?]sdk.Key_Binding {
 	{chord = "g t", command = "workspace.next", scope = .Workspace, vim_mode = .Normal},
 	{chord = "g T", command = "workspace.previous", scope = .Workspace, vim_mode = .Normal},
+	{chord = "g x", command = "workspace.close", scope = .Workspace, vim_mode = .Normal},
 }
 
 @(private)
