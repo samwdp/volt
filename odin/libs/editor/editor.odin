@@ -81,6 +81,7 @@ handle_input :: proc(e: ^Editor, event: input.Event) {
 	// A command may have created Buffers or changed focus: re-resolve the focused Buffer.
 	if focused = model.focused_buffer(&e.model); focused != nil {
 		refresh_highlight(e, focused)
+		refresh_git_fringe(e, focused)
 	}
 }
 
@@ -153,6 +154,7 @@ open_file :: proc(e: ^Editor, path: string) -> bool {
 		b.language = language
 		refresh_highlight(e, b)
 	}
+	refresh_git_fringe(e, b)
 	return model.focus_buffer(workspace, id)
 }
 
@@ -310,5 +312,9 @@ save_focused :: proc(e: ^Editor) -> bool {
 		return false
 	}
 	contents := buffer.contents(&focused.text, context.temp_allocator)
-	return os.write_entire_file(focused.path, contents) == nil
+	if os.write_entire_file(focused.path, contents) != nil {
+		return false
+	}
+	refresh_git_observables(e, focused)
+	return true
 }

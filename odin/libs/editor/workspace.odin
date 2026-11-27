@@ -47,6 +47,10 @@ dock_focused :: proc(e: ^Editor) -> bool {
 // --- Workspaces -----------------------------------------------------------------------------
 
 // Cycles through Project Workspaces only; the Default Workspace is not part of the cycle.
+active_workspace :: proc(e: ^Editor) -> ^model.Workspace {
+	return model.active_workspace(&e.model)
+}
+
 cycle_project_workspace :: proc(e: ^Editor, forward: bool) -> bool {
 	return model.cycle_project_workspace(&e.model, forward)
 }

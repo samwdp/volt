@@ -2,15 +2,19 @@
 // Input goes through the shell's SDL event queue; asserts read explicit observables.
 package play
 
+import "core:fmt"
 import "core:os"
+import "core:path/filepath"
 import "core:strings"
 import "core:testing"
 import "core:time"
 import "libs:app"
 import "libs:buffer"
 import "libs:editor"
+import "libs:git"
 import "libs:host"
 import "libs:input"
+import "libs:model"
 import "libs:shell"
 
 Play :: struct {
@@ -69,6 +73,142 @@ assert_package_active :: proc(t: ^testing.T, p: ^Play, name: string, loc := #cal
 		}
 	}
 	testing.expectf(t, false, "package %q should be active", name, loc = loc)
+}
+
+// Activates an opt-in User Library package and reinstalls Plugin commands/keybindings.
+activate_package :: proc(p: ^Play, name: string) -> bool {
+	if host.activate_package(&p.app.plugins, p.app.user.packages, name) != nil {
+		return false
+	}
+	editor.install_plugins(&p.app.editor, &p.app.plugins)
+	return app.frame(&p.app)
+}
+
+// Opens `root` as a Project Workspace and focuses it.
+open_project_workspace :: proc(p: ^Play, root: string) -> bool {
+	return editor.open_project_workspace(&p.app.editor, root) && app.frame(&p.app)
+}
+
+assert_project_workspace :: proc(t: ^testing.T, p: ^Play, root: string, loc := #caller_location) {
+	workspace := editor.active_workspace(&p.app.editor)
+	testing.expect(t, workspace != nil, "a Workspace should be active", loc = loc)
+	if workspace == nil {
+		return
+	}
+	testing.expect(t, !workspace.is_default, "active Workspace should be a Project Workspace", loc = loc)
+	expected := model.normalize_path(root, context.temp_allocator)
+	testing.expectf(
+		t,
+		workspace.root == expected,
+		"Project Workspace root: expected %q, got %q",
+		expected,
+		workspace.root,
+		loc = loc,
+	)
+}
+
+assert_focus_git_status :: proc(t: ^testing.T, p: ^Play, loc := #caller_location) {
+	focused := editor.focused_buffer(&p.app.editor)
+	testing.expect(t, focused != nil, "a Buffer should be focused", loc = loc)
+	if focused == nil {
+		return
+	}
+	testing.expect(t, focused.kind == .Git_Status, "focused Buffer should be git status", loc = loc)
+	testing.expectf(t, focused.name == "*git-status*", "git status Buffer name: got %q", focused.name, loc = loc)
+}
+
+assert_git_fringe :: proc(
+	t: ^testing.T,
+	p: ^Play,
+	line: int,
+	expected: model.Git_Fringe_Kind,
+	loc := #caller_location,
+) {
+	focused := editor.focused_buffer(&p.app.editor)
+	testing.expect(t, focused != nil, "a Buffer should be focused", loc = loc)
+	if focused == nil {
+		return
+	}
+	actual := editor.git_fringe_kind(focused, line)
+	testing.expectf(
+		t,
+		actual == expected,
+		"git fringe line %d: expected %v, got %v",
+		line,
+		expected,
+		actual,
+		loc = loc,
+	)
+}
+
+assert_buffer_contains :: proc(t: ^testing.T, p: ^Play, needle: string, loc := #caller_location) {
+	focused := editor.focused_buffer(&p.app.editor)
+	testing.expect(t, focused != nil, "a Buffer should be focused", loc = loc)
+	if focused == nil {
+		return
+	}
+	actual := buffer.contents(&focused.text)
+	defer delete(actual)
+	testing.expectf(
+		t,
+		strings.contains(actual, needle),
+		"buffer should contain %q, got %q",
+		needle,
+		actual,
+		loc = loc,
+	)
+}
+
+assert_buffer_not_contains :: proc(t: ^testing.T, p: ^Play, needle: string, loc := #caller_location) {
+	focused := editor.focused_buffer(&p.app.editor)
+	testing.expect(t, focused != nil, "a Buffer should be focused", loc = loc)
+	if focused == nil {
+		return
+	}
+	actual := buffer.contents(&focused.text)
+	defer delete(actual)
+	testing.expectf(
+		t,
+		!strings.contains(actual, needle),
+		"buffer should not contain %q, got %q",
+		needle,
+		actual,
+		loc = loc,
+	)
+}
+
+// A committed git Worktree under the shared fixture directory. Caller owns `root` and `path`.
+make_git_worktree :: proc(name, contents: string) -> (root, path: string, ok: bool) {
+	stamp := time.to_unix_nanoseconds(time.now())
+	dir_name := fmt.aprintf("git-wt-%s-%d", filepath.stem(name), stamp)
+	defer delete(dir_name)
+	root = fixture_dir(dir_name) or_return
+	path = strings.join({root, name}, "/")
+	if os.write_entire_file(path, contents) != nil {
+		delete(path)
+		delete(root)
+		return "", "", false
+	}
+	if !git_setup(root, name) {
+		os.remove_all(root)
+		delete(path)
+		delete(root)
+		return "", "", false
+	}
+	return root, path, true
+}
+
+@(private)
+git_setup :: proc(root, name: string) -> bool {
+	return git.run(root, []string{"init", "-q", "-b", "main"}) &&
+		git.run(root, []string{"config", "user.email", "volt@example.com"}) &&
+		git.run(root, []string{"config", "user.name", "Volt Tests"}) &&
+		git.run(root, []string{"add", name}) &&
+		git.run(root, []string{"commit", "-qm", "init"})
+}
+
+remove_tree :: proc(path: string) -> bool {
+	return os.remove_all(path) == nil
 }
 
 // Runs the Plugin command `name` through command dispatch, then one frame. False if unknown.

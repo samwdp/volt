@@ -3,6 +3,7 @@ package process
 
 import "base:runtime"
 import "core:strings"
+import "core:time"
 import win32 "core:sys/windows"
 
 // Primary key of an Owned Process in the Process Registry.
@@ -89,6 +90,44 @@ launch_terminal :: proc(
 	} else {
 		return launch_pty_windows(r, spec, cols, rows)
 	}
+}
+
+// Runs `program` to completion and returns combined stdout/stderr. Not an Owned Process.
+capture :: proc(
+	program: string,
+	args: []string,
+	timeout := 10 * time.Second,
+	allocator := context.allocator,
+) -> (
+	text: string,
+	exit_code: int,
+	ok: bool,
+) {
+	r: Process_Registry
+	init(&r, allocator)
+	defer destroy(&r)
+	id := launch(&r, {program = program, args = args}) or_return
+	builder := strings.builder_make(allocator)
+	start := time.now()
+	for time.since(start) < timeout {
+		chunk := drain(&r, id, allocator) or_return
+		if len(chunk) > 0 {
+			strings.write_string(&builder, chunk)
+			delete(chunk, allocator)
+		}
+		_, exited, code, found := query(&r, id)
+		if found && exited {
+			chunk = drain(&r, id, allocator) or_return
+			if len(chunk) > 0 {
+				strings.write_string(&builder, chunk)
+				delete(chunk, allocator)
+			}
+			return strings.to_string(builder), code, true
+		}
+		time.sleep(5 * time.Millisecond)
+	}
+	strings.builder_destroy(&builder)
+	return "", -1, false
 }
 
 // Reads newly available stdout and stderr and updates the exited flag. `text` is owned by the caller.

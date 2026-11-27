@@ -19,6 +19,14 @@ Buffer_Kind :: enum {
 	Terminal,
 	// An oil listing of the directory at path: one entry per line, directories end in /.
 	Directory,
+	Git_Status,
+}
+
+Git_Fringe_Kind :: enum {
+	None,
+	Added,
+	Modified,
+	Removed,
 }
 
 // A highlighted byte range [start, end) and its theme token (a view into User Library memory).
@@ -42,6 +50,8 @@ Buffer :: struct {
 	highlights:       [dynamic]Highlight_Span,
 	// Hash of the text `highlights` was computed from.
 	highlight_hash:   u64,
+	// Per-line git fringe vs HEAD; empty when the Buffer is not a Project Workspace File.
+	fringe:           [dynamic]Git_Fringe_Kind,
 }
 
 Pane :: struct {
@@ -106,6 +116,7 @@ destroy :: proc(m: ^EditorModel) {
 			delete(b.name, m.allocator)
 			delete(b.path, m.allocator)
 			delete(b.highlights)
+			delete(b.fringe)
 		}
 		delete(workspace.buffers)
 		delete(workspace.panes)
@@ -146,6 +157,7 @@ create_buffer :: proc(
 		kind = kind,
 	}
 	buffer.init(&b.text, m.allocator)
+	b.fringe.allocator = m.allocator
 	append(&w.buffers, b)
 	return b.id
 }
