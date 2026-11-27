@@ -13,12 +13,15 @@ NO_BUFFER :: Buffer_Id(0)
 
 Buffer_Kind :: enum {
 	Scratch,
+	File,
 }
 
 Buffer :: struct {
 	id:   Buffer_Id,
 	name: string,
 	kind: Buffer_Kind,
+	// Backing file for a File Buffer; empty otherwise.
+	path: string,
 	text: buffer.Buffer,
 }
 
@@ -63,6 +66,7 @@ destroy :: proc(m: ^EditorModel) {
 		for &b in workspace.buffers {
 			buffer.destroy(&b.text)
 			delete(b.name, m.allocator)
+			delete(b.path, m.allocator)
 		}
 		delete(workspace.buffers)
 		delete(workspace.panes)
@@ -101,6 +105,16 @@ create_buffer :: proc(
 	buffer.init(&b.text, m.allocator)
 	append(&w.buffers, b)
 	return b.id
+}
+
+// Finds the File Buffer backed by `path`, or nil.
+find_file_buffer :: proc(w: ^Workspace, path: string) -> ^Buffer {
+	for &b in w.buffers {
+		if b.kind == .File && b.path == path {
+			return &b
+		}
+	}
+	return nil
 }
 
 // Shows the buffer in the workspace's active Pane.

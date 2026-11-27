@@ -2,6 +2,7 @@
 // Input goes through the shell's SDL event queue; asserts read explicit observables.
 package play
 
+import "core:os"
 import "core:strings"
 import "core:testing"
 import "libs:app"
@@ -38,6 +39,36 @@ is_open :: proc(p: ^Play) -> bool {
 
 is_hidden :: proc(p: ^Play) -> bool {
 	return shell.is_hidden(&p.app.shell)
+}
+
+// Opens `path` into a File Buffer and focuses it, then runs one frame.
+open_file :: proc(p: ^Play, path: string) -> bool {
+	return editor.open_file(&p.app.editor, path) && app.frame(&p.app)
+}
+
+// Writes `contents` to a fresh file named `name` in a shared fixture directory.
+// Returns the path; caller owns it.
+write_fixture :: proc(name, contents: string) -> (path: string, ok: bool) {
+	temp, temp_err := os.temp_directory(context.allocator)
+	if temp_err != nil {
+		return "", false
+	}
+	defer delete(temp)
+	dir := strings.join({temp, "volt-play"}, "/")
+	defer delete(dir)
+	if err := os.make_directory(dir); err != nil && err != .Exist {
+		return "", false
+	}
+	path = strings.join({dir, name}, "/")
+	if os.write_entire_file(path, contents) != nil {
+		delete(path)
+		return "", false
+	}
+	return path, true
+}
+
+remove_fixture :: proc(path: string) -> bool {
+	return os.remove(path) == nil
 }
 
 // Types `text` into the focused Buffer as committed text input, then runs one frame.
@@ -78,6 +109,39 @@ assert_focus_scratch :: proc(t: ^testing.T, p: ^Play, loc := #caller_location) {
 		t,
 		editor.focus_in_default_workspace(&p.app.editor),
 		"focused Buffer should be in the Default Workspace",
+		loc = loc,
+	)
+}
+
+assert_focus_file :: proc(t: ^testing.T, p: ^Play, path: string, loc := #caller_location) {
+	focused := editor.focused_buffer(&p.app.editor)
+	testing.expect(t, focused != nil, "a Buffer should be focused", loc = loc)
+	if focused == nil {
+		return
+	}
+	testing.expect(t, focused.kind == .File, "focused Buffer should be a File Buffer", loc = loc)
+	testing.expectf(
+		t,
+		focused.path == path,
+		"File Buffer path: expected %q, got %q",
+		path,
+		focused.path,
+		loc = loc,
+	)
+}
+
+// Asserts the text currently on disk at `path`.
+assert_file_text :: proc(t: ^testing.T, path, expected: string, loc := #caller_location) {
+	data, err := os.read_entire_file(path, context.allocator)
+	defer delete(data)
+	testing.expectf(t, err == nil, "file %q should be readable", path, loc = loc)
+	testing.expectf(
+		t,
+		string(data) == expected,
+		"file %q: expected %q, got %q",
+		path,
+		expected,
+		string(data),
 		loc = loc,
 	)
 }
