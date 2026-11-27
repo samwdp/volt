@@ -104,7 +104,7 @@ launch_pty_windows :: proc(r: ^Process_Registry, spec: Process_Launch, cols, row
 		   nil,
 		   nil,
 		   win32.FALSE,
-		   win32.EXTENDED_STARTUPINFO_PRESENT,
+		   win32.EXTENDED_STARTUPINFO_PRESENT | win32.CREATE_SUSPENDED,
 		   nil,
 		   nil,
 		   &si.StartupInfo,
@@ -116,20 +116,15 @@ launch_pty_windows :: proc(r: ^Process_Registry, spec: Process_Launch, cols, row
 		close_handle(out_r)
 		return 0, false
 	}
+	// Adopted before it runs, so no descendant can escape the Job Object.
+	job := job_adopt(pi.hProcess)
+	win32.ResumeThread(pi.hThread)
 	close_handle(pi.hThread)
 
-	r.next_id += 1
-	append(
-		&r.entries,
-		Owned_Process {
-			id = r.next_id,
-			workspace = spec.workspace,
-			process = pi.hProcess,
-			stdin = in_w,
-			stdout = out_r,
-			pty = pc,
-			running = true,
-		},
+	id = register(
+		r,
+		spec,
+		Owned_Process{process = pi.hProcess, job = job, stdin = in_w, stdout = out_r, pty = pc, running = true},
 	)
-	return r.next_id, true
+	return id, true
 }

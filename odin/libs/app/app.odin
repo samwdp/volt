@@ -69,6 +69,11 @@ open :: proc(options := shell.DEFAULT_OPTIONS, user_library := "", grammar_dir :
 	return a, nil
 }
 
+// Application Quit: tears down every Owned Process in one global sweep of the Process Registry.
+quit :: proc(a: ^App) {
+	editor.quit(&a.editor)
+}
+
 close :: proc(a: ^App) -> bool {
 	editor.destroy(&a.editor)
 	closed := shell.close(&a.shell)
@@ -89,6 +94,10 @@ frame :: proc(a: ^App) -> bool {
 	defer input.destroy_events(&events)
 
 	running := shell.poll(&a.shell, &events)
+	if !running {
+		// The window asked to quit: Application Quit runs before the loop ends.
+		quit(a)
+	}
 	for event in events {
 		editor.handle_input(&a.editor, event)
 	}

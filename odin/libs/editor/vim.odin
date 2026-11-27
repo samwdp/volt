@@ -174,6 +174,9 @@ apply :: proc(e: ^Editor, b: ^buffer.Buffer, action: Action) {
 		cycle_project_workspace(e, false)
 	case .Workspace_Switch:
 		open_picker(e, .Workspaces)
+	case .Workspace_Close:
+		// Frees the Buffer `b` points into when the active Workspace closes: nothing may touch it after.
+		close_workspace(e, e.model.window.active_workspace)
 	case .Dock_Toggle:
 		dock_toggle(e)
 	case .Dock_Focus:
