@@ -30,6 +30,7 @@ Editor :: struct {
 	stream:        command_stream.Stream,
 	syntax:        syntax.Service,
 	lsp:           lsp_client.Session,
+	picker:        Picker,
 }
 
 // Boots with the Default Workspace and a focused Scratch Buffer in its Pane, in Normal mode.
@@ -50,6 +51,7 @@ destroy :: proc(e: ^Editor) {
 		delete(message)
 	}
 	delete(e.messages)
+	delete(e.picker.rows)
 	syntax.destroy(&e.syntax)
 	lsp_client.destroy(&e.lsp)
 	process.destroy(&e.processes)
@@ -70,7 +72,10 @@ handle_input :: proc(e: ^Editor, event: input.Event) {
 	case input.Chord:
 		handle_chord(e, ev, popup)
 	}
-	refresh_highlight(e, focused)
+	// A command may have created Buffers or changed focus: re-resolve the focused Buffer.
+	if focused = model.focused_buffer(&e.model); focused != nil {
+		refresh_highlight(e, focused)
+	}
 }
 
 focused_buffer :: proc(e: ^Editor) -> ^model.Buffer {

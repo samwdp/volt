@@ -1,5 +1,5 @@
 // Package model is the EditorModel: Window -> Workspace -> Pane/Popup -> Buffer.
-// Popup is the overlay that holds a Command Stream. Picker Minor Mode comes later.
+// Popup is a Minor Mode: the overlay above the Panes that holds a Command Stream or a picker.
 package model
 
 import "base:runtime"
@@ -15,6 +15,7 @@ Buffer_Kind :: enum {
 	Scratch,
 	File,
 	Command_Stream,
+	Picker,
 }
 
 // A highlighted byte range [start, end) and its theme token (a view into User Library memory).
@@ -44,9 +45,16 @@ Pane :: struct {
 	buffer: Buffer_Id,
 }
 
-// Overlay above the Panes. Focused while a Command Stream is showing.
+// What the Popup Minor Mode is showing.
+Popup_Kind :: enum {
+	Command_Stream,
+	Picker,
+}
+
+// Overlay above the Panes. Focused while a Command Stream or picker is showing.
 Popup :: struct {
 	open:    bool,
+	kind:    Popup_Kind,
 	focused: bool,
 	title:   string,
 	buffer:  Buffer_Id,
@@ -146,7 +154,13 @@ find_file_buffer :: proc(w: ^Workspace, path: string) -> ^Buffer {
 }
 
 // Opens `id` in the Popup and focuses it. The Pane underneath stays as it was.
-open_popup :: proc(m: ^EditorModel, w: ^Workspace, title: string, id: Buffer_Id) -> bool {
+open_popup :: proc(
+	m: ^EditorModel,
+	w: ^Workspace,
+	title: string,
+	id: Buffer_Id,
+	kind := Popup_Kind.Command_Stream,
+) -> bool {
 	if w == nil || find_buffer(w, id) == nil {
 		return false
 	}
@@ -155,6 +169,7 @@ open_popup :: proc(m: ^EditorModel, w: ^Workspace, title: string, id: Buffer_Id)
 	}
 	w.popup = {
 		open    = true,
+		kind    = kind,
 		focused = true,
 		title   = strings.clone(title, m.allocator),
 		buffer  = id,
@@ -164,6 +179,15 @@ open_popup :: proc(m: ^EditorModel, w: ^Workspace, title: string, id: Buffer_Id)
 
 popup_focused :: proc(w: ^Workspace) -> bool {
 	return w != nil && w.popup.open && w.popup.focused
+}
+
+// Closes the Popup; focus returns to the active Pane. The Popup's Buffer stays in the Workspace.
+close_popup :: proc(w: ^Workspace) {
+	if w == nil {
+		return
+	}
+	w.popup.open = false
+	w.popup.focused = false
 }
 
 // Shows the buffer in the workspace's active Pane.

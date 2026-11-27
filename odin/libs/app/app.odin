@@ -112,8 +112,15 @@ draw_focused_buffer :: proc(a: ^App) {
 	remaining := contents
 	y := MARGIN
 	fg := theme_color(a, "ui.foreground", shell.DEFAULT_FOREGROUND)
+	row := 0
 	for line in strings.split_lines_iterator(&remaining) {
-		if focused.highlight_active {
+		defer row += 1
+		if focused.kind == .Picker {
+			if row == editor.picker_selected_index(&a.editor) {
+				shell.draw_text(&a.shell, MARGIN, y, ">", fg)
+			}
+			shell.draw_text(&a.shell, MARGIN + 2 * shell.CELL_SIZE, y, line, fg)
+		} else if focused.highlight_active {
 			line_start := int(uintptr(raw_data(line)) - uintptr(raw_data(contents)))
 			draw_highlighted_line(a, focused, line, line_start, y, fg)
 		} else {

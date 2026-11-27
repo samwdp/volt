@@ -148,6 +148,18 @@ apply :: proc(e: ^Editor, b: ^buffer.Buffer, action: Action) {
 		buffer.type_text(b, "\t")
 	case .Save:
 		save_focused(e)
+	case .Picker_Commands:
+		open_picker(e, .Commands)
+	case .Picker_Buffers:
+		open_picker(e, .Buffers)
+	case .Picker_Next:
+		picker_move(e, 1)
+	case .Picker_Prev:
+		picker_move(e, -1)
+	case .Picker_Select:
+		select_picker_row(e)
+	case .Picker_Close:
+		close_picker(e)
 	}
 }
 

@@ -34,6 +34,12 @@ Action :: enum {
 	Insert_Newline,
 	Insert_Tab,
 	Save,
+	Picker_Commands,
+	Picker_Buffers,
+	Picker_Next,
+	Picker_Prev,
+	Picker_Select,
+	Picker_Close,
 }
 
 Modes :: bit_set[Mode]

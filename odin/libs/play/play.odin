@@ -506,6 +506,59 @@ assert_popup_focus :: proc(t: ^testing.T, p: ^Play, loc := #caller_location) {
 	testing.expect(t, focused.kind == .Command_Stream, "focused Buffer should be the Command Stream", loc = loc)
 }
 
+// Asserts a picker of `source` is open and holds Popup Minor Mode focus.
+assert_picker_focus :: proc(t: ^testing.T, p: ^Play, source: editor.Picker_Source, loc := #caller_location) {
+	testing.expect(t, editor.popup_focused(&p.app.editor), "Popup should be focused", loc = loc)
+	testing.expect(t, editor.picker_open(&p.app.editor), "a picker should be open", loc = loc)
+	actual, _ := editor.picker_source(&p.app.editor)
+	testing.expectf(t, actual == source, "picker source: expected %v, got %v", source, actual, loc = loc)
+	focused := editor.focused_buffer(&p.app.editor)
+	testing.expect(t, focused != nil, "the picker Buffer should be focused", loc = loc)
+	if focused != nil {
+		testing.expect(t, focused.kind == .Picker, "focused Buffer should be the picker", loc = loc)
+	}
+}
+
+// Presses `down` until the picker row labeled `label` is selected. False if it never is.
+picker_select_label :: proc(p: ^Play, label: string) -> bool {
+	for _ in 0 ..< len(editor.picker_rows(&p.app.editor)) {
+		if row, ok := editor.picker_selected_row(&p.app.editor); ok && row.label == label {
+			return true
+		}
+		chord(p, "down") or_return
+	}
+	row, ok := editor.picker_selected_row(&p.app.editor)
+	return ok && row.label == label
+}
+
+// Asserts no picker is open and the Popup no longer holds focus.
+assert_picker_closed :: proc(t: ^testing.T, p: ^Play, loc := #caller_location) {
+	testing.expect(t, !editor.picker_open(&p.app.editor), "no picker should be open", loc = loc)
+	testing.expect(t, !editor.popup_focused(&p.app.editor), "Popup should not be focused", loc = loc)
+}
+
+assert_picker_row_count :: proc(t: ^testing.T, p: ^Play, expected: int, loc := #caller_location) {
+	actual := len(editor.picker_rows(&p.app.editor))
+	testing.expectf(t, actual == expected, "picker rows: expected %d, got %d", expected, actual, loc = loc)
+}
+
+// Asserts the label of the picker row at zero-based `index`.
+assert_picker_row :: proc(t: ^testing.T, p: ^Play, index: int, label: string, loc := #caller_location) {
+	rows := editor.picker_rows(&p.app.editor)
+	if index < 0 || index >= len(rows) {
+		testing.expectf(t, false, "picker row %d out of range (%d rows)", index, len(rows), loc = loc)
+		return
+	}
+	testing.expectf(t, rows[index].label == label, "picker row %d: expected %q, got %q", index, label, rows[index].label, loc = loc)
+}
+
+// Asserts the label of the currently selected picker row.
+assert_picker_selected :: proc(t: ^testing.T, p: ^Play, label: string, loc := #caller_location) {
+	row, ok := editor.picker_selected_row(&p.app.editor)
+	testing.expect(t, ok, "a picker row should be selected", loc = loc)
+	testing.expectf(t, row.label == label, "selected picker row: expected %q, got %q", label, row.label, loc = loc)
+}
+
 assert_stream_text :: proc(t: ^testing.T, p: ^Play, expected: string, loc := #caller_location) {
 	assert_popup_focus(t, p, loc)
 	assert_buffer_text(t, p, expected, loc)
