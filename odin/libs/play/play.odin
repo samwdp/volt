@@ -8,6 +8,7 @@ import "core:testing"
 import "libs:app"
 import "libs:buffer"
 import "libs:editor"
+import "libs:host"
 import "libs:input"
 import "libs:shell"
 
@@ -17,16 +18,44 @@ Play :: struct {
 
 // Opens the production app hidden and renders one frame so the window is fully realized.
 open :: proc() -> (p: Play, ok: bool) {
+	err: app.Open_Error
+	p, err = open_with_user_library("")
+	return p, err == nil
+}
+
+// Like `open`, but boots through the User Library at `path` the way `volt` does.
+open_with_user_library :: proc(path: string) -> (p: Play, err: app.Open_Error) {
 	options := shell.DEFAULT_OPTIONS
 	options.title = "Volt Play"
 	options.hidden = true
 
-	p.app = app.open(options) or_return
+	p.app = app.open(options, path) or_return
 	if !app.frame(&p.app) {
 		app.close(&p.app)
-		return {}, false
+		return {}, app.Shell_Open_Failed{}
 	}
-	return p, true
+	return p, nil
+}
+
+// Path of a User Library built next to the running Play executable; caller owns it.
+user_library_path :: proc(name: string) -> string {
+	dir, err := os.get_executable_directory(context.allocator)
+	if err != nil {
+		return strings.clone(name)
+	}
+	defer delete(dir)
+	path, _ := os.join_path({dir, name}, context.allocator)
+	return path
+}
+
+assert_command_registered :: proc(t: ^testing.T, p: ^Play, name: string, loc := #caller_location) {
+	_, found := host.find_command(&p.app.plugins, name)
+	testing.expectf(t, found, "command %q should be registered", name, loc = loc)
+}
+
+assert_command_not_registered :: proc(t: ^testing.T, p: ^Play, name: string, loc := #caller_location) {
+	_, found := host.find_command(&p.app.plugins, name)
+	testing.expectf(t, !found, "command %q should not be registered", name, loc = loc)
 }
 
 close :: proc(p: ^Play) -> bool {
