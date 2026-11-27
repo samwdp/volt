@@ -45,6 +45,21 @@ destroy :: proc(b: ^Buffer) {
 	b^ = {}
 }
 
+// Replaces all text with `s` as the baseline: history is dropped and the cursor lands at the end.
+load :: proc(b: ^Buffer, s: string) {
+	for edit in b.history {
+		delete(edit.text, b.allocator)
+	}
+	clear(&b.history)
+	delete(b.data, b.allocator)
+	b.data = nil
+	b.gap_start = 0
+	b.gap_end = 0
+	b.cursor = 0
+	raw_insert(b, 0, s)
+	b.cursor = len(s)
+}
+
 // Number of bytes of text (excluding the gap).
 length :: proc(b: ^Buffer) -> int {
 	return len(b.data) - (b.gap_end - b.gap_start)

@@ -59,3 +59,18 @@ undo_reverts_insert_and_delete :: proc(t: ^testing.T) {
 	expect_contents(t, &b, "")
 	testing.expect(t, !undo(&b), "nothing left to undo")
 }
+
+@(test)
+load_replaces_text_and_drops_history :: proc(t: ^testing.T) {
+	b: Buffer
+	init(&b)
+	defer destroy(&b)
+
+	testing.expect(t, type_text(&b, "old"))
+	load(&b, "fresh")
+	expect_contents(t, &b, "fresh")
+	testing.expect_value(t, b.cursor, 5)
+	testing.expect(t, !undo(&b), "loaded text is the baseline")
+	testing.expect(t, type_text(&b, "!"))
+	expect_contents(t, &b, "fresh!")
+}
