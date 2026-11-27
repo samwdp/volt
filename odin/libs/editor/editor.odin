@@ -1,19 +1,25 @@
-// Package editor is the editor engine: it owns the EditorModel and turns input into edits.
+// Package editor is the editor engine: it owns the EditorModel and the Process Registry.
 package editor
 
 import "core:os"
 import "core:path/filepath"
 import "core:strings"
 import "libs:buffer"
+import "libs:command_stream"
 import "libs:input"
 import "libs:model"
+import "libs:process"
 
 SCRATCH_NAME :: "*scratch*"
 
+Owned_Process_Id :: process.Owned_Process_Id
+
 Editor :: struct {
-	model:  model.EditorModel,
-	vim:    Vim,
-	keymap: []Binding,
+	model:     model.EditorModel,
+	vim:       Vim,
+	keymap:    []Binding,
+	processes: process.Process_Registry,
+	stream:    command_stream.Stream,
 }
 
 // Boots with the Default Workspace and a focused Scratch Buffer in its Pane, in Normal mode.
@@ -22,18 +28,20 @@ init :: proc(e: ^Editor, allocator := context.allocator) {
 		keymap = DEFAULT_KEYMAP[:],
 	}
 	model.init(&e.model, allocator)
+	process.init(&e.processes, allocator)
 	workspace := model.active_workspace(&e.model)
 	id := model.create_buffer(&e.model, workspace, SCRATCH_NAME, .Scratch)
 	model.focus_buffer(workspace, id)
 }
 
 destroy :: proc(e: ^Editor) {
+	process.destroy(&e.processes)
 	model.destroy(&e.model)
 }
 
 handle_input :: proc(e: ^Editor, event: input.Event) {
 	focused := model.focused_buffer(&e.model)
-	if focused == nil {
+	if focused == nil || focused.kind == .Command_Stream {
 		return
 	}
 	switch ev in event {
@@ -101,6 +109,83 @@ open_file :: proc(e: ^Editor, path: string) -> bool {
 	b.path = strings.clone(path, e.model.allocator)
 	buffer.load(&b.text, string(data))
 	return model.focus_buffer(workspace, id)
+}
+
+// Process Launch of an External Command. Focuses a Command Stream Popup on the output.
+launch_external_command :: proc(e: ^Editor, program: string, args: []string) -> (id: Owned_Process_Id, ok: bool) {
+	workspace := model.active_workspace(&e.model)
+	if workspace == nil {
+		return 0, false
+	}
+	id = process.launch(&e.processes, {
+		program = program,
+		args = args,
+		workspace = process.Workspace_Tag(int(workspace.id)),
+	}) or_return
+
+	label := command_label(program, args)
+	defer delete(label)
+	name := strings.concatenate({"*", label, "*"})
+	defer delete(name)
+	buffer_id := model.create_buffer(&e.model, workspace, name, .Command_Stream)
+	if !model.open_popup(&e.model, workspace, label, buffer_id) {
+		return 0, false
+	}
+	e.stream = {
+		open = true,
+		process = id,
+		buffer = buffer_id,
+	}
+	return id, true
+}
+
+popup_focused :: proc(e: ^Editor) -> bool {
+	workspace := model.active_workspace(&e.model)
+	return model.popup_focused(workspace)
+}
+
+owned_process_running :: proc(e: ^Editor, id: Owned_Process_Id) -> bool {
+	running, exited, _, ok := process.query(&e.processes, id)
+	return ok && running && !exited
+}
+
+owned_process_exited :: proc(e: ^Editor, id: Owned_Process_Id) -> bool {
+	_, exited, _, ok := process.query(&e.processes, id)
+	return ok && exited
+}
+
+owned_process_completed :: proc(e: ^Editor, id: Owned_Process_Id, exit_code: int) -> bool {
+	_, exited, code, ok := process.query(&e.processes, id)
+	return ok && exited && code == exit_code
+}
+
+// Pulls live Command Stream output into the Popup buffer.
+poll_streams :: proc(e: ^Editor) {
+	if !e.stream.open {
+		return
+	}
+	workspace := model.active_workspace(&e.model)
+	if workspace == nil {
+		return
+	}
+	stream_buffer := model.find_buffer(workspace, e.stream.buffer)
+	if stream_buffer == nil {
+		return
+	}
+	command_stream.poll(&e.processes, e.stream, &stream_buffer.text)
+}
+
+@(private)
+command_label :: proc(program: string, args: []string) -> string {
+	b := strings.builder_make()
+	strings.write_string(&b, program)
+	for arg in args {
+		strings.write_byte(&b, ' ')
+		strings.write_string(&b, arg)
+	}
+	label := strings.clone(strings.to_string(b))
+	strings.builder_destroy(&b)
+	return label
 }
 
 // Writes the focused File Buffer back to its path. False for non-File Buffers or write errors.
