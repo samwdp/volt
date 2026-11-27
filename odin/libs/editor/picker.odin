@@ -10,6 +10,8 @@ Picker_Source :: enum {
 	Commands,
 	// Scratch and File Buffers of the active Workspace; selecting a row focuses the Buffer.
 	Buffers,
+	// Open Workspaces in Workspace Dock order; selecting a row switches to it.
+	Workspaces,
 }
 
 // One selectable row. `label` views User Library or model memory, valid while the picker is open.
@@ -19,6 +21,8 @@ Picker_Row :: struct {
 	command: string,
 	// Buffer to focus when selected (Buffers source).
 	buffer:  model.Buffer_Id,
+	// Index of the Workspace to switch to (Workspaces source).
+	workspace: int,
 }
 
 // Picker state. A picker lives in the Popup Minor Mode: its row labels are the lines of a
@@ -53,6 +57,11 @@ open_picker :: proc(e: ^Editor, source: Picker_Source) -> bool {
 			if b.kind == .Scratch || b.kind == .File {
 				append(&e.picker.rows, Picker_Row{label = b.name, buffer = b.id})
 			}
+		}
+	case .Workspaces:
+		title = "workspaces"
+		for &w, i in e.model.window.workspaces {
+			append(&e.picker.rows, Picker_Row{label = w.name, workspace = i})
 		}
 	}
 
@@ -106,6 +115,8 @@ select_picker_row :: proc(e: ^Editor) -> bool {
 		return run_command(e, row.command)
 	case .Buffers:
 		return model.focus_buffer(model.active_workspace(&e.model), row.buffer)
+	case .Workspaces:
+		return model.switch_workspace(&e.model, row.workspace)
 	}
 	return false
 }

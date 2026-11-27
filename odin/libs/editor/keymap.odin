@@ -40,6 +40,18 @@ Action :: enum {
 	Picker_Prev,
 	Picker_Select,
 	Picker_Close,
+	Oil_Open_Directory,
+	Oil_Open_Entry,
+	Oil_Open_Parent,
+	Oil_Open_Workspace,
+	Workspace_Next,
+	Workspace_Previous,
+	Workspace_Switch,
+	Dock_Toggle,
+	Dock_Focus,
+	Dock_Leave,
+	Dock_Next,
+	Dock_Previous,
 }
 
 Modes :: bit_set[Mode]
@@ -137,25 +149,34 @@ action_from_name :: proc(name: string) -> (Action, bool) {
 	return {}, false
 }
 
-// True when a binding of `scope` applies given whether a Popup holds focus.
+// The Minor Mode that currently claims chords ahead of the Workspace bindings.
+Minor_Mode :: enum {
+	None,
+	Popup,
+	Workspace_Dock,
+}
+
+// True when a binding of `scope` applies under the active Minor Mode.
 @(private)
-scope_active :: proc(scope: sdk.Keymap_Scope, popup: bool) -> bool {
+scope_active :: proc(scope: sdk.Keymap_Scope, minor: Minor_Mode) -> bool {
 	switch scope {
 	case .Global:
 		return true
 	case .Workspace:
-		return !popup
+		return minor == .None
 	case .Popup:
-		return popup
+		return minor == .Popup
+	case .Workspace_Dock:
+		return minor == .Workspace_Dock
 	}
 	return false
 }
 
 // Finds the command bound to `chord` in `mode` after `prefix` (0 when no sequence is pending).
-lookup :: proc(keymap: []Binding, mode: Mode, popup: bool, prefix: rune, chord: input.Chord) -> (string, bool) {
+lookup :: proc(keymap: []Binding, mode: Mode, minor: Minor_Mode, prefix: rune, chord: input.Chord) -> (string, bool) {
 	for binding in keymap {
 		if mode in binding.modes &&
-		   scope_active(binding.scope, popup) &&
+		   scope_active(binding.scope, minor) &&
 		   binding.prefix == prefix &&
 		   binding.key == chord.key &&
 		   binding.mods == chord.mods {
@@ -166,12 +187,12 @@ lookup :: proc(keymap: []Binding, mode: Mode, popup: bool, prefix: rune, chord: 
 }
 
 // True when `chord` starts a two-key sequence in `mode`.
-is_prefix :: proc(keymap: []Binding, mode: Mode, popup: bool, chord: input.Chord) -> bool {
+is_prefix :: proc(keymap: []Binding, mode: Mode, minor: Minor_Mode, chord: input.Chord) -> bool {
 	if chord.mods != {} {
 		return false
 	}
 	for binding in keymap {
-		if mode in binding.modes && scope_active(binding.scope, popup) && binding.prefix == chord.key {
+		if mode in binding.modes && scope_active(binding.scope, minor) && binding.prefix == chord.key {
 			return true
 		}
 	}
