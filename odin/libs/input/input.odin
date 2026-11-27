@@ -14,7 +14,19 @@ Text :: struct {
 	text: string,
 }
 
-// A key press. `key` is the lowercase rune for printable keys or a control rune such as '\b'.
+KEY_BACKSPACE :: rune(0x08)
+KEY_TAB :: rune(0x09)
+KEY_ENTER :: rune(0x0d)
+KEY_ESCAPE :: rune(0x1b)
+KEY_DELETE :: rune(0x7f)
+// Arrow keys use private-use runes so they never collide with printable keys.
+KEY_LEFT :: rune(0xE000)
+KEY_RIGHT :: rune(0xE001)
+KEY_UP :: rune(0xE002)
+KEY_DOWN :: rune(0xE003)
+
+// A key press. `key` is the rune for printable keys (as reported by the platform, so it may be
+// lowercase with .Shift held) or one of the KEY_* named keys.
 Chord :: struct {
 	key:  rune,
 	mods: Modifiers,

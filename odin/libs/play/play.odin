@@ -45,10 +45,76 @@ type_text :: proc(p: ^Play, text: string) -> bool {
 	return shell.inject_text(&p.app.shell, text) && app.frame(&p.app)
 }
 
-// Presses a key chord such as "ctrl+z", then runs one frame.
+// Presses a key chord such as "ctrl+z", "escape", "G" or "shift+4", then runs one frame.
+// Like a real keyboard, printable keys without ctrl/alt also queue their text input.
 chord :: proc(p: ^Play, spec: string) -> bool {
 	key, mods := parse_chord(spec) or_return
-	return shell.inject_chord(&p.app.shell, key, mods) && app.frame(&p.app)
+	shell.inject_chord(&p.app.shell, key, mods) or_return
+	if text, has_text := chord_text(key, mods); has_text {
+		shell.inject_text(&p.app.shell, text) or_return
+	}
+	return app.frame(&p.app)
+}
+
+// Presses each character of `sequence` as its own chord, e.g. keys(p, "gg0").
+keys :: proc(p: ^Play, sequence: string) -> bool {
+	for i in 0 ..< len(sequence) {
+		chord(p, sequence[i:i + 1]) or_return
+	}
+	return true
+}
+
+mode :: proc(p: ^Play) -> editor.Mode {
+	return editor.mode(&p.app.editor)
+}
+
+assert_mode :: proc(t: ^testing.T, p: ^Play, expected: editor.Mode, loc := #caller_location) {
+	actual := mode(p)
+	testing.expectf(t, actual == expected, "mode: expected %v, got %v", expected, actual, loc = loc)
+}
+
+// Asserts the zero-based line and byte column of the cursor in the focused Buffer.
+assert_cursor :: proc(t: ^testing.T, p: ^Play, line, col: int, loc := #caller_location) {
+	actual_line, actual_col, ok := editor.cursor(&p.app.editor)
+	testing.expect(t, ok, "a Buffer should be focused", loc = loc)
+	testing.expectf(
+		t,
+		actual_line == line && actual_col == col,
+		"cursor: expected (%d, %d), got (%d, %d)",
+		line,
+		col,
+		actual_line,
+		actual_col,
+		loc = loc,
+	)
+}
+
+// Asserts the Visual selection covers bytes [start, end) and holds `expected`.
+assert_selection :: proc(
+	t: ^testing.T,
+	p: ^Play,
+	start, end: int,
+	expected: string,
+	loc := #caller_location,
+) {
+	actual_start, actual_end, ok := editor.visual_selection(&p.app.editor)
+	testing.expect(t, ok, "a Visual selection should be active", loc = loc)
+	testing.expectf(
+		t,
+		actual_start == start && actual_end == end,
+		"selection: expected [%d, %d), got [%d, %d)",
+		start,
+		end,
+		actual_start,
+		actual_end,
+		loc = loc,
+	)
+	assert_buffer_slice(t, p, actual_start, actual_end, expected, loc = loc)
+}
+
+assert_no_selection :: proc(t: ^testing.T, p: ^Play, loc := #caller_location) {
+	_, _, ok := editor.visual_selection(&p.app.editor)
+	testing.expect(t, !ok, "no Visual selection should be active", loc = loc)
 }
 
 // Copies bytes [start, end) of the focused Buffer; caller owns the string.
@@ -132,8 +198,49 @@ parse_chord :: proc(spec: string) -> (key: rune, mods: input.Modifiers, ok: bool
 		}
 	}
 	last := parts[len(parts) - 1]
-	if len(last) != 1 {
+	switch last {
+	case "escape", "esc":
+		return input.KEY_ESCAPE, mods, true
+	case "backspace":
+		return input.KEY_BACKSPACE, mods, true
+	case "enter", "return":
+		return input.KEY_ENTER, mods, true
+	case "tab":
+		return input.KEY_TAB, mods, true
+	case "delete":
+		return input.KEY_DELETE, mods, true
+	case "space":
+		return ' ', mods, true
+	case "left":
+		return input.KEY_LEFT, mods, true
+	case "right":
+		return input.KEY_RIGHT, mods, true
+	case "up":
+		return input.KEY_UP, mods, true
+	case "down":
+		return input.KEY_DOWN, mods, true
+	}
+	if len(last) != 1 || last[0] < 0x20 || last[0] > 0x7e {
 		return 0, {}, false
 	}
-	return rune(last[0]), mods, true
+	key = rune(last[0])
+	// Keyboards report uppercase letters as the lowercase key with Shift held.
+	if key >= 'A' && key <= 'Z' {
+		key += 'a' - 'A'
+		mods += {.Shift}
+	}
+	return key, mods, true
+}
+
+// The text input a keyboard would commit for this chord, if any.
+@(private)
+chord_text :: proc(key: rune, mods: input.Modifiers) -> (text: string, ok: bool) {
+	if key < 0x20 || key > 0x7e || .Ctrl in mods || .Alt in mods {
+		return "", false
+	}
+	c := u8(key)
+	if .Shift in mods && c >= 'a' && c <= 'z' {
+		c -= 'a' - 'A'
+	}
+	return strings.clone_from_bytes({c}, context.temp_allocator), true
 }
