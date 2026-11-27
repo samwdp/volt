@@ -17,6 +17,8 @@ Buffer_Kind :: enum {
 	Command_Stream,
 	Picker,
 	Terminal,
+	// An oil listing of the directory at path: one entry per line, directories end in /.
+	Directory,
 }
 
 // A highlighted byte range [start, end) and its theme token (a view into User Library memory).
@@ -67,6 +69,8 @@ Workspace :: struct {
 	name:        string,
 	// The Default Workspace has no project root and is not a Project Workspace.
 	is_default:  bool,
+	// Normalized project root of a Project Workspace; empty for the Default Workspace.
+	root:        string,
 	buffers:     [dynamic]Buffer,
 	panes:       [dynamic]Pane,
 	active_pane: int,
@@ -106,6 +110,7 @@ destroy :: proc(m: ^EditorModel) {
 		delete(workspace.buffers)
 		delete(workspace.panes)
 		delete(workspace.name, m.allocator)
+		delete(workspace.root, m.allocator)
 		if len(workspace.popup.title) > 0 {
 			delete(workspace.popup.title, m.allocator)
 		}

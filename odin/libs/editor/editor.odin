@@ -33,6 +33,7 @@ Editor :: struct {
 	lsp:           lsp_client.Session,
 	picker:        Picker,
 	terminal:      pty.Terminal,
+	dock:          Dock,
 }
 
 // Boots with the Default Workspace and a focused Scratch Buffer in its Pane, in Normal mode.
@@ -68,19 +69,33 @@ handle_input :: proc(e: ^Editor, event: input.Event) {
 	if focused.kind == .Terminal && focused.id == e.terminal.buffer && terminal_input(e, event) {
 		return
 	}
-	popup := focused.kind == .Command_Stream || model.popup_focused(model.active_workspace(&e.model))
+	minor := active_minor_mode(e, focused)
 	switch ev in event {
 	case input.Text:
-		if !popup {
+		if minor == .None {
 			handle_text(e, &focused.text, ev.text)
 		}
 	case input.Chord:
-		handle_chord(e, ev, popup)
+		handle_chord(e, ev, minor)
 	}
 	// A command may have created Buffers or changed focus: re-resolve the focused Buffer.
 	if focused = model.focused_buffer(&e.model); focused != nil {
 		refresh_highlight(e, focused)
 	}
+}
+
+// The Minor Mode claiming chords: Popup while it holds focus (or a Command Stream is focused),
+// else the Workspace Dock while focused, else none.
+active_minor_mode :: proc(e: ^Editor, focused: ^model.Buffer) -> Minor_Mode {
+	if focused.kind == .Command_Stream ||
+	   focused.kind == .Terminal ||
+	   model.popup_focused(model.active_workspace(&e.model)) {
+		return .Popup
+	}
+	if e.dock.focused {
+		return .Workspace_Dock
+	}
+	return .None
 }
 
 focused_buffer :: proc(e: ^Editor) -> ^model.Buffer {

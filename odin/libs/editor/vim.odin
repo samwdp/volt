@@ -35,15 +35,15 @@ handle_text :: proc(e: ^Editor, b: ^buffer.Buffer, text: string) {
 	buffer.type_text(b, text)
 }
 
-handle_chord :: proc(e: ^Editor, raw: input.Chord, popup: bool) {
+handle_chord :: proc(e: ^Editor, raw: input.Chord, minor: Minor_Mode) {
 	e.vim.suppress_text = 0
 	chord := normalize_chord(raw)
 	prefix := e.vim.pending
 	e.vim.pending = 0
 
-	command, found := lookup(e.keymap[:], e.vim.mode, popup, prefix, chord)
+	command, found := lookup(e.keymap[:], e.vim.mode, minor, prefix, chord)
 	if !found {
-		if prefix == 0 && is_prefix(e.keymap[:], e.vim.mode, popup, chord) {
+		if prefix == 0 && is_prefix(e.keymap[:], e.vim.mode, minor, chord) {
 			e.vim.pending = chord.key
 		}
 		return
@@ -160,6 +160,30 @@ apply :: proc(e: ^Editor, b: ^buffer.Buffer, action: Action) {
 		select_picker_row(e)
 	case .Picker_Close:
 		close_picker(e)
+	case .Oil_Open_Directory:
+		oil_open_root(e)
+	case .Oil_Open_Entry:
+		oil_open_entry(e)
+	case .Oil_Open_Parent:
+		oil_open_parent(e)
+	case .Oil_Open_Workspace:
+		oil_open_workspace(e)
+	case .Workspace_Next:
+		cycle_project_workspace(e, true)
+	case .Workspace_Previous:
+		cycle_project_workspace(e, false)
+	case .Workspace_Switch:
+		open_picker(e, .Workspaces)
+	case .Dock_Toggle:
+		dock_toggle(e)
+	case .Dock_Focus:
+		dock_focus(e)
+	case .Dock_Leave:
+		dock_leave(e)
+	case .Dock_Next:
+		dock_cycle(e, true)
+	case .Dock_Previous:
+		dock_cycle(e, false)
 	}
 }
 

@@ -19,8 +19,8 @@ play_user_library_boots :: proc(t: ^testing.T) {
 
 	testing.expect(t, play.is_open(&p), "shell should boot after the User Library loads")
 	testing.expect_value(t, p.app.user.abi_version, sdk.ABI_VERSION)
-	testing.expect_value(t, len(p.app.user.packages), 9)
-	testing.expect_value(t, len(p.app.plugins.packages), 8)
+	testing.expect_value(t, len(p.app.user.packages), 12)
+	testing.expect_value(t, len(p.app.plugins.packages), 11)
 	play.assert_command_registered(t, &p, "user.hello")
 	play.assert_command_registered(t, &p, "lsp.start")
 	play.assert_command_registered(t, &p, "autocomplete.trigger")

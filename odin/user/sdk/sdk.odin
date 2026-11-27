@@ -48,6 +48,8 @@ Keymap_Scope :: enum u32 {
 	Global,
 	Workspace,
 	Popup,
+	// Active while the Workspace Dock is focused (its own Minor Mode, distinct from Popup).
+	Workspace_Dock,
 }
 
 Vim_Mode :: enum u32 {

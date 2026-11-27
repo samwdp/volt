@@ -23,7 +23,7 @@ volt_user_chrome :: proc "c" () -> ^sdk.Chrome {
 }
 
 @(private)
-packages: [9]sdk.Package
+packages: [12]sdk.Package
 
 @(private)
 core_actions := [?]sdk.Action{{kind = .Log_Message, target = "Volt User Library loaded"}}
@@ -76,14 +76,17 @@ build_packages :: proc "contextless" () {
 	packages[1] = build_buffer_package()
 	packages[2] = build_vim_package()
 	packages[3] = build_picker_package()
-	packages[4] = sdk.make_package("lsp", "Language Server Session integration", true, lsp_commands[:])
-	packages[5] = sdk.make_package(
+	packages[4] = build_oil_package()
+	packages[5] = build_workspace_package()
+	packages[6] = build_workspace_dock_package()
+	packages[7] = sdk.make_package("lsp", "Language Server Session integration", true, lsp_commands[:])
+	packages[8] = sdk.make_package(
 		"autocomplete",
 		"LSP completion integration",
 		true,
 		autocomplete_commands[:],
 	)
-	packages[6] = sdk.make_package("hover", "LSP hover integration", true, hover_commands[:])
-	packages[7] = build_terminal_package()
-	packages[8] = sdk.make_package("git", "Git integration (opt-in)", false, git_commands[:])
+	packages[9] = sdk.make_package("hover", "LSP hover integration", true, hover_commands[:])
+	packages[10] = build_terminal_package()
+	packages[11] = sdk.make_package("git", "Git integration (opt-in)", false, git_commands[:])
 }
