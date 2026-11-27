@@ -2,6 +2,7 @@ package main
 
 import "core:fmt"
 import "core:os"
+import "libs:app"
 import "libs:shell"
 
 main :: proc() {
@@ -19,20 +20,20 @@ main :: proc() {
 	options := shell.DEFAULT_OPTIONS
 	options.hidden = hidden
 
-	s, ok := shell.open(options)
+	a, ok := app.open(options)
 	if !ok {
 		os.exit(1)
 	}
-	defer shell.close(&s)
+	defer app.close(&a)
 
 	if hidden {
 		// One-frame smoke path: render once and exit.
-		if !shell.frame(&s) {
+		if !app.frame(&a) {
 			os.exit(1)
 		}
 		fmt.println("volt: hidden shell rendered one frame")
 		return
 	}
 
-	for shell.frame(&s) {}
+	for app.frame(&a) {}
 }

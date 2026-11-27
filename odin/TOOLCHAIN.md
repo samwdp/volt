@@ -16,7 +16,12 @@ Check the pin with `odin version`.
 
 - `volt/` — the executable (`package main`).
 - `libs/` — Odin libraries, imported through the `libs:` collection (`-collection:libs=odin/libs`).
-  - `libs/shell` — SDL3 window/renderer that hosts the editor.
+  - `libs/shell` — SDL3 window/renderer; turns SDL events into `libs/input` events.
+  - `libs/input` — platform-neutral input events (text, key chords).
+  - `libs/buffer` — gap-buffer text store with undo history.
+  - `libs/model` — EditorModel: Window → Workspace → Pane → Buffer (Default Workspace at boot).
+  - `libs/editor` — editor engine: owns the model, applies input to the focused Buffer.
+  - `libs/app` — shell + editor run loop shared by `volt` and Plays.
   - `libs/play` — Play API for driving the real editor on a hidden shell (ADR 0013).
 - `user/` — the User Library, built as `user.dll` exporting a versioned C ABI.
 - `plays/` — Play tests (`odin test`).
@@ -28,5 +33,6 @@ Check the pin with `odin version`.
 ./build.ps1 build       # volt.exe + user.dll into build/
 ./build.ps1 run         # visible SDL hello shell; close the window to exit
 ./build.ps1 run-hidden  # one-frame hidden shell smoke test
+./build.ps1 test        # library unit tests (libs/buffer)
 ./build.ps1 play        # run Plays against the hidden shell
 ```

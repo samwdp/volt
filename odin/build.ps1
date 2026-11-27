@@ -1,6 +1,6 @@
-# Builds the Odin tree on Windows. Usage: ./build.ps1 [build|run|run-hidden|play]
+# Builds the Odin tree on Windows. Usage: ./build.ps1 [build|run|run-hidden|test|play]
 param(
-    [ValidateSet('build', 'run', 'run-hidden', 'play')]
+    [ValidateSet('build', 'run', 'run-hidden', 'test', 'play')]
     [string]$Task = 'build'
 )
 
@@ -28,6 +28,7 @@ switch ($Task) {
     'build' { Build-All }
     'run' { Build-All; & "$Out\volt.exe"; exit $LASTEXITCODE }
     'run-hidden' { Build-All; & "$Out\volt.exe" --shell-hidden; exit $LASTEXITCODE }
+    'test' { Invoke-Odin test "$Root\libs\buffer" "-out:$Out\buffer_test.exe" @Flags }
     # SDL video state is process-global, so Plays run on one thread.
     'play' { Invoke-Odin test "$Root\plays" "-out:$Out\plays.exe" '-define:ODIN_TEST_THREADS=1' @Flags }
 }
