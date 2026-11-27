@@ -11,6 +11,7 @@ import "libs:host"
 import "libs:input"
 import "libs:model"
 import "libs:process"
+import "libs:pty"
 import "libs:syntax"
 
 SCRATCH_NAME :: "*scratch*"
@@ -31,6 +32,7 @@ Editor :: struct {
 	syntax:        syntax.Service,
 	lsp:           lsp_client.Session,
 	picker:        Picker,
+	terminal:      pty.Terminal,
 }
 
 // Boots with the Default Workspace and a focused Scratch Buffer in its Pane, in Normal mode.
@@ -61,6 +63,9 @@ destroy :: proc(e: ^Editor) {
 handle_input :: proc(e: ^Editor, event: input.Event) {
 	focused := model.focused_buffer(&e.model)
 	if focused == nil {
+		return
+	}
+	if focused.kind == .Terminal && focused.id == e.terminal.buffer && terminal_input(e, event) {
 		return
 	}
 	popup := focused.kind == .Command_Stream || model.popup_focused(model.active_workspace(&e.model))
@@ -184,9 +189,10 @@ owned_process_completed :: proc(e: ^Editor, id: Owned_Process_Id, exit_code: int
 	return ok && exited && code == exit_code
 }
 
-// Pulls live Command Stream output into the Popup buffer.
+// Pulls live Command Stream and terminal output into their Buffers.
 poll_streams :: proc(e: ^Editor) {
 	lsp_client.poll(&e.lsp)
+	poll_terminal(e)
 	if !e.stream.open {
 		return
 	}

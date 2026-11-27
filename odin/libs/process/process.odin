@@ -33,6 +33,8 @@ Owned_Process :: struct {
 	stdin:     win32.HANDLE,
 	stdout:    win32.HANDLE,
 	stderr:    win32.HANDLE,
+	// Pseudo console of a terminal; nil for pipe-backed processes.
+	pty:       win32.HANDLE,
 	running:   bool,
 	exited:    bool,
 	exit_code: int,
@@ -65,6 +67,27 @@ launch :: proc(r: ^Process_Registry, spec: Process_Launch) -> (id: Owned_Process
 		return 0, false
 	} else {
 		return launch_windows(r, spec)
+	}
+}
+
+// Starts `spec` on a pseudo console of `cols` x `rows` and registers the Owned Process.
+// `write` feeds its terminal input; `drain` returns its terminal output, VT sequences included.
+launch_terminal :: proc(
+	r: ^Process_Registry,
+	spec: Process_Launch,
+	cols := 80,
+	rows := 24,
+) -> (
+	id: Owned_Process_Id,
+	ok: bool,
+) {
+	if r == nil || len(spec.program) == 0 {
+		return 0, false
+	}
+	when ODIN_OS != .Windows {
+		return 0, false
+	} else {
+		return launch_pty_windows(r, spec, cols, rows)
 	}
 }
 
@@ -326,6 +349,11 @@ close_pipes :: proc(entry: ^Owned_Process) {
 		if entry.stderr != nil {
 			win32.CloseHandle(entry.stderr)
 			entry.stderr = nil
+		}
+		// After the output end is closed, so the pseudo console cannot block on unread output.
+		if entry.pty != nil {
+			close_pseudo_console(entry.pty)
+			entry.pty = nil
 		}
 	}
 }

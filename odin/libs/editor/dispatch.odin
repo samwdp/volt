@@ -78,10 +78,16 @@ run_action :: proc(e: ^Editor, action: sdk.Action) {
 	}
 }
 
-// Surfaces the Scratch Buffer named `name` in the active Pane, creating it if needed.
-// Only the `scratch` kind (the default) can be opened by name today.
+// Surfaces the Buffer named `name`, creating it if needed: a `scratch` Buffer (the default) in
+// the active Pane, or a `terminal` Buffer in the Popup.
 @(private)
 open_named_buffer :: proc(e: ^Editor, name, kind: string) {
+	if kind == "terminal" {
+		if !open_terminal(e, name) {
+			log_message(e, "cannot start terminal")
+		}
+		return
+	}
 	if kind != "" && kind != "scratch" {
 		log_message(e, strings.concatenate({"cannot open buffer of kind ", kind}, context.temp_allocator))
 		return

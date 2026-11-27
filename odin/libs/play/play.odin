@@ -506,6 +506,21 @@ assert_popup_focus :: proc(t: ^testing.T, p: ^Play, loc := #caller_location) {
 	testing.expect(t, focused.kind == .Command_Stream, "focused Buffer should be the Command Stream", loc = loc)
 }
 
+// Asserts the terminal Buffer is showing in the focused Popup.
+assert_terminal_popup :: proc(t: ^testing.T, p: ^Play, loc := #caller_location) {
+	testing.expect(t, editor.popup_focused(&p.app.editor), "Popup should be focused", loc = loc)
+	focused := editor.focused_buffer(&p.app.editor)
+	testing.expect(t, focused != nil, "the terminal Buffer should be focused", loc = loc)
+	if focused != nil {
+		testing.expect(t, focused.kind == .Terminal, "focused Buffer should be the terminal", loc = loc)
+	}
+}
+
+// The Owned Process behind the terminal; false before one is started.
+terminal_process :: proc(p: ^Play) -> (editor.Owned_Process_Id, bool) {
+	return editor.terminal_process(&p.app.editor)
+}
+
 // Asserts a picker of `source` is open and holds Popup Minor Mode focus.
 assert_picker_focus :: proc(t: ^testing.T, p: ^Play, source: editor.Picker_Source, loc := #caller_location) {
 	testing.expect(t, editor.popup_focused(&p.app.editor), "Popup should be focused", loc = loc)

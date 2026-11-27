@@ -1,5 +1,5 @@
 // Package model is the EditorModel: Window -> Workspace -> Pane/Popup -> Buffer.
-// Popup is a Minor Mode: the overlay above the Panes that holds a Command Stream or a picker.
+// Popup is a Minor Mode: the overlay above the Panes that holds a Command Stream, a picker or a terminal.
 package model
 
 import "base:runtime"
@@ -16,6 +16,7 @@ Buffer_Kind :: enum {
 	File,
 	Command_Stream,
 	Picker,
+	Terminal,
 }
 
 // A highlighted byte range [start, end) and its theme token (a view into User Library memory).
@@ -49,9 +50,10 @@ Pane :: struct {
 Popup_Kind :: enum {
 	Command_Stream,
 	Picker,
+	Terminal,
 }
 
-// Overlay above the Panes. Focused while a Command Stream or picker is showing.
+// Overlay above the Panes. Focused while a Command Stream, picker or terminal is showing.
 Popup :: struct {
 	open:    bool,
 	kind:    Popup_Kind,
