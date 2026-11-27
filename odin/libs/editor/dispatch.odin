@@ -82,6 +82,10 @@ run_action :: proc(e: ^Editor, action: sdk.Action) {
 // Only the `scratch` kind (the default) can be opened by name today.
 @(private)
 open_named_buffer :: proc(e: ^Editor, name, kind: string) {
+	if kind == "git-status" || name == GIT_STATUS_NAME {
+		open_git_status(e)
+		return
+	}
 	if kind != "" && kind != "scratch" {
 		log_message(e, strings.concatenate({"cannot open buffer of kind ", kind}, context.temp_allocator))
 		return

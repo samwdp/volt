@@ -38,6 +38,15 @@ registry_activates_only_auto_load_packages :: proc(t: ^testing.T) {
 	testing.expect_value(t, len(registry.hooks), 1)
 	testing.expect_value(t, len(registry.hook_bindings), 1)
 	testing.expect_value(t, registry.hook_bindings[0].detail_filter, "")
+
+	err = activate_package(&registry, packages[:], "git")
+	testing.expect_value(t, err, nil)
+	testing.expect_value(t, len(registry.packages), 2)
+	_, manual_found = find_command(&registry, "git.status")
+	testing.expect(t, manual_found, "opt-in package should register after activate_package")
+	err = activate_package(&registry, packages[:], "git")
+	testing.expect_value(t, err, nil)
+	testing.expect_value(t, len(registry.packages), 2)
 }
 
 @(test)

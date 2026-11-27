@@ -18,6 +18,9 @@ theme_tokens := [?]sdk.Theme_Token {
 	{name = "ui.foreground", rgba = 0xcdd6f4ff},
 	{name = "ui.statusline.background", rgba = 0x313244ff},
 	{name = "ui.statusline.foreground", rgba = 0xcdd6f4ff},
+	{name = "git.fringe.added", rgba = 0xa6e3a1ff},
+	{name = "git.fringe.modified", rgba = 0xf9e2afff},
+	{name = "git.fringe.removed", rgba = 0xf38ba8ff},
 }
 
 @(private)

@@ -16,6 +16,14 @@ Buffer_Kind :: enum {
 	File,
 	Command_Stream,
 	Picker,
+	Git_Status,
+}
+
+Git_Fringe_Kind :: enum {
+	None,
+	Added,
+	Modified,
+	Removed,
 }
 
 // A highlighted byte range [start, end) and its theme token (a view into User Library memory).
@@ -39,6 +47,8 @@ Buffer :: struct {
 	highlights:       [dynamic]Highlight_Span,
 	// Hash of the text `highlights` was computed from.
 	highlight_hash:   u64,
+	// Per-line git fringe vs HEAD; empty when the Buffer is not a Project Workspace File.
+	fringe:           [dynamic]Git_Fringe_Kind,
 }
 
 Pane :: struct {
@@ -65,6 +75,8 @@ Workspace :: struct {
 	name:        string,
 	// The Default Workspace has no project root and is not a Project Workspace.
 	is_default:  bool,
+	// Project Workspace root path; empty on the Default Workspace.
+	root:        string,
 	buffers:     [dynamic]Buffer,
 	panes:       [dynamic]Pane,
 	active_pane: int,
@@ -100,10 +112,12 @@ destroy :: proc(m: ^EditorModel) {
 			delete(b.name, m.allocator)
 			delete(b.path, m.allocator)
 			delete(b.highlights)
+			delete(b.fringe)
 		}
 		delete(workspace.buffers)
 		delete(workspace.panes)
 		delete(workspace.name, m.allocator)
+		delete(workspace.root, m.allocator)
 		if len(workspace.popup.title) > 0 {
 			delete(workspace.popup.title, m.allocator)
 		}
@@ -139,6 +153,7 @@ create_buffer :: proc(
 		kind = kind,
 	}
 	buffer.init(&b.text, m.allocator)
+	b.fringe.allocator = m.allocator
 	append(&w.buffers, b)
 	return b.id
 }

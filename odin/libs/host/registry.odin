@@ -58,10 +58,15 @@ Unknown_Command :: struct {
 	package_name: string,
 }
 
+Unknown_Package :: struct {
+	name: string,
+}
+
 Register_Error :: union {
 	Duplicate_Command,
 	Duplicate_Hook,
 	Unknown_Command,
+	Unknown_Package,
 }
 
 // Activates every `auto_load` package: commands first (so bindings may reference any package's
@@ -71,69 +76,99 @@ register_packages :: proc(registry: ^Registry, packages: []sdk.Package) -> Regis
 		if !p.auto_load {
 			continue
 		}
-		package_name := string(p.name)
-		append(&registry.packages, package_name)
-		for cmd in sdk.package_commands(p) {
-			name := string(cmd.name)
-			if _, exists := find_command(registry, name); exists {
-				return Duplicate_Command{name, package_name}
-			}
-			append(
-				&registry.commands,
-				Registered_Command {
-					name = name,
-					description = string(cmd.description),
-					package_name = package_name,
-					actions = sdk.command_actions(cmd),
-				},
-			)
-		}
+		register_package_commands(registry, p) or_return
 	}
 
 	for p in packages {
 		if !p.auto_load {
 			continue
 		}
-		package_name := string(p.name)
-		for hook in sdk.package_hook_declarations(p) {
-			name := string(hook.name)
-			if has_hook(registry, name) {
-				return Duplicate_Hook{name, package_name}
-			}
-			append(&registry.hooks, Registered_Hook{name, string(hook.description), package_name})
+		register_package_bindings(registry, p) or_return
+	}
+	return nil
+}
+
+// Activates one package by name, including opt-in (`auto_load = false`) packages. No-op when
+// the package is already active.
+activate_package :: proc(registry: ^Registry, packages: []sdk.Package, name: string) -> Register_Error {
+	for active in registry.packages {
+		if active == name {
+			return nil
 		}
-		for binding in sdk.package_key_bindings(p) {
-			command := string(binding.command)
-			if _, exists := find_command(registry, command); !exists {
-				return Unknown_Command{command, package_name}
-			}
-			append(
-				&registry.key_bindings,
-				Registered_Key_Binding {
-					chord = string(binding.chord),
-					command = command,
-					scope = binding.scope,
-					vim_mode = binding.vim_mode,
-					package_name = package_name,
-				},
-			)
+	}
+	for p in packages {
+		if string(p.name) != name {
+			continue
 		}
-		for binding in sdk.package_hook_bindings(p) {
-			command := string(binding.command_name)
-			if _, exists := find_command(registry, command); !exists {
-				return Unknown_Command{command, package_name}
-			}
-			append(
-				&registry.hook_bindings,
-				Registered_Hook_Binding {
-					hook_name = string(binding.hook_name),
-					subscriber = string(binding.subscriber),
-					command_name = command,
-					detail_filter = string(binding.detail_filter),
-					package_name = package_name,
-				},
-			)
+		register_package_commands(registry, p) or_return
+		return register_package_bindings(registry, p)
+	}
+	return Unknown_Package{name}
+}
+
+@(private)
+register_package_commands :: proc(registry: ^Registry, p: sdk.Package) -> Register_Error {
+	package_name := string(p.name)
+	append(&registry.packages, package_name)
+	for cmd in sdk.package_commands(p) {
+		name := string(cmd.name)
+		if _, exists := find_command(registry, name); exists {
+			return Duplicate_Command{name, package_name}
 		}
+		append(
+			&registry.commands,
+			Registered_Command {
+				name = name,
+				description = string(cmd.description),
+				package_name = package_name,
+				actions = sdk.command_actions(cmd),
+			},
+		)
+	}
+	return nil
+}
+
+@(private)
+register_package_bindings :: proc(registry: ^Registry, p: sdk.Package) -> Register_Error {
+	package_name := string(p.name)
+	for hook in sdk.package_hook_declarations(p) {
+		name := string(hook.name)
+		if has_hook(registry, name) {
+			return Duplicate_Hook{name, package_name}
+		}
+		append(&registry.hooks, Registered_Hook{name, string(hook.description), package_name})
+	}
+	for binding in sdk.package_key_bindings(p) {
+		command := string(binding.command)
+		if _, exists := find_command(registry, command); !exists {
+			return Unknown_Command{command, package_name}
+		}
+		append(
+			&registry.key_bindings,
+			Registered_Key_Binding {
+				chord = string(binding.chord),
+				command = command,
+				scope = binding.scope,
+				vim_mode = binding.vim_mode,
+				package_name = package_name,
+			},
+		)
+	}
+	for binding in sdk.package_hook_bindings(p) {
+		command := string(binding.command_name)
+		if _, exists := find_command(registry, command); !exists {
+			return Unknown_Command{command, package_name}
+		}
+		append(
+			&registry.hook_bindings,
+			Registered_Hook_Binding {
+				hook_name = string(binding.hook_name),
+				subscriber = string(binding.subscriber),
+				command_name = command,
+				detail_filter = string(binding.detail_filter),
+				package_name = package_name,
+			},
+		)
 	}
 	return nil
 }

@@ -45,9 +45,6 @@ core_hook_bindings := [?]sdk.Hook_Binding {
 }
 
 @(private)
-git_commands: [1]sdk.Command
-
-@(private)
 lsp_commands: [1]sdk.Command
 
 @(private)
@@ -60,7 +57,6 @@ hover_commands: [1]sdk.Command
 @(private)
 build_packages :: proc "contextless" () {
 	core_commands[0] = sdk.command("user.hello", "Log a greeting from the User Library", core_actions[:])
-	git_commands[0] = sdk.command("git.status", "Open the git status buffer", nil)
 	lsp_commands[0] = sdk.command("lsp.start", "Start the configured Language Server Session", nil)
 	autocomplete_commands[0] = sdk.command("autocomplete.trigger", "Request LSP completions", nil)
 	hover_commands[0] = sdk.command("hover.show", "Request LSP hover information", nil)
@@ -84,5 +80,5 @@ build_packages :: proc "contextless" () {
 		autocomplete_commands[:],
 	)
 	packages[6] = sdk.make_package("hover", "LSP hover integration", true, hover_commands[:])
-	packages[7] = sdk.make_package("git", "Git integration (opt-in)", false, git_commands[:])
+	packages[7] = build_git_package()
 }
