@@ -378,6 +378,124 @@ wait_owned_process :: proc(p: ^Play, id: editor.Owned_Process_Id, timeout: time.
 	return false
 }
 
+// Starts the repository fixture Language Server through Process Registry.
+start_fixture_language_server :: proc(
+	p: ^Play,
+	source_path: string,
+) -> (
+	id: editor.Owned_Process_Id,
+	ok: bool,
+) {
+	dir, err := os.get_executable_directory(context.temp_allocator)
+	if err != nil {
+		return 0, false
+	}
+	script, join_err := os.join_path({dir, "..", "fixtures", "lsp_server.ps1"}, context.temp_allocator)
+	if join_err != nil {
+		return 0, false
+	}
+	return editor.start_language_server(
+		&p.app.editor,
+		"powershell.exe",
+		[]string{"-NoProfile", "-ExecutionPolicy", "Bypass", "-File", script},
+		source_path,
+	)
+}
+
+wait_for_diagnostics :: proc(p: ^Play, count: int, timeout: time.Duration) -> bool {
+	start := time.now()
+	for time.since(start) < timeout {
+		if !app.frame(&p.app) {
+			return false
+		}
+		if len(editor.diagnostics(&p.app.editor)) == count {
+			return true
+		}
+		time.sleep(10 * time.Millisecond)
+	}
+	return false
+}
+
+assert_diagnostic :: proc(
+	t: ^testing.T,
+	p: ^Play,
+	index, line, end: int,
+	message: string,
+	loc := #caller_location,
+) {
+	items := editor.diagnostics(&p.app.editor)
+	testing.expectf(t, index >= 0 && index < len(items), "diagnostic %d should exist", index, loc = loc)
+	if index < 0 || index >= len(items) {
+		return
+	}
+	item := items[index]
+	testing.expectf(
+		t,
+		item.line == line && item.start == 0 && item.end == end && item.message == message,
+		"diagnostic %d should match fixture range and message",
+		index,
+		loc = loc,
+	)
+}
+
+request_completion :: proc(p: ^Play) -> bool {
+	return editor.request_completion(&p.app.editor)
+}
+
+wait_for_completions :: proc(p: ^Play, count: int, timeout: time.Duration) -> bool {
+	start := time.now()
+	for time.since(start) < timeout {
+		if !app.frame(&p.app) {
+			return false
+		}
+		if len(editor.completions(&p.app.editor)) == count {
+			return true
+		}
+		time.sleep(10 * time.Millisecond)
+	}
+	return false
+}
+
+assert_completion :: proc(
+	t: ^testing.T,
+	p: ^Play,
+	index: int,
+	label: string,
+	loc := #caller_location,
+) {
+	items := editor.completions(&p.app.editor)
+	testing.expectf(t, index >= 0 && index < len(items), "completion %d should exist", index, loc = loc)
+	if index >= 0 && index < len(items) {
+		testing.expectf(t, items[index].label == label, "completion %d should be %q", index, label, loc = loc)
+	}
+}
+
+accept_completion :: proc(p: ^Play, index: int) -> bool {
+	return editor.accept_completion(&p.app.editor, index)
+}
+
+request_hover :: proc(p: ^Play) -> bool {
+	return editor.request_hover(&p.app.editor)
+}
+
+wait_for_hover :: proc(p: ^Play, text: string, timeout: time.Duration) -> bool {
+	start := time.now()
+	for time.since(start) < timeout {
+		if !app.frame(&p.app) {
+			return false
+		}
+		if editor.hover(&p.app.editor) == text {
+			return true
+		}
+		time.sleep(10 * time.Millisecond)
+	}
+	return false
+}
+
+assert_hover :: proc(t: ^testing.T, p: ^Play, text: string, loc := #caller_location) {
+	testing.expectf(t, editor.hover(&p.app.editor) == text, "hover should be %q", text, loc = loc)
+}
+
 assert_popup_focus :: proc(t: ^testing.T, p: ^Play, loc := #caller_location) {
 	testing.expect(t, editor.popup_focused(&p.app.editor), "Popup should be focused", loc = loc)
 	focused := editor.focused_buffer(&p.app.editor)

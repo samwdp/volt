@@ -16,6 +16,9 @@ Check the pin with `odin version`.
 ## Layout
 
 - `volt/` — the executable (`package main`).
+- `clients/` — protocol clients imported through the `clients:` collection.
+  - `clients/jsonrpc` — shared JSON-RPC 2.0 envelopes and LSP Content-Length framing.
+  - `clients/lsp_client` — Language Server Session, diagnostics, completion, and hover.
 - `libs/` — Odin libraries, imported through the `libs:` collection (`-collection:libs=odin/libs`).
   - `libs/shell` — SDL3 window/renderer; turns SDL events into `libs/input` events.
   - `libs/input` — platform-neutral input events (text, key chords).

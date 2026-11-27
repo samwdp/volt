@@ -4,6 +4,7 @@ package editor
 import "core:os"
 import "core:path/filepath"
 import "core:strings"
+import "clients:lsp_client"
 import "libs:buffer"
 import "libs:command_stream"
 import "libs:host"
@@ -28,6 +29,7 @@ Editor :: struct {
 	processes:     process.Process_Registry,
 	stream:        command_stream.Stream,
 	syntax:        syntax.Service,
+	lsp:           lsp_client.Session,
 }
 
 // Boots with the Default Workspace and a focused Scratch Buffer in its Pane, in Normal mode.
@@ -49,6 +51,7 @@ destroy :: proc(e: ^Editor) {
 	}
 	delete(e.messages)
 	syntax.destroy(&e.syntax)
+	lsp_client.destroy(&e.lsp)
 	process.destroy(&e.processes)
 	model.destroy(&e.model)
 }
@@ -178,6 +181,7 @@ owned_process_completed :: proc(e: ^Editor, id: Owned_Process_Id, exit_code: int
 
 // Pulls live Command Stream output into the Popup buffer.
 poll_streams :: proc(e: ^Editor) {
+	lsp_client.poll(&e.lsp)
 	if !e.stream.open {
 		return
 	}
@@ -190,6 +194,74 @@ poll_streams :: proc(e: ^Editor) {
 		return
 	}
 	command_stream.poll(&e.processes, e.stream, &stream_buffer.text)
+}
+
+// Starts a Language Server Session as an Owned Process in the Process Registry.
+start_language_server :: proc(
+	e: ^Editor,
+	program: string,
+	args: []string,
+	source_path: string,
+) -> (
+	Owned_Process_Id,
+	bool,
+) {
+	workspace := model.active_workspace(&e.model)
+	if workspace == nil {
+		return 0, false
+	}
+	lsp_client.destroy(&e.lsp)
+	session, ok := lsp_client.start(
+		&e.processes,
+		program,
+		args,
+		source_path,
+		process.Workspace_Tag(int(workspace.id)),
+		e.model.allocator,
+	)
+	if !ok {
+		return 0, false
+	}
+	e.lsp = session
+	return e.lsp.process_id, true
+}
+
+diagnostics :: proc(e: ^Editor) -> []lsp_client.Diagnostic {
+	return e.lsp.diagnostics[:]
+}
+
+request_completion :: proc(e: ^Editor) -> bool {
+	return lsp_client.request_completion(&e.lsp)
+}
+
+completions :: proc(e: ^Editor) -> []lsp_client.Completion {
+	return e.lsp.completions[:]
+}
+
+accept_completion :: proc(e: ^Editor, index: int) -> bool {
+	focused := model.focused_buffer(&e.model)
+	if focused == nil || index < 0 || index >= len(e.lsp.completions) {
+		return false
+	}
+	item := e.lsp.completions[index]
+	start := focused.text.cursor
+	for start > 0 {
+		ch := buffer.byte_at(&focused.text, start - 1)
+		if !(ch == '_' || ch >= 'a' && ch <= 'z' || ch >= 'A' && ch <= 'Z' || ch >= '0' && ch <= '9') {
+			break
+		}
+		start -= 1
+	}
+	buffer.delete_range(&focused.text, start, focused.text.cursor) or_return
+	return buffer.insert(&focused.text, start, item.insert_text)
+}
+
+request_hover :: proc(e: ^Editor) -> bool {
+	return lsp_client.request_hover(&e.lsp)
+}
+
+hover :: proc(e: ^Editor) -> string {
+	return e.lsp.hover
 }
 
 @(private)

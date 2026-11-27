@@ -23,7 +23,7 @@ volt_user_chrome :: proc "c" () -> ^sdk.Chrome {
 }
 
 @(private)
-packages: [4]sdk.Package
+packages: [7]sdk.Package
 
 @(private)
 core_actions := [?]sdk.Action{{kind = .Log_Message, target = "Volt User Library loaded"}}
@@ -47,11 +47,23 @@ core_hook_bindings := [?]sdk.Hook_Binding {
 @(private)
 git_commands: [1]sdk.Command
 
+@(private)
+lsp_commands: [1]sdk.Command
+
+@(private)
+autocomplete_commands: [1]sdk.Command
+
+@(private)
+hover_commands: [1]sdk.Command
+
 // Pointer fields need runtime addresses, so records are filled on each call (idempotent).
 @(private)
 build_packages :: proc "contextless" () {
 	core_commands[0] = sdk.command("user.hello", "Log a greeting from the User Library", core_actions[:])
 	git_commands[0] = sdk.command("git.status", "Open the git status buffer", nil)
+	lsp_commands[0] = sdk.command("lsp.start", "Start the configured Language Server Session", nil)
+	autocomplete_commands[0] = sdk.command("autocomplete.trigger", "Request LSP completions", nil)
+	hover_commands[0] = sdk.command("hover.show", "Request LSP hover information", nil)
 	packages[0] = sdk.make_package(
 		"user-core",
 		"Core User Library package",
@@ -63,5 +75,13 @@ build_packages :: proc "contextless" () {
 	)
 	packages[1] = build_buffer_package()
 	packages[2] = build_vim_package()
-	packages[3] = sdk.make_package("git", "Git integration (opt-in)", false, git_commands[:])
+	packages[3] = sdk.make_package("lsp", "Language Server Session integration", true, lsp_commands[:])
+	packages[4] = sdk.make_package(
+		"autocomplete",
+		"LSP completion integration",
+		true,
+		autocomplete_commands[:],
+	)
+	packages[5] = sdk.make_package("hover", "LSP hover integration", true, hover_commands[:])
+	packages[6] = sdk.make_package("git", "Git integration (opt-in)", false, git_commands[:])
 }
