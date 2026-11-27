@@ -35,27 +35,26 @@ handle_text :: proc(e: ^Editor, b: ^buffer.Buffer, text: string) {
 	buffer.type_text(b, text)
 }
 
-handle_chord :: proc(e: ^Editor, b: ^buffer.Buffer, raw: input.Chord) {
+handle_chord :: proc(e: ^Editor, raw: input.Chord, popup: bool) {
 	e.vim.suppress_text = 0
 	chord := normalize_chord(raw)
 	prefix := e.vim.pending
 	e.vim.pending = 0
 
-	action, found := lookup(e.keymap, e.vim.mode, prefix, chord)
+	command, found := lookup(e.keymap[:], e.vim.mode, popup, prefix, chord)
 	if !found {
-		if prefix == 0 && is_prefix(e.keymap, e.vim.mode, chord) {
+		if prefix == 0 && is_prefix(e.keymap[:], e.vim.mode, popup, chord) {
 			e.vim.pending = chord.key
 		}
 		return
 	}
 
 	was := e.vim.mode
-	apply(e, b, action)
+	run_command(e, command)
 	if was != .Insert && e.vim.mode == .Insert && chord.mods == {} {
 		e.vim.suppress_text = chord.key
 	}
 }
-
 // Byte range [start, end) covered by the Visual selection (inclusive of the cursor character).
 selection :: proc(e: ^Editor, b: ^buffer.Buffer) -> (start, end: int, ok: bool) {
 	if e.vim.mode != .Visual {
@@ -147,6 +146,8 @@ apply :: proc(e: ^Editor, b: ^buffer.Buffer, action: Action) {
 		buffer.type_text(b, "\n")
 	case .Insert_Tab:
 		buffer.type_text(b, "\t")
+	case .Save:
+		save_focused(e)
 	}
 }
 

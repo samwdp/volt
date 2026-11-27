@@ -12,6 +12,8 @@ User_Library :: struct {
 	abi_version: u32,
 	// Owned by the User Library; valid until `unload`.
 	packages:    []sdk.Package,
+	// Statusline layout and theme colours; same lifetime as packages.
+	chrome:      sdk.Chrome,
 }
 
 Library_Not_Found :: struct {
@@ -57,10 +59,17 @@ load :: proc(path: string) -> (lib: User_Library, err: Load_Error) {
 		dynlib.unload_library(handle)
 		return {}, Missing_Symbol{sdk.PACKAGES_SYMBOL}
 	}
+	chrome_ptr, has_chrome := dynlib.symbol_address(handle, sdk.CHROME_SYMBOL)
+	if !has_chrome {
+		dynlib.unload_library(handle)
+		return {}, Missing_Symbol{sdk.CHROME_SYMBOL}
+	}
+
 	count: c.size_t
 	packages := (sdk.Packages_Proc)(packages_ptr)(&count)
+	chrome := (sdk.Chrome_Proc)(chrome_ptr)()
 
-	return {handle = handle, abi_version = found, packages = packages[:count]}, nil
+	return {handle = handle, abi_version = found, packages = packages[:count], chrome = chrome^}, nil
 }
 
 unload :: proc(lib: ^User_Library) {
@@ -86,3 +95,14 @@ load_error_message :: proc(err: Load_Error, allocator := context.allocator) -> s
 	}
 	return ""
 }
+
+// Looks up a theme colour (0xRRGGBBAA) exported by the User Library.
+theme_color :: proc(lib: ^User_Library, name: string) -> (rgba: u32, ok: bool) {
+	for token in sdk.chrome_theme_tokens(lib.chrome) {
+		if string(token.name) == name {
+			return token.rgba, true
+		}
+	}
+	return 0, false
+}
+

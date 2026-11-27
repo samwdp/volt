@@ -20,6 +20,18 @@ DEFAULT_OPTIONS :: Options {
 	hidden = false,
 }
 
+Color :: struct {
+	r, g, b, a: u8,
+}
+
+DEFAULT_BACKGROUND :: Color{0x1e, 0x1e, 0x2e, 0xff}
+DEFAULT_FOREGROUND :: Color{0xcd, 0xd6, 0xf4, 0xff}
+
+// Unpacks 0xRRGGBBAA.
+color_from_rgba :: proc(rgba: u32) -> Color {
+	return {u8(rgba >> 24), u8(rgba >> 16), u8(rgba >> 8), u8(rgba)}
+}
+
 // Width and height in pixels of one debug-font cell.
 CELL_SIZE :: f32(sdl.DEBUG_TEXT_FONT_CHARACTER_SIZE)
 
@@ -91,16 +103,32 @@ poll :: proc(s: ^Shell, events: ^[dynamic]input.Event) -> bool {
 }
 
 // Clears the back buffer for a new frame.
-begin_frame :: proc(s: ^Shell) {
-	sdl.SetRenderDrawColor(s.renderer, 0x1e, 0x1e, 0x2e, 0xff)
+begin_frame :: proc(s: ^Shell, background := DEFAULT_BACKGROUND) {
+	sdl.SetRenderDrawColor(s.renderer, background.r, background.g, background.b, background.a)
 	sdl.RenderClear(s.renderer)
 }
 
+// Fills a pixel rectangle with `color`.
+fill_rect :: proc(s: ^Shell, x, y, w, h: f32, color: Color) {
+	sdl.SetRenderDrawColor(s.renderer, color.r, color.g, color.b, color.a)
+	rect := sdl.FRect{x, y, w, h}
+	sdl.RenderFillRect(s.renderer, &rect)
+}
+
+// Size in pixels of the render output.
+output_size :: proc(s: ^Shell) -> (w, h: f32) {
+	pw, ph: i32
+	if sdl.GetCurrentRenderOutputSize(s.renderer, &pw, &ph) {
+		return f32(pw), f32(ph)
+	}
+	return f32(DEFAULT_OPTIONS.width), f32(DEFAULT_OPTIONS.height)
+}
+
 // Draws one line of text with the built-in debug font at a pixel position.
-draw_text :: proc(s: ^Shell, x, y: f32, line: string) {
+draw_text :: proc(s: ^Shell, x, y: f32, line: string, color := DEFAULT_FOREGROUND) {
 	c_line := strings.clone_to_cstring(line)
 	defer delete(c_line)
-	sdl.SetRenderDrawColor(s.renderer, 0xcd, 0xd6, 0xf4, 0xff)
+	sdl.SetRenderDrawColor(s.renderer, color.r, color.g, color.b, color.a)
 	sdl.RenderDebugText(s.renderer, x, y, c_line)
 }
 

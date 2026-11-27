@@ -3,6 +3,7 @@ package main
 import "core:fmt"
 import "core:os"
 import "libs:app"
+import "libs:editor"
 import "libs:host"
 import "libs:shell"
 
@@ -52,6 +53,9 @@ main :: proc() {
 		// One-frame smoke path: render once and exit.
 		if !app.frame(&a) {
 			os.exit(1)
+		}
+		for message in editor.messages(&a.editor) {
+			fmt.printfln("volt: %s", message)
 		}
 		fmt.println("volt: hidden shell rendered one frame")
 		return

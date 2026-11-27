@@ -1,7 +1,13 @@
 package editor
 
+import "core:reflect"
+import "core:strings"
+import "libs:host"
 import "libs:input"
+import "user:sdk"
 
+// Built-in editor operations. Plugin Packages name them from `Editor_Action` actions
+// (snake_case, e.g. `move_left`) and bind chords to the commands that run them.
 Action :: enum {
 	Move_Left,
 	Move_Right,
@@ -27,78 +33,139 @@ Action :: enum {
 	Insert_Backspace,
 	Insert_Newline,
 	Insert_Tab,
+	Save,
 }
 
 Modes :: bit_set[Mode]
 
-// One key binding. `prefix` is the first key of a two-key sequence such as `gg` (0 for none).
+// One key binding resolved from a Plugin keybinding. `prefix` is the first key of a two-key
+// sequence such as `g g` (0 for none).
 Binding :: struct {
-	modes:  Modes,
-	prefix: rune,
-	key:    rune,
-	mods:   input.Modifiers,
-	action: Action,
+	modes:   Modes,
+	scope:   sdk.Keymap_Scope,
+	prefix:  rune,
+	key:     rune,
+	mods:    input.Modifiers,
+	command: string,
 }
 
-@(private = "file")
-MOTION :: Modes{.Normal, .Visual}
-@(private = "file")
-ARROWS :: Modes{.Normal, .Visual, .Insert}
-
-@(rodata)
-DEFAULT_KEYMAP := [?]Binding {
-	{modes = MOTION, key = 'h', action = .Move_Left},
-	{modes = MOTION, key = 'l', action = .Move_Right},
-	{modes = MOTION, key = 'k', action = .Move_Up},
-	{modes = MOTION, key = 'j', action = .Move_Down},
-	{modes = ARROWS, key = input.KEY_LEFT, action = .Move_Left},
-	{modes = ARROWS, key = input.KEY_RIGHT, action = .Move_Right},
-	{modes = ARROWS, key = input.KEY_UP, action = .Move_Up},
-	{modes = ARROWS, key = input.KEY_DOWN, action = .Move_Down},
-	{modes = MOTION, key = '0', action = .Line_Start},
-	{modes = MOTION, key = '$', action = .Line_End},
-	{modes = MOTION, key = 'w', action = .Word_Next},
-	{modes = MOTION, key = 'b', action = .Word_Prev},
-	{modes = MOTION, key = 'e', action = .Word_End},
-	{modes = MOTION, prefix = 'g', key = 'g', action = .Buffer_Top},
-	{modes = MOTION, key = 'G', action = .Buffer_Bottom},
-	{modes = {.Normal}, key = 'i', action = .Insert_Before},
-	{modes = {.Normal}, key = 'a', action = .Insert_After},
-	{modes = {.Normal}, key = 'I', action = .Insert_Line_Start},
-	{modes = {.Normal}, key = 'A', action = .Insert_Line_End},
-	{modes = {.Normal}, key = 'o', action = .Open_Below},
-	{modes = {.Normal}, key = 'x', action = .Delete_Char},
-	{modes = {.Normal}, key = 'u', action = .Undo},
-	{modes = {.Normal}, key = 'v', action = .Visual_Enter},
-	{modes = {.Visual}, key = 'v', action = .Normal_Enter},
-	{modes = {.Visual, .Insert}, key = input.KEY_ESCAPE, action = .Normal_Enter},
-	{modes = {.Visual}, key = 'd', action = .Visual_Delete},
-	{modes = {.Visual}, key = 'x', action = .Visual_Delete},
-	{modes = {.Insert}, key = input.KEY_BACKSPACE, action = .Insert_Backspace},
-	{modes = {.Insert}, key = input.KEY_ENTER, action = .Insert_Newline},
-	{modes = {.Insert}, key = input.KEY_TAB, action = .Insert_Tab},
+// Replaces the keymap with the bindings of the activated Plugin Packages. Specs that do not
+// parse are skipped.
+install_plugins :: proc(e: ^Editor, registry: ^host.Registry) {
+	clear_plugins(e)
+	for cmd in registry.commands {
+		append(&e.commands, cmd)
+	}
+	for hb in registry.hook_bindings {
+		append(&e.hook_bindings, hb)
+	}
+	for kb in registry.key_bindings {
+		prefix, chord, ok := parse_binding_chord(kb.chord)
+		if !ok {
+			continue
+		}
+		append(
+			&e.keymap,
+			Binding {
+				modes = modes_of(kb.vim_mode),
+				scope = kb.scope,
+				prefix = prefix,
+				key = chord.key,
+				mods = chord.mods,
+				command = kb.command,
+			},
+		)
+	}
 }
 
-// Finds the binding for `chord` in `mode` after `prefix` (0 when no sequence is pending).
-lookup :: proc(keymap: []Binding, mode: Mode, prefix: rune, chord: input.Chord) -> (Action, bool) {
-	for binding in keymap {
-		if mode in binding.modes &&
-		   binding.prefix == prefix &&
-		   binding.key == chord.key &&
-		   binding.mods == chord.mods {
-			return binding.action, true
+@(private)
+clear_plugins :: proc(e: ^Editor) {
+	clear(&e.keymap)
+	clear(&e.commands)
+	clear(&e.hook_bindings)
+}
+
+@(private)
+modes_of :: proc(vim_mode: sdk.Vim_Mode) -> Modes {
+	switch vim_mode {
+	case .Any:
+		return {.Normal, .Insert, .Visual}
+	case .Normal:
+		return {.Normal}
+	case .Insert:
+		return {.Insert}
+	case .Visual:
+		return {.Visual}
+	}
+	return {}
+}
+
+// Parses "ctrl+s", "escape" or a two-key sequence "g g" into prefix and final chord.
+@(private)
+parse_binding_chord :: proc(spec: string) -> (prefix: rune, chord: input.Chord, ok: bool) {
+	parts := strings.split(spec, " ", context.temp_allocator)
+	switch len(parts) {
+	case 1:
+		chord = input.parse_chord(parts[0]) or_return
+	case 2:
+		first := input.parse_chord(parts[0]) or_return
+		first = normalize_chord(first)
+		if first.mods != {} {
+			return 0, {}, false
+		}
+		prefix = first.key
+		chord = input.parse_chord(parts[1]) or_return
+	case:
+		return 0, {}, false
+	}
+	return prefix, normalize_chord(chord), true
+}
+
+// Resolves the Plugin action name `name` (any case) to a built-in editor Action.
+action_from_name :: proc(name: string) -> (Action, bool) {
+	for value in Action {
+		if strings.equal_fold(reflect.enum_string(value), name) {
+			return value, true
 		}
 	}
 	return {}, false
 }
 
+// True when a binding of `scope` applies given whether a Popup holds focus.
+@(private)
+scope_active :: proc(scope: sdk.Keymap_Scope, popup: bool) -> bool {
+	switch scope {
+	case .Global:
+		return true
+	case .Workspace:
+		return !popup
+	case .Popup:
+		return popup
+	}
+	return false
+}
+
+// Finds the command bound to `chord` in `mode` after `prefix` (0 when no sequence is pending).
+lookup :: proc(keymap: []Binding, mode: Mode, popup: bool, prefix: rune, chord: input.Chord) -> (string, bool) {
+	for binding in keymap {
+		if mode in binding.modes &&
+		   scope_active(binding.scope, popup) &&
+		   binding.prefix == prefix &&
+		   binding.key == chord.key &&
+		   binding.mods == chord.mods {
+			return binding.command, true
+		}
+	}
+	return "", false
+}
+
 // True when `chord` starts a two-key sequence in `mode`.
-is_prefix :: proc(keymap: []Binding, mode: Mode, chord: input.Chord) -> bool {
+is_prefix :: proc(keymap: []Binding, mode: Mode, popup: bool, chord: input.Chord) -> bool {
 	if chord.mods != {} {
 		return false
 	}
 	for binding in keymap {
-		if mode in binding.modes && binding.prefix == chord.key {
+		if mode in binding.modes && scope_active(binding.scope, popup) && binding.prefix == chord.key {
 			return true
 		}
 	}

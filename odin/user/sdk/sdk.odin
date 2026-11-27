@@ -6,16 +6,19 @@ package sdk
 import "core:c"
 
 // Bumped on any breaking change to the host/User Library boundary; the host hard-errors on mismatch.
-ABI_VERSION :: u32(1)
+ABI_VERSION :: u32(2)
 
 // Symbols every User Library exports.
 ABI_VERSION_SYMBOL :: "volt_user_abi_version"
 PACKAGES_SYMBOL :: "volt_user_packages"
+CHROME_SYMBOL :: "volt_user_chrome"
 
 Abi_Version_Proc :: #type proc "c" () -> u32
 // Returns the package list and writes its length to `count`. The memory is owned by the
 // User Library and stays valid until it is unloaded.
 Packages_Proc :: #type proc "c" (count: ^c.size_t) -> [^]Package
+// Returns the shell chrome exports (statusline and theme). Same ownership as the package list.
+Chrome_Proc :: #type proc "c" () -> ^Chrome
 
 Action_Kind :: enum u32 {
 	// Writes `target` as a diagnostic message.
@@ -24,6 +27,8 @@ Action_Kind :: enum u32 {
 	Open_Buffer,
 	// Emits the hook named `target` with `detail` (nil for none).
 	Emit_Hook,
+	// Runs the editor action named `target` (snake_case, e.g. `move_left`) on the focused Buffer.
+	Editor_Action,
 }
 
 Action :: struct {
@@ -86,6 +91,53 @@ Package :: struct {
 	hook_declaration_count: c.size_t,
 	hook_bindings:          [^]Hook_Binding,
 	hook_binding_count:     c.size_t,
+}
+
+Statusline_Kind :: enum u32 {
+	// Fixed `text`.
+	Text,
+	// Vim mode name: NORMAL, INSERT or VISUAL.
+	Mode,
+	// Name of the focused Buffer.
+	Buffer_Name,
+	// One-based `line:column` of the cursor in the focused Buffer.
+	Cursor_Position,
+}
+
+Statusline_Align :: enum u32 {
+	Left,
+	Right,
+}
+
+Statusline_Segment :: struct {
+	id:    cstring,
+	kind:  Statusline_Kind,
+	align: Statusline_Align,
+	// Only read for `.Text` segments.
+	text:  cstring,
+}
+
+// A named theme colour, packed as 0xRRGGBBAA.
+Theme_Token :: struct {
+	name: cstring,
+	rgba: u32,
+}
+
+// What the shell needs besides packages: statusline layout and theme colours.
+// The keymap export is the `key_bindings` of the activated packages.
+Chrome :: struct {
+	statusline:       [^]Statusline_Segment,
+	statusline_count: c.size_t,
+	theme_tokens:     [^]Theme_Token,
+	theme_token_count: c.size_t,
+}
+
+chrome_statusline :: proc "contextless" (chrome: Chrome) -> []Statusline_Segment {
+	return chrome.statusline[:chrome.statusline_count]
+}
+
+chrome_theme_tokens :: proc "contextless" (chrome: Chrome) -> []Theme_Token {
+	return chrome.theme_tokens[:chrome.theme_token_count]
 }
 
 // Authoring helpers: build ABI records from Odin slices. The slices must outlive the records.

@@ -17,8 +17,13 @@ volt_user_packages :: proc "c" (count: ^c.size_t) -> [^]sdk.Package {
 	return raw_data(packages[:])
 }
 
+@(export)
+volt_user_chrome :: proc "c" () -> ^sdk.Chrome {
+	return build_chrome()
+}
+
 @(private)
-packages: [2]sdk.Package
+packages: [4]sdk.Package
 
 @(private)
 core_actions := [?]sdk.Action{{kind = .Log_Message, target = "Volt User Library loaded"}}
@@ -56,5 +61,7 @@ build_packages :: proc "contextless" () {
 		core_hooks[:],
 		core_hook_bindings[:],
 	)
-	packages[1] = sdk.make_package("git", "Git integration (opt-in)", false, git_commands[:])
+	packages[1] = build_buffer_package()
+	packages[2] = build_vim_package()
+	packages[3] = sdk.make_package("git", "Git integration (opt-in)", false, git_commands[:])
 }
