@@ -17,6 +17,7 @@ User_Library :: struct {
 	// Optional exports: empty when the library does not export them.
 	languages:   []sdk.Language,
 	themes:      []sdk.Theme,
+	snippets:    []sdk.Snippet,
 }
 
 Library_Not_Found :: struct {
@@ -85,6 +86,10 @@ load :: proc(path: string) -> (lib: User_Library, err: Load_Error) {
 	if address, has := dynlib.symbol_address(handle, sdk.THEMES_SYMBOL); has {
 		themes := (sdk.Themes_Proc)(address)(&count)
 		lib.themes = themes[:count]
+	}
+	if address, has := dynlib.symbol_address(handle, sdk.SNIPPETS_SYMBOL); has {
+		snippets := (sdk.Snippets_Proc)(address)(&count)
+		lib.snippets = snippets[:count]
 	}
 	return lib, nil
 }

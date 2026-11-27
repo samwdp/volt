@@ -23,7 +23,7 @@ volt_user_chrome :: proc "c" () -> ^sdk.Chrome {
 }
 
 @(private)
-packages: [13]sdk.Package
+packages: [21]sdk.Package
 
 @(private)
 core_actions := [?]sdk.Action{{kind = .Log_Message, target = "Volt User Library loaded"}}
@@ -86,4 +86,12 @@ build_packages :: proc "contextless" () {
 	packages[10] = build_terminal_package()
 	packages[11] = build_acp_package()
 	packages[12] = build_git_package()
+	packages[13] = build_snippets_package()
+	packages[14] = build_multicursor_package()
+	packages[15] = build_pane_package()
+	packages[16] = build_help_package()
+	packages[17] = build_compile_package()
+	packages[18] = build_rainbow_parens_package()
+	packages[19] = build_show_paren_package()
+	packages[20] = build_undotree_package()
 }

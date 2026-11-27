@@ -1,6 +1,7 @@
 // Package input defines the platform-neutral input events the shell feeds to the editor.
 package input
 
+import "core:strconv"
 import "core:strings"
 
 Modifier :: enum {
@@ -26,6 +27,9 @@ KEY_LEFT :: rune(0xE000)
 KEY_RIGHT :: rune(0xE001)
 KEY_UP :: rune(0xE002)
 KEY_DOWN :: rune(0xE003)
+// Function keys F1..F12 are consecutive private-use runes.
+KEY_F1 :: rune(0xE010)
+KEY_F12 :: rune(0xE01B)
 
 // A key press. `key` is the rune for printable keys (as reported by the platform, so it may be
 // lowercase with .Shift held) or one of the KEY_* named keys.
@@ -103,6 +107,10 @@ parse_chord :: proc(spec: string) -> (chord: Chord, ok: bool) {
 		return chord, true
 	case "down":
 		chord.key = KEY_DOWN
+		return chord, true
+	case "f1", "f2", "f3", "f4", "f5", "f6", "f7", "f8", "f9", "f10", "f11", "f12":
+		number, _ := strconv.parse_int(last[1:])
+		chord.key = KEY_F1 + rune(number - 1)
 		return chord, true
 	}
 	if len(last) != 1 || last[0] < 0x20 || last[0] > 0x7e {

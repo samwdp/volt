@@ -57,6 +57,7 @@ open :: proc(options := shell.DEFAULT_OPTIONS, user_library := "", grammar_dir :
 	editor.init(&a.editor)
 	if user_library != "" {
 		editor.install_plugins(&a.editor, &a.plugins)
+		editor.set_snippets(&a.editor, a.user.snippets)
 		editor.emit_hook(&a.editor, USER_LOADED_HOOK)
 	}
 	if len(a.user.languages) > 0 {

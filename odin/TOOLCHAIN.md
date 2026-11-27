@@ -31,7 +31,7 @@ Check the pin with `odin version`.
   - `libs/app` — shell + editor run loop shared by `volt` and Plays; boots through the User Library.
   - `libs/play` — Play API for driving the real editor on a hidden shell (ADR 0013).
 - `user/` — the User Library, built as `user.dll` exporting a versioned C ABI (imported as the `user:` collection).
-  - `user/sdk` — the Plugin SDK: ABI version, export symbols, and C-layout package/command/hook/keybinding types, plus optional `volt_user_languages` / `volt_user_themes` exports.
+  - `user/sdk` — the Plugin SDK: ABI version, export symbols, and C-layout package/command/hook/keybinding types, plus optional `volt_user_languages` / `volt_user_themes` / `volt_user_snippets` exports (Snippet Definitions with `$N` Insert Points).
   - `user/lang` — treesitter/lang registrations (grammar name, highlight query, capture → `syntax.*` token map); themes live in `user/theme.odin`.
 - `fixtures/user_wrong_abi/` — a User Library reporting a future ABI version, built as `user_wrong_abi.dll` for Plays.
 - `plays/` — Play tests (`odin test`).

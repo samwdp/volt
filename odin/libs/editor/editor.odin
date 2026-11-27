@@ -14,6 +14,7 @@ import "libs:model"
 import "libs:process"
 import "libs:pty"
 import "libs:syntax"
+import "user:sdk"
 
 SCRATCH_NAME :: "*scratch*"
 
@@ -37,6 +38,14 @@ Editor :: struct {
 	dock:          Dock,
 	acp_sessions:  [dynamic]Acp_Session,
 	acp_dock:      Acp_Dock,
+	snippets:      []sdk.Snippet,
+	snippet:       Snippet_State,
+	multicursor:   Multicursor_State,
+	// The last build command run per Workspace (compile plugin).
+	compile_last:  map[Workspace_Id]Compile_Entry,
+	// rainbow_parens and show_paren default to enabled; these record the toggles.
+	rainbow_parens_off: bool,
+	show_paren_off:     bool,
 }
 
 // Boots with the Default Workspace and a focused Scratch Buffer in its Pane, in Normal mode.
@@ -58,12 +67,18 @@ destroy :: proc(e: ^Editor) {
 	}
 	delete(e.messages)
 	delete(e.picker.rows)
+	clear_picker_rows(e)
+	delete(e.picker.owned)
 	syntax.destroy(&e.syntax)
 	lsp_client.destroy(&e.lsp)
 	for &session in e.acp_sessions {
 		acp_client.destroy(&session.client)
 	}
 	delete(e.acp_sessions)
+	delete(e.snippet.points)
+	multicursor_clear(e)
+	delete(e.multicursor.ranges)
+	destroy_compile(e)
 	process.destroy(&e.processes)
 	model.destroy(&e.model)
 }
@@ -77,9 +92,10 @@ handle_input :: proc(e: ^Editor, event: input.Event) {
 		return
 	}
 	minor := active_minor_mode(e, focused)
+	before_len, before_cursor := buffer.length(&focused.text), focused.text.cursor
 	switch ev in event {
 	case input.Text:
-		if minor == .None {
+		if minor == .None || minor == .Snippet || minor == .Multicursor {
 			handle_text(e, &focused.text, ev.text)
 		}
 	case input.Chord:
@@ -87,6 +103,9 @@ handle_input :: proc(e: ^Editor, event: input.Event) {
 	}
 	// A command may have created Buffers or changed focus: re-resolve the focused Buffer.
 	if focused = model.focused_buffer(&e.model); focused != nil {
+		if e.snippet.active && focused.id == e.snippet.buffer {
+			snippet_track_edit(e, &focused.text, before_len, before_cursor)
+		}
 		refresh_highlight(e, focused)
 		refresh_git_fringe(e, focused)
 	}
@@ -105,6 +124,12 @@ active_minor_mode :: proc(e: ^Editor, focused: ^model.Buffer) -> Minor_Mode {
 	}
 	if e.acp_dock.focused {
 		return .Acp_Dock
+	}
+	if snippet_mode_valid(e, focused) {
+		return .Snippet
+	}
+	if multicursor_valid(e, focused) {
+		return .Multicursor
 	}
 	return .None
 }
@@ -169,7 +194,15 @@ open_file :: proc(e: ^Editor, path: string) -> bool {
 }
 
 // Process Launch of an External Command. Focuses a Command Stream Popup on the output.
-launch_external_command :: proc(e: ^Editor, program: string, args: []string) -> (id: Owned_Process_Id, ok: bool) {
+launch_external_command :: proc(
+	e: ^Editor,
+	program: string,
+	args: []string,
+	cwd := "",
+) -> (
+	id: Owned_Process_Id,
+	ok: bool,
+) {
 	workspace := model.active_workspace(&e.model)
 	if workspace == nil {
 		return 0, false
@@ -178,6 +211,7 @@ launch_external_command :: proc(e: ^Editor, program: string, args: []string) -> 
 		program = program,
 		args = args,
 		workspace = process.Workspace_Tag(int(workspace.id)),
+		cwd = cwd,
 	}) or_return
 
 	label := command_label(program, args)

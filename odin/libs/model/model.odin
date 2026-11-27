@@ -22,6 +22,8 @@ Buffer_Kind :: enum {
 	Git_Status,
 	// A root Agent Client Protocol transcript. ACP Subagents render inside this Buffer.
 	Acp,
+	// The read-only help text shown in the Popup by the help command.
+	Help,
 }
 
 Git_Fringe_Kind :: enum {
@@ -60,11 +62,21 @@ Pane :: struct {
 	buffer: Buffer_Id,
 }
 
+// How a Workspace's Panes are laid out once it has been split.
+Split_Orientation :: enum {
+	None,
+	// Panes stacked top to bottom.
+	Horizontal,
+	// Panes side by side.
+	Vertical,
+}
+
 // What the Popup Minor Mode is showing.
 Popup_Kind :: enum {
 	Command_Stream,
 	Picker,
 	Terminal,
+	Help,
 }
 
 // Overlay above the Panes. Focused while a Command Stream, picker or terminal is showing.
@@ -86,6 +98,7 @@ Workspace :: struct {
 	buffers:     [dynamic]Buffer,
 	panes:       [dynamic]Pane,
 	active_pane: int,
+	split:       Split_Orientation,
 	next_buffer: Buffer_Id,
 	popup:       Popup,
 }

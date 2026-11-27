@@ -140,6 +140,25 @@ undo :: proc(b: ^Buffer) -> bool {
 	return true
 }
 
+// The first edit of an undo group, as shown in undo history listings.
+Group_Summary :: struct {
+	kind: Edit_Kind,
+	text: string,
+}
+
+// One summary per undo group in `history`, oldest first. Text views the buffer; it is valid until the next edit.
+group_summaries :: proc(b: ^Buffer, allocator := context.allocator) -> []Group_Summary {
+	summaries := make([dynamic]Group_Summary, allocator)
+	last := -1
+	for edit in b.history {
+		if edit.group != last {
+			append(&summaries, Group_Summary{kind = edit.kind, text = edit.text})
+			last = edit.group
+		}
+	}
+	return summaries[:]
+}
+
 // Edits until end_group undo as one step (e.g. a whole Insert-mode session).
 begin_group :: proc(b: ^Buffer) {
 	b.group += 1
