@@ -4,6 +4,7 @@ package editor
 import "core:os"
 import "core:path/filepath"
 import "core:strings"
+import "clients:acp_client"
 import "clients:lsp_client"
 import "libs:buffer"
 import "libs:command_stream"
@@ -34,6 +35,8 @@ Editor :: struct {
 	picker:        Picker,
 	terminal:      pty.Terminal,
 	dock:          Dock,
+	acp_sessions:  [dynamic]Acp_Session,
+	acp_dock:      Acp_Dock,
 }
 
 // Boots with the Default Workspace and a focused Scratch Buffer in its Pane, in Normal mode.
@@ -57,6 +60,10 @@ destroy :: proc(e: ^Editor) {
 	delete(e.picker.rows)
 	syntax.destroy(&e.syntax)
 	lsp_client.destroy(&e.lsp)
+	for &session in e.acp_sessions {
+		acp_client.destroy(&session.client)
+	}
+	delete(e.acp_sessions)
 	process.destroy(&e.processes)
 	model.destroy(&e.model)
 }
@@ -86,7 +93,7 @@ handle_input :: proc(e: ^Editor, event: input.Event) {
 }
 
 // The Minor Mode claiming chords: Popup while it holds focus (or a Command Stream is focused),
-// else the Workspace Dock while focused, else none.
+// else a focused Dock, else none.
 active_minor_mode :: proc(e: ^Editor, focused: ^model.Buffer) -> Minor_Mode {
 	if focused.kind == .Command_Stream ||
 	   focused.kind == .Terminal ||
@@ -95,6 +102,9 @@ active_minor_mode :: proc(e: ^Editor, focused: ^model.Buffer) -> Minor_Mode {
 	}
 	if e.dock.focused {
 		return .Workspace_Dock
+	}
+	if e.acp_dock.focused {
+		return .Acp_Dock
 	}
 	return .None
 }
@@ -209,6 +219,7 @@ owned_process_completed :: proc(e: ^Editor, id: Owned_Process_Id, exit_code: int
 // Pulls live Command Stream and terminal output into their Buffers.
 poll_streams :: proc(e: ^Editor) {
 	lsp_client.poll(&e.lsp)
+	poll_acp(e)
 	poll_terminal(e)
 	if !e.stream.open {
 		return

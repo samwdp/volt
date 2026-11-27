@@ -184,6 +184,18 @@ apply :: proc(e: ^Editor, b: ^buffer.Buffer, action: Action) {
 		dock_cycle(e, true)
 	case .Dock_Previous:
 		dock_cycle(e, false)
+	case .Acp_Dock_Focus:
+		acp_dock_focus(e)
+	case .Acp_Dock_Leave:
+		acp_dock_leave(e)
+	case .Acp_Dock_Next:
+		acp_dock_cycle(e, true)
+	case .Acp_Dock_Previous:
+		acp_dock_cycle(e, false)
+	case .Acp_Subagent_Next:
+		acp_subagent_select(e, true)
+	case .Acp_Subagent_Previous:
+		acp_subagent_select(e, false)
 	}
 }
 

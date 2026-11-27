@@ -23,7 +23,7 @@ volt_user_chrome :: proc "c" () -> ^sdk.Chrome {
 }
 
 @(private)
-packages: [12]sdk.Package
+packages: [13]sdk.Package
 
 @(private)
 core_actions := [?]sdk.Action{{kind = .Log_Message, target = "Volt User Library loaded"}}
@@ -84,5 +84,6 @@ build_packages :: proc "contextless" () {
 	)
 	packages[9] = sdk.make_package("hover", "LSP hover integration", true, hover_commands[:])
 	packages[10] = build_terminal_package()
-	packages[11] = build_git_package()
+	packages[11] = build_acp_package()
+	packages[12] = build_git_package()
 }
