@@ -48,7 +48,9 @@ play_file_edit_save_reopen :: proc(t: ^testing.T) {
 		testing.expect(t, play.open_file(&p, path), "Play should open the file path")
 		play.assert_buffer_text(t, &p, "hello")
 
+		testing.expect(t, play.keys(&p, "i"), "Play should enter Insert")
 		play.type_text(&p, " volt")
+		play.chord(&p, "escape")
 		play.assert_buffer_text(t, &p, "hello volt")
 		// Unsaved edits are not on disk yet.
 		play.assert_file_text(t, path, "hello")
@@ -79,11 +81,13 @@ play_file_load_not_undoable :: proc(t: ^testing.T) {
 	defer play.close(&p)
 
 	testing.expect(t, play.open_file(&p, path), "Play should open the file path")
+	play.keys(&p, "i")
 	play.type_text(&p, "!")
+	play.chord(&p, "escape")
 	play.assert_buffer_text(t, &p, "keep!")
-	play.chord(&p, "ctrl+z")
+	play.keys(&p, "u")
 	play.assert_buffer_text(t, &p, "keep")
 	// Loaded text is the baseline, not an edit.
-	play.chord(&p, "ctrl+z")
+	play.keys(&p, "u")
 	play.assert_buffer_text(t, &p, "keep")
 }

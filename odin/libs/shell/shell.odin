@@ -27,6 +27,8 @@ Shell :: struct {
 	window:   ^sdl.Window,
 	renderer: ^sdl.Renderer,
 	running:  bool,
+	// Text queued by inject_text. SDL keeps only the pointer, so it lives until poll drains it.
+	injected: [dynamic]cstring,
 }
 
 open :: proc(options := DEFAULT_OPTIONS) -> (s: Shell, ok: bool) {
@@ -84,6 +86,7 @@ poll :: proc(s: ^Shell, events: ^[dynamic]input.Event) -> bool {
 			}
 		}
 	}
+	free_injected(s)
 	return s.running
 }
 
@@ -108,22 +111,21 @@ present :: proc(s: ^Shell) -> bool {
 // Queues a TEXT_INPUT event as if the user had typed `text`; the next poll delivers it.
 inject_text :: proc(s: ^Shell, text: string) -> bool {
 	c_text := strings.clone_to_cstring(text)
-	defer delete(c_text)
+	append(&s.injected, c_text)
 
 	event: sdl.Event
 	event.text.type = .TEXT_INPUT
 	event.text.windowID = sdl.GetWindowID(s.window)
 	event.text.text = c_text
-	// SDL copies TEXT_INPUT strings when queueing, so c_text may be freed right after.
 	return sdl.PushEvent(&event)
 }
 
-// Queues a KEY_DOWN event for `key` (lowercase printable rune or '\b') with `mods`.
+// Queues a KEY_DOWN event for `key` (printable rune or input.KEY_*) with `mods`.
 inject_chord :: proc(s: ^Shell, key: rune, mods: input.Modifiers) -> bool {
 	event: sdl.Event
 	event.key.type = .KEY_DOWN
 	event.key.windowID = sdl.GetWindowID(s.window)
-	event.key.key = sdl.Keycode(key)
+	event.key.key = keycode_from_key(key)
 	event.key.down = true
 	if .Ctrl in mods {
 		event.key.mod |= sdl.KMOD_LCTRL
@@ -145,6 +147,8 @@ close :: proc(s: ^Shell) -> bool {
 	sdl.DestroyRenderer(s.renderer)
 	sdl.DestroyWindow(s.window)
 	sdl.Quit()
+	free_injected(s)
+	delete(s.injected)
 	s^ = {}
 	return true
 }
@@ -159,11 +163,22 @@ is_hidden :: proc(s: ^Shell) -> bool {
 
 @(private)
 chord_from_key :: proc(key: sdl.KeyboardEvent) -> (chord: input.Chord, ok: bool) {
-	code := u32(key.key)
-	if code != u32('\b') && (code < 0x20 || code > 0x7e) {
+	switch key.key {
+	case sdl.K_LEFT:
+		chord.key = input.KEY_LEFT
+	case sdl.K_RIGHT:
+		chord.key = input.KEY_RIGHT
+	case sdl.K_UP:
+		chord.key = input.KEY_UP
+	case sdl.K_DOWN:
+		chord.key = input.KEY_DOWN
+	case sdl.K_BACKSPACE, sdl.K_TAB, sdl.K_RETURN, sdl.K_ESCAPE, sdl.K_DELETE:
+		chord.key = rune(key.key)
+	case 0x20 ..= 0x7e:
+		chord.key = rune(key.key)
+	case:
 		return {}, false
 	}
-	chord.key = rune(code)
 	if key.mod & sdl.KMOD_CTRL != {} {
 		chord.mods += {.Ctrl}
 	}
@@ -174,4 +189,27 @@ chord_from_key :: proc(key: sdl.KeyboardEvent) -> (chord: input.Chord, ok: bool)
 		chord.mods += {.Alt}
 	}
 	return chord, true
+}
+
+@(private)
+free_injected :: proc(s: ^Shell) {
+	for c_text in s.injected {
+		delete(c_text)
+	}
+	clear(&s.injected)
+}
+
+@(private)
+keycode_from_key :: proc(key: rune) -> sdl.Keycode {
+	switch key {
+	case input.KEY_LEFT:
+		return sdl.K_LEFT
+	case input.KEY_RIGHT:
+		return sdl.K_RIGHT
+	case input.KEY_UP:
+		return sdl.K_UP
+	case input.KEY_DOWN:
+		return sdl.K_DOWN
+	}
+	return sdl.Keycode(key)
 }

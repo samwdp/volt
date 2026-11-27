@@ -11,11 +11,16 @@ import "libs:model"
 SCRATCH_NAME :: "*scratch*"
 
 Editor :: struct {
-	model: model.EditorModel,
+	model:  model.EditorModel,
+	vim:    Vim,
+	keymap: []Binding,
 }
 
-// Boots with the Default Workspace and a focused Scratch Buffer in its Pane.
+// Boots with the Default Workspace and a focused Scratch Buffer in its Pane, in Normal mode.
 init :: proc(e: ^Editor, allocator := context.allocator) {
+	e^ = {
+		keymap = DEFAULT_KEYMAP[:],
+	}
 	model.init(&e.model, allocator)
 	workspace := model.active_workspace(&e.model)
 	id := model.create_buffer(&e.model, workspace, SCRATCH_NAME, .Scratch)
@@ -31,20 +36,44 @@ handle_input :: proc(e: ^Editor, event: input.Event) {
 	if focused == nil {
 		return
 	}
-	#partial switch ev in event {
+	switch ev in event {
 	case input.Text:
-		buffer.type_text(&focused.text, ev.text)
+		handle_text(e, &focused.text, ev.text)
 	case input.Chord:
-		if ev.key == 'z' && ev.mods == {.Ctrl} {
-			buffer.undo(&focused.text)
-		} else if ev.key == 's' && ev.mods == {.Ctrl} {
+		// File save stays a host chord until a keymap Plugin owns it (#103).
+		if ev.key == 's' && ev.mods == {.Ctrl} {
 			save_focused(e)
+			return
 		}
+		handle_chord(e, &focused.text, ev)
 	}
 }
 
 focused_buffer :: proc(e: ^Editor) -> ^model.Buffer {
 	return model.focused_buffer(&e.model)
+}
+
+mode :: proc(e: ^Editor) -> Mode {
+	return e.vim.mode
+}
+
+// Zero-based line and byte column of the cursor in the focused Buffer.
+cursor :: proc(e: ^Editor) -> (line, col: int, ok: bool) {
+	focused := model.focused_buffer(&e.model)
+	if focused == nil {
+		return 0, 0, false
+	}
+	line, col = buffer.line_col(&focused.text, focused.text.cursor)
+	return line, col, true
+}
+
+// Byte range [start, end) of the Visual selection in the focused Buffer; ok is false outside Visual.
+visual_selection :: proc(e: ^Editor) -> (start, end: int, ok: bool) {
+	focused := model.focused_buffer(&e.model)
+	if focused == nil {
+		return 0, 0, false
+	}
+	return selection(e, &focused.text)
 }
 
 // True when the focused Buffer lives in the Default Workspace.
