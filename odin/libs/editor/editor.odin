@@ -28,6 +28,7 @@ Editor :: struct {
 	processes:     process.Process_Registry,
 	stream:        command_stream.Stream,
 	syntax:        syntax.Service,
+	picker:        Picker,
 }
 
 // Boots with the Default Workspace and a focused Scratch Buffer in its Pane, in Normal mode.
@@ -48,6 +49,7 @@ destroy :: proc(e: ^Editor) {
 		delete(message)
 	}
 	delete(e.messages)
+	delete(e.picker.rows)
 	syntax.destroy(&e.syntax)
 	process.destroy(&e.processes)
 	model.destroy(&e.model)
@@ -67,7 +69,10 @@ handle_input :: proc(e: ^Editor, event: input.Event) {
 	case input.Chord:
 		handle_chord(e, ev, popup)
 	}
-	refresh_highlight(e, focused)
+	// A command may have created Buffers or changed focus: re-resolve the focused Buffer.
+	if focused = model.focused_buffer(&e.model); focused != nil {
+		refresh_highlight(e, focused)
+	}
 }
 
 focused_buffer :: proc(e: ^Editor) -> ^model.Buffer {

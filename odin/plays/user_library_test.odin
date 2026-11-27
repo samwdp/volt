@@ -19,8 +19,8 @@ play_user_library_boots :: proc(t: ^testing.T) {
 
 	testing.expect(t, play.is_open(&p), "shell should boot after the User Library loads")
 	testing.expect_value(t, p.app.user.abi_version, sdk.ABI_VERSION)
-	testing.expect_value(t, len(p.app.user.packages), 4)
-	testing.expect_value(t, len(p.app.plugins.packages), 3)
+	testing.expect_value(t, len(p.app.user.packages), 5)
+	testing.expect_value(t, len(p.app.plugins.packages), 4)
 	play.assert_command_registered(t, &p, "user.hello")
 	play.assert_command_not_registered(t, &p, "git.status")
 	testing.expect(t, len(p.app.plugins.key_bindings) > 1, "buffer and vim packages should bind keys")
