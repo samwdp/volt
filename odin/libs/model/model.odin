@@ -20,6 +20,8 @@ Buffer_Kind :: enum {
 	// An oil listing of the directory at path: one entry per line, directories end in /.
 	Directory,
 	Git_Status,
+	// A root Agent Client Protocol transcript. ACP Subagents render inside this Buffer.
+	Acp,
 }
 
 Git_Fringe_Kind :: enum {

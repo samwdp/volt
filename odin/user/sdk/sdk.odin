@@ -50,6 +50,8 @@ Keymap_Scope :: enum u32 {
 	Popup,
 	// Active while the Workspace Dock is focused (its own Minor Mode, distinct from Popup).
 	Workspace_Dock,
+	// Active while the ACP Dock is focused.
+	Acp_Dock,
 }
 
 Vim_Mode :: enum u32 {

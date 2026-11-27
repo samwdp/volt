@@ -52,6 +52,12 @@ Action :: enum {
 	Dock_Leave,
 	Dock_Next,
 	Dock_Previous,
+	Acp_Dock_Focus,
+	Acp_Dock_Leave,
+	Acp_Dock_Next,
+	Acp_Dock_Previous,
+	Acp_Subagent_Next,
+	Acp_Subagent_Previous,
 }
 
 Modes :: bit_set[Mode]
@@ -154,6 +160,7 @@ Minor_Mode :: enum {
 	None,
 	Popup,
 	Workspace_Dock,
+	Acp_Dock,
 }
 
 // True when a binding of `scope` applies under the active Minor Mode.
@@ -168,6 +175,8 @@ scope_active :: proc(scope: sdk.Keymap_Scope, minor: Minor_Mode) -> bool {
 		return minor == .Popup
 	case .Workspace_Dock:
 		return minor == .Workspace_Dock
+	case .Acp_Dock:
+		return minor == .Acp_Dock
 	}
 	return false
 }
