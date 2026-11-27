@@ -2,6 +2,7 @@ package editor
 
 import "core:strings"
 import "libs:buffer"
+import "libs:git"
 import "libs:model"
 
 // What a picker lists and what selecting a row does.
@@ -14,6 +15,8 @@ Picker_Source :: enum {
 	Workspaces,
 	// Edit groups of the focused Buffer's undo history; selecting a row reverts to that state.
 	Undo_Tree,
+	// Git-visible files of the active Project Workspace; selecting a row opens the File Buffer.
+	Files,
 }
 
 // One selectable row. `label` views User Library or model memory, valid while the picker is open.
@@ -27,6 +30,8 @@ Picker_Row :: struct {
 	workspace: int,
 	// Edit groups to undo to reach this row's state; -1 for a row that does nothing (Undo_Tree source).
 	undo_steps: int,
+	// Absolute path to open when selected (Files source).
+	path: string,
 }
 
 // Picker state. A picker lives in the Popup Minor Mode: its row labels are the lines of a
@@ -81,6 +86,14 @@ open_picker :: proc(e: ^Editor, source: Picker_Source) -> bool {
 		}
 		if len(e.picker.rows) == 0 {
 			append(&e.picker.rows, Picker_Row{label = UNDO_TREE_EMPTY_LABEL, undo_steps = -1})
+		}
+	case .Files:
+		title = "files"
+		fill_workspace_file_rows(e, workspace)
+		if len(e.picker.rows) == 0 {
+			label := strings.clone("(no files)", e.model.allocator)
+			append(&e.picker.owned, label)
+			append(&e.picker.rows, Picker_Row{label = label})
 		}
 	}
 
@@ -139,8 +152,41 @@ select_picker_row :: proc(e: ^Editor) -> bool {
 		return model.switch_workspace(&e.model, row.workspace)
 	case .Undo_Tree:
 		return row.undo_steps < 0 || undo_tree_revert(e, target, row.undo_steps)
+	case .Files:
+		return len(row.path) > 0 && open_file(e, row.path)
 	}
 	return false
+}
+
+@(private)
+fill_workspace_file_rows :: proc(e: ^Editor, workspace: ^model.Workspace) {
+	if workspace == nil || workspace.is_default || len(workspace.root) == 0 {
+		return
+	}
+	output, ok := git.command(workspace.root, []string{"ls-files", "-z"}, context.temp_allocator)
+	if !ok {
+		return
+	}
+	start := 0
+	for i in 0 ..= len(output) {
+		at_end := i == len(output)
+		if !at_end && output[i] != 0 {
+			continue
+		}
+		rel := output[start:i]
+		start = i + 1
+		if len(rel) == 0 {
+			continue
+		}
+		abs := strings.clone(join_path(workspace.root, rel), e.model.allocator)
+		label := strings.clone(rel, e.model.allocator)
+		append(&e.picker.owned, abs)
+		append(&e.picker.owned, label)
+		append(&e.picker.rows, Picker_Row{label = label, path = abs})
+		if at_end {
+			break
+		}
+	}
 }
 
 picker_open :: proc(e: ^Editor) -> bool {

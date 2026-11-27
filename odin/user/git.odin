@@ -16,5 +16,5 @@ git_commands: [1]sdk.Command
 @(private)
 build_git_package :: proc "contextless" () -> sdk.Package {
 	git_commands[0] = sdk.command("git.status", "Open the git status buffer", git_status_actions[:])
-	return sdk.make_package("git", "Git integration (opt-in)", false, git_commands[:])
+	return sdk.make_package("git", "Git integration", true, git_commands[:])
 }

@@ -83,7 +83,8 @@ close_workspace :: proc(e: ^Editor, index: int) -> bool {
 
 	if was_active {
 		e.vim.mode = .Normal
-		e.vim.pending = 0
+		e.vim.pending = {}
+		e.vim.pending_count = 0
 	}
 	return model.close_workspace(&e.model, index)
 }

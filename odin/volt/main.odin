@@ -48,6 +48,11 @@ main :: proc() {
 		len(a.user.packages),
 		len(a.plugins.commands),
 	)
+	if a.settings.loaded_from != "" {
+		fmt.printfln("volt: settings loaded from %s (font_size=%d)", a.settings.loaded_from, a.settings.font_size)
+	} else {
+		fmt.println("volt: settings: no config/global.toml found beside the Odin tree")
+	}
 
 	if hidden {
 		// One-frame smoke path: render once and exit.

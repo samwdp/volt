@@ -15,7 +15,7 @@ play_builtin_plugins_load :: proc(t: ^testing.T) {
 	play.assert_command_registered(t, &p, "buffer.undo")
 	play.assert_command_registered(t, &p, "vim.move-left")
 	play.assert_command_registered(t, &p, "vim.enter-insert")
-	play.assert_command_not_registered(t, &p, "git.status")
+	play.assert_command_registered(t, &p, "git.status")
 }
 
 @(test)
@@ -83,8 +83,10 @@ play_theme_export :: proc(t: ^testing.T) {
 	testing.expect(t, ok, "Play should open through the User Library")
 	defer play.close(&p)
 
-	play.assert_theme_token(t, &p, "ui.background", 0x1e1e2eff)
-	play.assert_theme_token(t, &p, "ui.foreground", 0xcdd6f4ff)
-	play.assert_theme_token(t, &p, "ui.statusline.background", 0x313244ff)
-	play.assert_theme_token(t, &p, "ui.statusline.foreground", 0xcdd6f4ff)
+	play.assert_theme_token(t, &p, "ui.background", 0x181b22ff)
+	play.assert_theme_token(t, &p, "ui.foreground", 0xd7dde8ff)
+	play.assert_theme_token(t, &p, "ui.statusline.background", 0x2a2d34ff)
+	play.assert_theme_token(t, &p, "ui.statusline.foreground", 0xd7dde8ff)
+	play.assert_theme_token(t, &p, "ui.cursor", 0x6eaaffff)
+	play.assert_theme_token(t, &p, "ui.current-line", 0x22262eff)
 }

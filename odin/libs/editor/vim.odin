@@ -18,7 +18,9 @@ Vim :: struct {
 	want_col:      int,
 	// Visual selection anchor; the cursor is the other end.
 	anchor:        int,
-	pending:       rune,
+	// Incomplete multi-key chord (leader maps, `g g`, …).
+	pending:       [MAX_CHORD_SEQ]input.Chord,
+	pending_count: int,
 	// The key that just entered Insert mode; its matching text input is dropped.
 	suppress_text: rune,
 }
@@ -38,14 +40,44 @@ handle_text :: proc(e: ^Editor, b: ^buffer.Buffer, text: string) {
 handle_chord :: proc(e: ^Editor, raw: input.Chord, minor: Minor_Mode) {
 	e.vim.suppress_text = 0
 	chord := normalize_chord(raw)
-	prefix := e.vim.pending
-	e.vim.pending = 0
 
-	command, found := lookup(e.keymap[:], e.vim.mode, minor, prefix, chord)
-	if !found {
-		if prefix == 0 && is_prefix(e.keymap[:], e.vim.mode, minor, chord) {
-			e.vim.pending = chord.key
+	had_pending := e.vim.pending_count > 0
+	if chord.key == input.KEY_ESCAPE && chord.mods == {} && had_pending {
+		clear_pending(e)
+		return
+	}
+
+	seq: [MAX_CHORD_SEQ]input.Chord
+	n := e.vim.pending_count
+	if n >= MAX_CHORD_SEQ {
+		clear_pending(e)
+		n = 0
+	}
+	for i in 0 ..< n {
+		seq[i] = e.vim.pending[i]
+	}
+	seq[n] = chord
+	n += 1
+	keys := seq[:n]
+
+	if sequence_continues(e.keymap[:], e.vim.mode, minor, keys) {
+		e.vim.pending = seq
+		e.vim.pending_count = n
+		return
+	}
+
+	command, found := lookup_sequence(e.keymap[:], e.vim.mode, minor, keys)
+	clear_pending(e)
+	if !found && had_pending {
+		alone := []input.Chord{chord}
+		if sequence_continues(e.keymap[:], e.vim.mode, minor, alone) {
+			e.vim.pending[0] = chord
+			e.vim.pending_count = 1
+			return
 		}
+		command, found = lookup_sequence(e.keymap[:], e.vim.mode, minor, alone)
+	}
+	if !found {
 		return
 	}
 
@@ -54,6 +86,12 @@ handle_chord :: proc(e: ^Editor, raw: input.Chord, minor: Minor_Mode) {
 	if was != .Insert && e.vim.mode == .Insert && chord.mods == {} {
 		e.vim.suppress_text = chord.key
 	}
+}
+
+@(private)
+clear_pending :: proc(e: ^Editor) {
+	e.vim.pending = {}
+	e.vim.pending_count = 0
 }
 // Byte range [start, end) covered by the Visual selection (inclusive of the cursor character).
 selection :: proc(e: ^Editor, b: ^buffer.Buffer) -> (start, end: int, ok: bool) {
@@ -182,6 +220,8 @@ apply :: proc(e: ^Editor, b: ^buffer.Buffer, action: Action) {
 	case .Workspace_Close:
 		// Frees the Buffer `b` points into when the active Workspace closes: nothing may touch it after.
 		close_workspace(e, e.model.window.active_workspace)
+	case .Workspace_List_Files:
+		open_picker(e, .Files)
 	case .Dock_Toggle:
 		dock_toggle(e)
 	case .Dock_Focus:

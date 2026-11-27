@@ -48,6 +48,7 @@ Action :: enum {
 	Workspace_Previous,
 	Workspace_Switch,
 	Workspace_Close,
+	Workspace_List_Files,
 	Dock_Toggle,
 	Dock_Focus,
 	Dock_Leave,
@@ -81,14 +82,15 @@ Action :: enum {
 
 Modes :: bit_set[Mode]
 
-// One key binding resolved from a Plugin keybinding. `prefix` is the first key of a two-key
-// sequence such as `g g` (0 for none).
+// Longest chord sequence a binding may declare (`space g s`, `g g`, …).
+MAX_CHORD_SEQ :: 8
+
+// One key binding resolved from a Plugin keybinding. `keys[0:n]` is the full chord sequence.
 Binding :: struct {
 	modes:   Modes,
 	scope:   sdk.Keymap_Scope,
-	prefix:  rune,
-	key:     rune,
-	mods:    input.Modifiers,
+	keys:    [MAX_CHORD_SEQ]input.Chord,
+	n:       int,
 	command: string,
 }
 
@@ -103,7 +105,7 @@ install_plugins :: proc(e: ^Editor, registry: ^host.Registry) {
 		append(&e.hook_bindings, hb)
 	}
 	for kb in registry.key_bindings {
-		prefix, chord, ok := parse_binding_chord(kb.chord)
+		keys, n, ok := parse_binding_keys(kb.chord)
 		if !ok {
 			continue
 		}
@@ -112,9 +114,8 @@ install_plugins :: proc(e: ^Editor, registry: ^host.Registry) {
 			Binding {
 				modes = modes_of(kb.vim_mode),
 				scope = kb.scope,
-				prefix = prefix,
-				key = chord.key,
-				mods = chord.mods,
+				keys = keys,
+				n = n,
 				command = kb.command,
 			},
 		)
@@ -143,25 +144,18 @@ modes_of :: proc(vim_mode: sdk.Vim_Mode) -> Modes {
 	return {}
 }
 
-// Parses "ctrl+s", "escape" or a two-key sequence "g g" into prefix and final chord.
+// Parses "ctrl+s", "escape", "g g", or "space g s" into a chord sequence.
 @(private)
-parse_binding_chord :: proc(spec: string) -> (prefix: rune, chord: input.Chord, ok: bool) {
+parse_binding_keys :: proc(spec: string) -> (keys: [MAX_CHORD_SEQ]input.Chord, n: int, ok: bool) {
 	parts := strings.split(spec, " ", context.temp_allocator)
-	switch len(parts) {
-	case 1:
-		chord = input.parse_chord(parts[0]) or_return
-	case 2:
-		first := input.parse_chord(parts[0]) or_return
-		first = normalize_chord(first)
-		if first.mods != {} {
-			return 0, {}, false
-		}
-		prefix = first.key
-		chord = input.parse_chord(parts[1]) or_return
-	case:
-		return 0, {}, false
+	if len(parts) == 0 || len(parts) > MAX_CHORD_SEQ {
+		return {}, 0, false
 	}
-	return prefix, normalize_chord(chord), true
+	for part, i in parts {
+		chord := input.parse_chord(part) or_return
+		keys[i] = normalize_chord(chord)
+	}
+	return keys, len(parts), true
 }
 
 // Resolves the Plugin action name `name` (any case) to a built-in editor Action.
@@ -207,30 +201,73 @@ scope_active :: proc(scope: sdk.Keymap_Scope, minor: Minor_Mode) -> bool {
 	return false
 }
 
-// Finds the command bound to `chord` in `mode` after `prefix` (0 when no sequence is pending).
-lookup :: proc(keymap: []Binding, mode: Mode, minor: Minor_Mode, prefix: rune, chord: input.Chord) -> (string, bool) {
-	// A fallthrough Minor Mode claims its own scope before the Workspace bindings.
+@(private)
+binding_active :: proc(binding: Binding, mode: Mode, minor: Minor_Mode) -> bool {
+	return mode in binding.modes && scope_active(binding.scope, minor)
+}
+
+@(private)
+chords_equal :: proc(a, b: input.Chord) -> bool {
+	return a.key == b.key && a.mods == b.mods
+}
+
+@(private)
+sequence_matches :: proc(binding: Binding, seq: []input.Chord) -> bool {
+	if binding.n < len(seq) {
+		return false
+	}
+	for chord, i in seq {
+		if !chords_equal(binding.keys[i], chord) {
+			return false
+		}
+	}
+	return true
+}
+
+// Exact command for the full sequence, preferring fallthrough Minor Mode scopes first.
+lookup_sequence :: proc(
+	keymap: []Binding,
+	mode: Mode,
+	minor: Minor_Mode,
+	seq: []input.Chord,
+) -> (
+	string,
+	bool,
+) {
 	if scope, falls_through := fallthrough_scope(minor); falls_through {
 		for binding in keymap {
 			if binding.scope == scope &&
 			   mode in binding.modes &&
-			   binding.prefix == prefix &&
-			   binding.key == chord.key &&
-			   binding.mods == chord.mods {
+			   binding.n == len(seq) &&
+			   sequence_matches(binding, seq) {
 				return binding.command, true
 			}
 		}
 	}
 	for binding in keymap {
-		if mode in binding.modes &&
-		   scope_active(binding.scope, minor) &&
-		   binding.prefix == prefix &&
-		   binding.key == chord.key &&
-		   binding.mods == chord.mods {
+		if binding_active(binding, mode, minor) &&
+		   binding.n == len(seq) &&
+		   sequence_matches(binding, seq) {
 			return binding.command, true
 		}
 	}
 	return "", false
+}
+
+// True when some active binding continues past `seq` (longer match still possible).
+sequence_continues :: proc(keymap: []Binding, mode: Mode, minor: Minor_Mode, seq: []input.Chord) -> bool {
+	if len(seq) == 0 {
+		return false
+	}
+	for binding in keymap {
+		if !binding_active(binding, mode, minor) {
+			continue
+		}
+		if binding.n > len(seq) && sequence_matches(binding, seq) {
+			return true
+		}
+	}
+	return false
 }
 
 // The scope a fallthrough Minor Mode claims ahead of the Workspace bindings.
@@ -243,19 +280,6 @@ fallthrough_scope :: proc(minor: Minor_Mode) -> (sdk.Keymap_Scope, bool) {
 		return .Multicursor, true
 	}
 	return {}, false
-}
-
-// True when `chord` starts a two-key sequence in `mode`.
-is_prefix :: proc(keymap: []Binding, mode: Mode, minor: Minor_Mode, chord: input.Chord) -> bool {
-	if chord.mods != {} {
-		return false
-	}
-	for binding in keymap {
-		if mode in binding.modes && scope_active(binding.scope, minor) && binding.prefix == chord.key {
-			return true
-		}
-	}
-	return false
 }
 
 // Folds Shift into printable keys so bindings can name `G` or `$` directly, whether the platform

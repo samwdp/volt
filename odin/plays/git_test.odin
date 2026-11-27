@@ -21,8 +21,6 @@ play_git_status_fringe_after_save :: proc(t: ^testing.T) {
 	}
 	defer play.close(&p)
 
-	// git stays opt-in; this Play activates the Builtin Plugin.
-	testing.expect(t, play.activate_package(&p, "git"), "git package should activate")
 	play.assert_package_active(t, &p, "git")
 	play.assert_command_registered(t, &p, "git.status")
 

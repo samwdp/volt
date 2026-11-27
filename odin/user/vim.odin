@@ -29,6 +29,7 @@ vim_specs := [?]Command_Spec {
 }
 
 @(private)
+// Leader key is Space, matching Rust `user/vim.rs` (`LEADER_KEY`).
 vim_key_bindings := [?]sdk.Key_Binding {
 	{chord = "h", command = "vim.move-left", scope = .Workspace, vim_mode = .Normal},
 	{chord = "h", command = "vim.move-left", scope = .Workspace, vim_mode = .Visual},
@@ -64,6 +65,15 @@ vim_key_bindings := [?]sdk.Key_Binding {
 	{chord = "escape", command = "vim.enter-normal", scope = .Workspace, vim_mode = .Insert},
 	{chord = "d", command = "vim.visual-delete", scope = .Workspace, vim_mode = .Visual},
 	{chord = "x", command = "vim.visual-delete", scope = .Workspace, vim_mode = .Visual},
+	// Leader maps (Space …). Every command must already be registered by an auto_load package.
+	{chord = "space w", command = "buffer.save", scope = .Workspace, vim_mode = .Normal},
+	{chord = "space g s", command = "git.status", scope = .Workspace, vim_mode = .Normal},
+	{chord = "space b b", command = "picker.buffers", scope = .Workspace, vim_mode = .Normal},
+	{chord = "space p s", command = "workspace.switch", scope = .Workspace, vim_mode = .Normal},
+	{chord = "space t d", command = "workspace.dock.toggle", scope = .Workspace, vim_mode = .Normal},
+	{chord = "space o t", command = "terminal.popup", scope = .Workspace, vim_mode = .Normal},
+	{chord = "space r p", command = "rainbow.parens.toggle", scope = .Workspace, vim_mode = .Normal},
+	{chord = "space s p", command = "show-paren.toggle", scope = .Workspace, vim_mode = .Normal},
 }
 
 @(private)

@@ -10,10 +10,13 @@ import "libs:editor"
 import "libs:host"
 import "libs:input"
 import "libs:model"
+import "libs:settings"
 import "libs:shell"
 import "user:sdk"
 
 MARGIN :: f32(8)
+LINE_GAP :: f32(2)
+PICKER_MARGIN :: f32(48)
 
 // Emitted once the User Library packages are activated.
 USER_LOADED_HOOK :: "user.loaded"
@@ -21,10 +24,11 @@ USER_LOADED_HOOK :: "user.loaded"
 TREE_SITTER_RUNTIME :: "tree-sitter.dll"
 
 App :: struct {
-	shell:   shell.Shell,
-	editor:  editor.Editor,
-	user:    host.User_Library,
-	plugins: host.Registry,
+	shell:     shell.Shell,
+	editor:    editor.Editor,
+	user:      host.User_Library,
+	plugins:   host.Registry,
+	settings:  settings.Options,
 }
 
 Shell_Open_Failed :: struct {}
@@ -39,8 +43,9 @@ Open_Error :: union {
 // activated before the shell opens; any failure aborts boot with nothing loaded.
 // Languages and themes from the User Library feed tree-sitter highlighting: the runtime is
 // `tree-sitter.dll` next to the executable and grammars come from `grammar_dir` (default:
-// `VOLT_GRAMMAR_DIR`, else `%LOCALAPPDATA%\volt\grammars`). Neither is required to boot.
+// Odin-tree `grammars/`, else `VOLT_GRAMMAR_DIR`, else `%LOCALAPPDATA%\volt\grammars`).
 open :: proc(options := shell.DEFAULT_OPTIONS, user_library := "", grammar_dir := "") -> (a: App, err: Open_Error) {
+	a.settings = settings.load()
 	if user_library != "" {
 		a.user = host.load(user_library) or_return
 		if reg_err := host.register_packages(&a.plugins, a.user.packages); reg_err != nil {
@@ -59,13 +64,13 @@ open :: proc(options := shell.DEFAULT_OPTIONS, user_library := "", grammar_dir :
 		editor.install_plugins(&a.editor, &a.plugins)
 		editor.set_snippets(&a.editor, a.user.snippets)
 		editor.emit_hook(&a.editor, USER_LOADED_HOOK)
-	}
-	if len(a.user.languages) > 0 {
-		runtime_path := sibling_path(TREE_SITTER_RUNTIME)
-		defer delete(runtime_path)
-		grammars := grammar_dir != "" ? strings.clone(grammar_dir) : default_grammar_dir()
-		defer delete(grammars)
-		editor.set_syntax(&a.editor, runtime_path, grammars, a.user.languages, a.user.themes)
+		if len(a.user.languages) > 0 {
+			runtime_path := sibling_path(TREE_SITTER_RUNTIME)
+			defer delete(runtime_path)
+			grammars := grammar_dir != "" ? strings.clone(grammar_dir) : settings.grammars_dir()
+			defer delete(grammars)
+			editor.set_syntax(&a.editor, runtime_path, grammars, a.user.languages, a.user.themes)
+		}
 	}
 	return a, nil
 }
@@ -78,6 +83,7 @@ quit :: proc(a: ^App) {
 close :: proc(a: ^App) -> bool {
 	editor.destroy(&a.editor)
 	closed := shell.close(&a.shell)
+	settings.destroy_options(&a.settings)
 	release_user_library(a)
 	return closed
 }
@@ -112,31 +118,143 @@ frame :: proc(a: ^App) -> bool {
 }
 
 @(private)
+line_step :: proc() -> f32 {
+	return shell.CELL_SIZE + LINE_GAP
+}
+
+@(private)
 draw_focused_buffer :: proc(a: ^App) {
 	focused := editor.focused_buffer(&a.editor)
 	if focused == nil {
 		return
 	}
+	if focused.kind == .Picker || editor.picker_open(&a.editor) {
+		draw_picker(a, focused)
+		return
+	}
+
 	contents := buffer.contents(&focused.text)
 	defer delete(contents)
-	remaining := contents
-	y := MARGIN
+	cursor_line, cursor_col, has_cursor := editor.cursor(&a.editor)
 	fg := theme_color(a, "ui.foreground", shell.DEFAULT_FOREGROUND)
+	current_line := theme_color(a, "ui.current-line", shell.DEFAULT_CURRENT_LINE)
+	cursor_color := theme_color(a, "ui.cursor", shell.DEFAULT_CURSOR)
+
+	width, height := shell.output_size(&a.shell)
+	status_h := shell.CELL_SIZE + 4
+	y := MARGIN
+	remaining := contents
 	row := 0
 	for line in strings.split_lines_iterator(&remaining) {
 		defer row += 1
-		if focused.kind == .Picker {
-			if row == editor.picker_selected_index(&a.editor) {
-				shell.draw_text(&a.shell, MARGIN, y, ">", fg)
-			}
-			shell.draw_text(&a.shell, MARGIN + 2 * shell.CELL_SIZE, y, line, fg)
-		} else if focused.highlight_active {
+		if y + shell.CELL_SIZE > height - status_h {
+			break
+		}
+		if has_cursor && row == cursor_line {
+			shell.fill_rect(&a.shell, 0, y - 1, width, shell.CELL_SIZE + 2, current_line)
+		}
+		if focused.highlight_active {
 			line_start := int(uintptr(raw_data(line)) - uintptr(raw_data(contents)))
 			draw_highlighted_line(a, focused, line, line_start, y, fg)
 		} else {
 			shell.draw_text(&a.shell, MARGIN, y, line, fg)
 		}
-		y += shell.CELL_SIZE + 2
+		y += line_step()
+	}
+
+	if has_cursor {
+		cx := MARGIN + f32(cursor_col) * shell.CELL_SIZE
+		cy := MARGIN + f32(cursor_line) * line_step()
+		shell.fill_rect(&a.shell, cx, cy, shell.CELL_SIZE, shell.CELL_SIZE, cursor_color)
+		// Invert-ish glyph under the caret when the cell has text.
+		if line, ok := line_at(contents, cursor_line); ok && cursor_col < len(line) {
+			ch := line[cursor_col:cursor_col + 1]
+			shell.draw_text(&a.shell, cx, cy, ch, theme_color(a, "ui.background", shell.DEFAULT_BACKGROUND))
+		}
+	}
+}
+
+@(private)
+line_at :: proc(contents: string, row: int) -> (string, bool) {
+	remaining := contents
+	i := 0
+	for line in strings.split_lines_iterator(&remaining) {
+		if i == row {
+			return line, true
+		}
+		i += 1
+	}
+	return "", false
+}
+
+@(private)
+draw_picker :: proc(a: ^App, focused: ^model.Buffer) {
+	width, height := shell.output_size(&a.shell)
+	shell.fill_rect(&a.shell, 0, 0, width, height, theme_color(a, "ui.popup.scrim", shell.DEFAULT_SCRIM))
+
+	panel_x := PICKER_MARGIN
+	panel_y := PICKER_MARGIN
+	panel_w := width - 2 * PICKER_MARGIN
+	panel_h := height - 2 * PICKER_MARGIN - (shell.CELL_SIZE + 4)
+	if panel_w < 200 {
+		panel_w = width - 16
+		panel_x = 8
+	}
+	if panel_h < 120 {
+		panel_h = height / 2
+		panel_y = 24
+	}
+
+	shell.fill_rect(
+		&a.shell,
+		panel_x,
+		panel_y,
+		panel_w,
+		panel_h,
+		theme_color(a, "ui.picker.background", shell.DEFAULT_PICKER_BG),
+	)
+	shell.fill_rect(
+		&a.shell,
+		panel_x,
+		panel_y,
+		panel_w,
+		2,
+		theme_color(a, "ui.picker.border", shell.DEFAULT_PICKER_SEL),
+	)
+
+	title := "picker"
+	if workspace := model.active_workspace(&a.editor.model); workspace != nil && len(workspace.popup.title) > 0 {
+		title = workspace.popup.title
+	}
+	fg := theme_color(a, "ui.foreground", shell.DEFAULT_FOREGROUND)
+	shell.draw_text(&a.shell, panel_x + MARGIN, panel_y + MARGIN, title, fg)
+
+	contents := buffer.contents(&focused.text)
+	defer delete(contents)
+	selected := editor.picker_selected_index(&a.editor)
+	y := panel_y + MARGIN + line_step()
+	row := 0
+	remaining := contents
+	for line in strings.split_lines_iterator(&remaining) {
+		defer row += 1
+		if y + shell.CELL_SIZE > panel_y + panel_h - MARGIN {
+			break
+		}
+		if row == selected {
+			shell.fill_rect(
+				&a.shell,
+				panel_x + 4,
+				y - 1,
+				panel_w - 8,
+				shell.CELL_SIZE + 2,
+				theme_color(a, "ui.picker.selection", shell.DEFAULT_PICKER_SEL),
+			)
+			shell.draw_text(&a.shell, panel_x + MARGIN, y, ">", fg)
+			shell.draw_text(&a.shell, panel_x + MARGIN + 2 * shell.CELL_SIZE, y, line, fg)
+		} else {
+			shell.draw_text(&a.shell, panel_x + MARGIN + 2 * shell.CELL_SIZE, y, line, fg)
+		}
+		y += line_step()
 	}
 }
 
@@ -163,19 +281,6 @@ draw_highlighted_line :: proc(a: ^App, b: ^model.Buffer, line: string, line_star
 		run_start = i
 		run_color, run_has_color = color, has_color
 	}
-}
-
-// Grammar install directory, mirroring the Rust editor: `VOLT_GRAMMAR_DIR`, else
-// `%LOCALAPPDATA%\volt\grammars`. Caller owns the result.
-default_grammar_dir :: proc() -> string {
-	if override, found := os.lookup_env("VOLT_GRAMMAR_DIR", context.allocator); found && override != "" {
-		return override
-	}
-	if local, found := os.lookup_env("LOCALAPPDATA", context.allocator); found && local != "" {
-		defer delete(local)
-		return strings.join({local, "volt", "grammars"}, "/")
-	}
-	return strings.clone("")
 }
 
 @(private)

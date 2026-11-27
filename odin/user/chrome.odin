@@ -14,13 +14,20 @@ statusline_segments := [?]sdk.Statusline_Segment {
 
 @(private)
 theme_tokens := [?]sdk.Theme_Token {
-	{name = "ui.background", rgba = 0x1e1e2eff},
-	{name = "ui.foreground", rgba = 0xcdd6f4ff},
-	{name = "ui.statusline.background", rgba = 0x313244ff},
-	{name = "ui.statusline.foreground", rgba = 0xcdd6f4ff},
-	{name = "git.fringe.added", rgba = 0xa6e3a1ff},
-	{name = "git.fringe.modified", rgba = 0xf9e2afff},
-	{name = "git.fringe.removed", rgba = 0xf38ba8ff},
+	{name = "ui.background", rgba = 0x181b22ff},
+	{name = "ui.foreground", rgba = 0xd7dde8ff},
+	{name = "ui.cursor", rgba = 0x6eaaffff},
+	{name = "ui.selection", rgba = 0x374763ff},
+	{name = "ui.current-line", rgba = 0x22262eff},
+	{name = "ui.picker.background", rgba = 0x2a2d34ff},
+	{name = "ui.picker.selection", rgba = 0x32353cff},
+	{name = "ui.picker.border", rgba = 0x484b52ff},
+	{name = "ui.popup.scrim", rgba = 0x00000099},
+	{name = "ui.statusline.background", rgba = 0x2a2d34ff},
+	{name = "ui.statusline.foreground", rgba = 0xd7dde8ff},
+	{name = "git.fringe.added", rgba = 0x98c379ff},
+	{name = "git.fringe.modified", rgba = 0xe5c07bff},
+	{name = "git.fringe.removed", rgba = 0xe06c75ff},
 }
 
 @(private)

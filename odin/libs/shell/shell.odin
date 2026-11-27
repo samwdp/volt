@@ -24,8 +24,13 @@ Color :: struct {
 	r, g, b, a: u8,
 }
 
-DEFAULT_BACKGROUND :: Color{0x1e, 0x1e, 0x2e, 0xff}
-DEFAULT_FOREGROUND :: Color{0xcd, 0xd6, 0xf4, 0xff}
+DEFAULT_BACKGROUND :: Color{0x18, 0x1b, 0x22, 0xff}
+DEFAULT_FOREGROUND :: Color{0xd7, 0xdd, 0xe8, 0xff}
+DEFAULT_CURSOR :: Color{0x6e, 0xaa, 0xff, 0xff}
+DEFAULT_CURRENT_LINE :: Color{0x22, 0x26, 0x2e, 0xff}
+DEFAULT_PICKER_BG :: Color{0x2a, 0x2d, 0x34, 0xff}
+DEFAULT_PICKER_SEL :: Color{0x32, 0x35, 0x3c, 0xff}
+DEFAULT_SCRIM :: Color{0x00, 0x00, 0x00, 0x99}
 
 // Unpacks 0xRRGGBBAA.
 color_from_rgba :: proc(rgba: u32) -> Color {
@@ -49,7 +54,9 @@ open :: proc(options := DEFAULT_OPTIONS) -> (s: Shell, ok: bool) {
 		return {}, false
 	}
 
-	flags := sdl.WINDOW_RESIZABLE | sdl.WINDOW_HIGH_PIXEL_DENSITY
+	// Skip HIGH_PIXEL_DENSITY while the shell uses SDL debug text: DPI scaling
+	// leaves an 8px glyph tiny on common Windows display scales.
+	flags := sdl.WINDOW_RESIZABLE
 	if options.hidden {
 		flags |= sdl.WINDOW_HIDDEN
 	}

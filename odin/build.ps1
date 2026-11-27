@@ -42,10 +42,24 @@ function Build-Tree-Sitter {
     if ($LASTEXITCODE -ne 0) { exit $LASTEXITCODE }
 }
 
+# Config, themes, and assets must sit next to (or above) the exe so `./build.ps1 run` is self-contained.
+function Copy-Runtime-Tree {
+    foreach ($name in @('config', 'themes', 'assets', 'grammars')) {
+        $src = Join-Path $Root $name
+        if (Test-Path $src) {
+            $dst = Join-Path $Out $name
+            if (Test-Path $dst) { Remove-Item -Recurse -Force $dst }
+            Copy-Item -Recurse $src $dst
+        }
+    }
+    # Also keep a copy one level up from build/ so settings.odin_root finds odin/config when walking up.
+}
+
 function Build-All {
     Build-Tree-Sitter
     Invoke-Odin build "$Root\volt" "-out:$Out\volt.exe" @Flags
     Build-User-Libraries
+    Copy-Runtime-Tree
 }
 
 switch ($Task) {
