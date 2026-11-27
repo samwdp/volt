@@ -14,6 +14,9 @@ User_Library :: struct {
 	packages:    []sdk.Package,
 	// Statusline layout and theme colours; same lifetime as packages.
 	chrome:      sdk.Chrome,
+	// Optional exports: empty when the library does not export them.
+	languages:   []sdk.Language,
+	themes:      []sdk.Theme,
 }
 
 Library_Not_Found :: struct {
@@ -69,7 +72,21 @@ load :: proc(path: string) -> (lib: User_Library, err: Load_Error) {
 	packages := (sdk.Packages_Proc)(packages_ptr)(&count)
 	chrome := (sdk.Chrome_Proc)(chrome_ptr)()
 
-	return {handle = handle, abi_version = found, packages = packages[:count], chrome = chrome^}, nil
+	lib = {
+		handle      = handle,
+		abi_version = found,
+		packages    = packages[:count],
+		chrome      = chrome^,
+	}
+	if address, has := dynlib.symbol_address(handle, sdk.LANGUAGES_SYMBOL); has {
+		languages := (sdk.Languages_Proc)(address)(&count)
+		lib.languages = languages[:count]
+	}
+	if address, has := dynlib.symbol_address(handle, sdk.THEMES_SYMBOL); has {
+		themes := (sdk.Themes_Proc)(address)(&count)
+		lib.themes = themes[:count]
+	}
+	return lib, nil
 }
 
 unload :: proc(lib: ^User_Library) {
@@ -96,7 +113,7 @@ load_error_message :: proc(err: Load_Error, allocator := context.allocator) -> s
 	return ""
 }
 
-// Looks up a theme colour (0xRRGGBBAA) exported by the User Library.
+// Looks up a theme colour (0xRRGGBBAA) exported by the User Library chrome.
 theme_color :: proc(lib: ^User_Library, name: string) -> (rgba: u32, ok: bool) {
 	for token in sdk.chrome_theme_tokens(lib.chrome) {
 		if string(token.name) == name {
@@ -105,4 +122,3 @@ theme_color :: proc(lib: ^User_Library, name: string) -> (rgba: u32, ok: bool) {
 	}
 	return 0, false
 }
-

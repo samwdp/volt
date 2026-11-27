@@ -17,13 +17,27 @@ Buffer_Kind :: enum {
 	Command_Stream,
 }
 
+// A highlighted byte range [start, end) and its theme token (a view into User Library memory).
+Highlight_Span :: struct {
+	start: int,
+	end:   int,
+	token: string,
+}
+
 Buffer :: struct {
-	id:   Buffer_Id,
-	name: string,
-	kind: Buffer_Kind,
+	id:               Buffer_Id,
+	name:             string,
+	kind:             Buffer_Kind,
 	// Backing file for a File Buffer; empty otherwise.
-	path: string,
-	text: buffer.Buffer,
+	path:             string,
+	text:             buffer.Buffer,
+	// Id of the grammar-backed language registered for this Buffer's path; empty when none.
+	language:         string,
+	// True once the language grammar parsed this Buffer and `highlights` reflects its text.
+	highlight_active: bool,
+	highlights:       [dynamic]Highlight_Span,
+	// Hash of the text `highlights` was computed from.
+	highlight_hash:   u64,
 }
 
 Pane :: struct {
@@ -77,6 +91,7 @@ destroy :: proc(m: ^EditorModel) {
 			buffer.destroy(&b.text)
 			delete(b.name, m.allocator)
 			delete(b.path, m.allocator)
+			delete(b.highlights)
 		}
 		delete(workspace.buffers)
 		delete(workspace.panes)

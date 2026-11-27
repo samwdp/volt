@@ -25,7 +25,19 @@ function Build-User-Libraries {
     Invoke-Odin build "$Root\fixtures\user_wrong_abi" '-build-mode:dll' "-out:$Out\user_wrong_abi.dll" @Flags
 }
 
+# The tree-sitter C runtime is vendored (vendor\tree-sitter) and built to a DLL the host loads at run time.
+function Build-Tree-Sitter {
+    $Dll = Join-Path $Out 'tree-sitter.dll'
+    $Sources = Get-ChildItem (Join-Path $Root 'vendor\tree-sitter') -Recurse -Include *.c, *.h
+    if ((Test-Path $Dll) -and ((Get-Item $Dll).LastWriteTime -ge ($Sources | Measure-Object LastWriteTime -Maximum).Maximum)) { return }
+    $Cc = if ($env:CC) { $env:CC } else { 'gcc' }
+    $Ts = Join-Path $Root 'vendor\tree-sitter'
+    & $Cc -O2 -shared -std=c11 "-I$Ts\include" "-I$Ts\src" "$Ts\src\lib.c" -o $Dll
+    if ($LASTEXITCODE -ne 0) { exit $LASTEXITCODE }
+}
+
 function Build-All {
+    Build-Tree-Sitter
     Invoke-Odin build "$Root\volt" "-out:$Out\volt.exe" @Flags
     Build-User-Libraries
 }
@@ -40,6 +52,7 @@ switch ($Task) {
     }
     # SDL video state is process-global, so Plays run on one thread.
     'play' {
+        Build-Tree-Sitter
         Build-User-Libraries
         Invoke-Odin test "$Root\plays" "-out:$Out\plays.exe" '-define:ODIN_TEST_THREADS=1' @Flags
     }
