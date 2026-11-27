@@ -1,6 +1,8 @@
 // Package input defines the platform-neutral input events the shell feeds to the editor.
 package input
 
+import "core:strings"
+
 Modifier :: enum {
 	Ctrl,
 	Shift,
@@ -49,4 +51,67 @@ destroy_events :: proc(events: ^[dynamic]Event, allocator := context.allocator) 
 		destroy_event(&event, allocator)
 	}
 	clear(events)
+}
+
+// Parses a chord spec such as "ctrl+z", "escape", "G" or "shift+4". Uppercase letters become the
+// lowercase key with Shift held, like a real keyboard reports them.
+parse_chord :: proc(spec: string) -> (chord: Chord, ok: bool) {
+	parts := strings.split(spec, "+", context.temp_allocator)
+	if len(parts) == 0 {
+		return {}, false
+	}
+	for part in parts[:len(parts) - 1] {
+		switch part {
+		case "ctrl":
+			chord.mods += {.Ctrl}
+		case "shift":
+			chord.mods += {.Shift}
+		case "alt":
+			chord.mods += {.Alt}
+		case:
+			return {}, false
+		}
+	}
+	last := parts[len(parts) - 1]
+	switch last {
+	case "escape", "esc":
+		chord.key = KEY_ESCAPE
+		return chord, true
+	case "backspace":
+		chord.key = KEY_BACKSPACE
+		return chord, true
+	case "enter", "return":
+		chord.key = KEY_ENTER
+		return chord, true
+	case "tab":
+		chord.key = KEY_TAB
+		return chord, true
+	case "delete":
+		chord.key = KEY_DELETE
+		return chord, true
+	case "space":
+		chord.key = ' '
+		return chord, true
+	case "left":
+		chord.key = KEY_LEFT
+		return chord, true
+	case "right":
+		chord.key = KEY_RIGHT
+		return chord, true
+	case "up":
+		chord.key = KEY_UP
+		return chord, true
+	case "down":
+		chord.key = KEY_DOWN
+		return chord, true
+	}
+	if len(last) != 1 || last[0] < 0x20 || last[0] > 0x7e {
+		return {}, false
+	}
+	chord.key = rune(last[0])
+	if chord.key >= 'A' && chord.key <= 'Z' {
+		chord.key += 'a' - 'A'
+		chord.mods += {.Shift}
+	}
+	return chord, true
 }

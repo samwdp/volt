@@ -17,10 +17,12 @@ Play :: struct {
 	app: app.App,
 }
 
-// Opens the production app hidden and renders one frame so the window is fully realized.
+// Opens the production app hidden, booted through the built `user.dll` like `volt` does, and renders one frame so the window is fully realized.
 open :: proc() -> (p: Play, ok: bool) {
 	err: app.Open_Error
-	p, err = open_with_user_library("")
+	path := user_library_path("user.dll")
+	defer delete(path)
+	p, err = open_with_user_library(path)
 	return p, err == nil
 }
 
@@ -57,6 +59,53 @@ assert_command_registered :: proc(t: ^testing.T, p: ^Play, name: string, loc := 
 assert_command_not_registered :: proc(t: ^testing.T, p: ^Play, name: string, loc := #caller_location) {
 	_, found := host.find_command(&p.app.plugins, name)
 	testing.expectf(t, !found, "command %q should not be registered", name, loc = loc)
+}
+
+assert_package_active :: proc(t: ^testing.T, p: ^Play, name: string, loc := #caller_location) {
+	for active in p.app.plugins.packages {
+		if active == name {
+			return
+		}
+	}
+	testing.expectf(t, false, "package %q should be active", name, loc = loc)
+}
+
+// Runs the Plugin command `name` through command dispatch, then one frame. False if unknown.
+run_command :: proc(p: ^Play, name: string) -> bool {
+	return editor.run_command(&p.app.editor, name) && app.frame(&p.app)
+}
+
+assert_message_count :: proc(t: ^testing.T, p: ^Play, message: string, expected: int, loc := #caller_location) {
+	count := 0
+	for logged in editor.messages(&p.app.editor) {
+		if logged == message {
+			count += 1
+		}
+	}
+	testing.expectf(t, count == expected, "message %q: expected %d, got %d", message, expected, count, loc = loc)
+}
+
+// Asserts the rendered left and right statusline text exported by the User Library.
+assert_statusline :: proc(t: ^testing.T, p: ^Play, left, right: string, loc := #caller_location) {
+	actual_left, actual_right := app.statusline_text(&p.app)
+	defer delete(actual_left)
+	defer delete(actual_right)
+	testing.expectf(
+		t,
+		actual_left == left && actual_right == right,
+		"statusline: expected %q | %q, got %q | %q",
+		left,
+		right,
+		actual_left,
+		actual_right,
+		loc = loc,
+	)
+}
+
+assert_theme_token :: proc(t: ^testing.T, p: ^Play, token: string, rgba: u32, loc := #caller_location) {
+	actual, ok := host.theme_color(&p.app.user, token)
+	testing.expectf(t, ok, "theme token %q should be exported", token, loc = loc)
+	testing.expectf(t, actual == rgba, "theme token %q: expected %x, got %x", token, rgba, actual, loc = loc)
 }
 
 close :: proc(p: ^Play) -> bool {
@@ -109,9 +158,9 @@ type_text :: proc(p: ^Play, text: string) -> bool {
 // Presses a key chord such as "ctrl+z", "escape", "G" or "shift+4", then runs one frame.
 // Like a real keyboard, printable keys without ctrl/alt also queue their text input.
 chord :: proc(p: ^Play, spec: string) -> bool {
-	key, mods := parse_chord(spec) or_return
-	shell.inject_chord(&p.app.shell, key, mods) or_return
-	if text, has_text := chord_text(key, mods); has_text {
+	parsed := input.parse_chord(spec) or_return
+	shell.inject_chord(&p.app.shell, parsed.key, parsed.mods) or_return
+	if text, has_text := chord_text(parsed.key, parsed.mods); has_text {
 		shell.inject_text(&p.app.shell, text) or_return
 	}
 	return app.frame(&p.app)
@@ -359,59 +408,6 @@ assert_buffer_text :: proc(t: ^testing.T, p: ^Play, expected: string, loc := #ca
 		return
 	}
 	assert_buffer_slice(t, p, 0, buffer.length(&focused.text), expected, loc = loc)
-}
-
-@(private)
-parse_chord :: proc(spec: string) -> (key: rune, mods: input.Modifiers, ok: bool) {
-	parts := strings.split(spec, "+", context.temp_allocator)
-	if len(parts) == 0 {
-		return 0, {}, false
-	}
-	for part in parts[:len(parts) - 1] {
-		switch part {
-		case "ctrl":
-			mods += {.Ctrl}
-		case "shift":
-			mods += {.Shift}
-		case "alt":
-			mods += {.Alt}
-		case:
-			return 0, {}, false
-		}
-	}
-	last := parts[len(parts) - 1]
-	switch last {
-	case "escape", "esc":
-		return input.KEY_ESCAPE, mods, true
-	case "backspace":
-		return input.KEY_BACKSPACE, mods, true
-	case "enter", "return":
-		return input.KEY_ENTER, mods, true
-	case "tab":
-		return input.KEY_TAB, mods, true
-	case "delete":
-		return input.KEY_DELETE, mods, true
-	case "space":
-		return ' ', mods, true
-	case "left":
-		return input.KEY_LEFT, mods, true
-	case "right":
-		return input.KEY_RIGHT, mods, true
-	case "up":
-		return input.KEY_UP, mods, true
-	case "down":
-		return input.KEY_DOWN, mods, true
-	}
-	if len(last) != 1 || last[0] < 0x20 || last[0] > 0x7e {
-		return 0, {}, false
-	}
-	key = rune(last[0])
-	// Keyboards report uppercase letters as the lowercase key with Shift held.
-	if key >= 'A' && key <= 'Z' {
-		key += 'a' - 'A'
-		mods += {.Shift}
-	}
-	return key, mods, true
 }
 
 // The text input a keyboard would commit for this chord, if any.

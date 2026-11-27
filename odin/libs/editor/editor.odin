@@ -6,6 +6,7 @@ import "core:path/filepath"
 import "core:strings"
 import "libs:buffer"
 import "libs:command_stream"
+import "libs:host"
 import "libs:input"
 import "libs:model"
 import "libs:process"
@@ -15,18 +16,21 @@ SCRATCH_NAME :: "*scratch*"
 Owned_Process_Id :: process.Owned_Process_Id
 
 Editor :: struct {
-	model:     model.EditorModel,
-	vim:       Vim,
-	keymap:    []Binding,
-	processes: process.Process_Registry,
-	stream:    command_stream.Stream,
+	model:         model.EditorModel,
+	vim:           Vim,
+	// Resolved from the activated Plugin Packages by install_plugins; empty without them.
+	keymap:        [dynamic]Binding,
+	commands:      [dynamic]host.Registered_Command,
+	hook_bindings: [dynamic]host.Registered_Hook_Binding,
+	hook_depth:    int,
+	messages:      [dynamic]string,
+	processes:     process.Process_Registry,
+	stream:        command_stream.Stream,
 }
 
 // Boots with the Default Workspace and a focused Scratch Buffer in its Pane, in Normal mode.
 init :: proc(e: ^Editor, allocator := context.allocator) {
-	e^ = {
-		keymap = DEFAULT_KEYMAP[:],
-	}
+	e^ = {}
 	model.init(&e.model, allocator)
 	process.init(&e.processes, allocator)
 	workspace := model.active_workspace(&e.model)
@@ -35,25 +39,30 @@ init :: proc(e: ^Editor, allocator := context.allocator) {
 }
 
 destroy :: proc(e: ^Editor) {
+	delete(e.keymap)
+	delete(e.commands)
+	delete(e.hook_bindings)
+	for message in e.messages {
+		delete(message)
+	}
+	delete(e.messages)
 	process.destroy(&e.processes)
 	model.destroy(&e.model)
 }
 
 handle_input :: proc(e: ^Editor, event: input.Event) {
 	focused := model.focused_buffer(&e.model)
-	if focused == nil || focused.kind == .Command_Stream {
+	if focused == nil {
 		return
 	}
+	popup := focused.kind == .Command_Stream || model.popup_focused(model.active_workspace(&e.model))
 	switch ev in event {
 	case input.Text:
-		handle_text(e, &focused.text, ev.text)
-	case input.Chord:
-		// File save stays a host chord until a keymap Plugin owns it (#103).
-		if ev.key == 's' && ev.mods == {.Ctrl} {
-			save_focused(e)
-			return
+		if !popup {
+			handle_text(e, &focused.text, ev.text)
 		}
-		handle_chord(e, &focused.text, ev)
+	case input.Chord:
+		handle_chord(e, ev, popup)
 	}
 }
 
