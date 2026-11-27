@@ -28,9 +28,12 @@ Process_Registry :: struct {
 
 Owned_Process :: struct {
 	id:        Owned_Process_Id,
-	workspace: Workspace_Tag,
+	// Workspaces this Owned Process serves. Workspace Close removes one; none left ends it.
+	tags:      [dynamic]Workspace_Tag,
 	share_key: string,
 	process:   win32.HANDLE,
+	// Job Object holding the whole process tree; nil when the OS could not provide one.
+	job:       win32.HANDLE,
 	stdin:     win32.HANDLE,
 	stdout:    win32.HANDLE,
 	stderr:    win32.HANDLE,
@@ -51,18 +54,79 @@ init :: proc(r: ^Process_Registry, allocator := context.allocator) {
 destroy :: proc(r: ^Process_Registry) {
 	for &entry in r.entries {
 		release(&entry)
-		if len(entry.share_key) > 0 {
-			delete(entry.share_key, r.allocator)
-		}
+		forget(r, &entry)
 	}
 	delete(r.entries)
 	r^ = {}
+}
+
+// Application Quit: one global teardown of the whole Process Registry. Every Owned Process tree
+// is killed and forgotten, whatever its tags, so the registry is empty afterwards (and reusable).
+// Returns how many Owned Processes were still running.
+quit :: proc(r: ^Process_Registry) -> (terminated: int) {
+	if r == nil {
+		return 0
+	}
+	for &entry in r.entries {
+		observe_exit(&entry)
+		if entry.running {
+			terminated += 1
+		}
+		release(&entry)
+		forget(r, &entry)
+	}
+	clear(&r.entries)
+	return terminated
+}
+
+// Workspace Close: removes `tag` from every Owned Process carrying it and kills those left with
+// no tag. A Share Key process tagged by other Workspaces survives. Terminated entries stay
+// observable. Returns how many Owned Processes were killed.
+close_workspace :: proc(r: ^Process_Registry, tag: Workspace_Tag) -> (terminated: int) {
+	if r == nil || tag == 0 {
+		return 0
+	}
+	for &entry in r.entries {
+		index := tag_index(&entry, tag)
+		if index < 0 {
+			continue
+		}
+		ordered_remove(&entry.tags, index)
+		if len(entry.tags) > 0 {
+			continue
+		}
+		observe_exit(&entry)
+		if entry.running {
+			terminated += 1
+		}
+		release(&entry)
+		if !entry.exited {
+			entry.running = false
+			entry.exited = true
+			entry.exit_code = 1
+		}
+	}
+	return terminated
+}
+
+// Number of Owned Processes in the Process Registry, running or not.
+count :: proc(r: ^Process_Registry) -> int {
+	return len(r.entries) if r != nil else 0
+}
+
+// True when the Owned Process is tagged with `tag`.
+tagged :: proc(r: ^Process_Registry, id: Owned_Process_Id, tag: Workspace_Tag) -> bool {
+	entry := find(r, id)
+	return entry != nil && tag_index(entry, tag) >= 0
 }
 
 // Starts `spec` and registers the Owned Process. False when the program is empty or the OS spawn fails.
 launch :: proc(r: ^Process_Registry, spec: Process_Launch) -> (id: Owned_Process_Id, ok: bool) {
 	if r == nil || len(spec.program) == 0 {
 		return 0, false
+	}
+	if shared, joined := join_shared(r, spec); joined {
+		return shared, true
 	}
 	when ODIN_OS != .Windows {
 		return 0, false
@@ -84,6 +148,9 @@ launch_terminal :: proc(
 ) {
 	if r == nil || len(spec.program) == 0 {
 		return 0, false
+	}
+	if shared, joined := join_shared(r, spec); joined {
+		return shared, true
 	}
 	when ODIN_OS != .Windows {
 		return 0, false
@@ -273,10 +340,75 @@ find :: proc(r: ^Process_Registry, id: Owned_Process_Id) -> ^Owned_Process {
 	return nil
 }
 
-// Terminates the root process. Job-object tree kill belongs to Application Quit (#112).
+@(private)
+tag_index :: proc(entry: ^Owned_Process, tag: Workspace_Tag) -> int {
+	for existing, i in entry.tags {
+		if existing == tag {
+			return i
+		}
+	}
+	return -1
+}
+
+// A launch carrying a Share Key joins the live Owned Process with that key instead of spawning:
+// the Workspace gains a tag and the process lives until its last tag is removed.
+@(private)
+join_shared :: proc(r: ^Process_Registry, spec: Process_Launch) -> (id: Owned_Process_Id, joined: bool) {
+	if len(spec.share_key) == 0 {
+		return 0, false
+	}
+	for &entry in r.entries {
+		if entry.share_key != spec.share_key {
+			continue
+		}
+		observe_exit(&entry)
+		if !entry.running {
+			continue
+		}
+		if spec.workspace != 0 && tag_index(&entry, spec.workspace) < 0 {
+			append(&entry.tags, spec.workspace)
+		}
+		return entry.id, true
+	}
+	return 0, false
+}
+
+// Adds a freshly spawned `entry` to the registry, tagged and keyed from `spec`.
+@(private)
+register :: proc(r: ^Process_Registry, spec: Process_Launch, entry: Owned_Process) -> Owned_Process_Id {
+	registered := entry
+	r.next_id += 1
+	registered.id = r.next_id
+	registered.tags.allocator = r.allocator
+	if spec.workspace != 0 {
+		append(&registered.tags, spec.workspace)
+	}
+	if len(spec.share_key) > 0 {
+		registered.share_key = strings.clone(spec.share_key, r.allocator)
+	}
+	append(&r.entries, registered)
+	return registered.id
+}
+
+// Frees what the registry allocated for `entry`.
+@(private)
+forget :: proc(r: ^Process_Registry, entry: ^Owned_Process) {
+	delete(entry.tags)
+	entry.tags = nil
+	if len(entry.share_key) > 0 {
+		delete(entry.share_key, r.allocator)
+		entry.share_key = ""
+	}
+}
+
+// Kills the Job Object tree (every descendant), then the root process.
 @(private)
 release :: proc(entry: ^Owned_Process) {
 	when ODIN_OS == .Windows {
+		if entry.job != nil {
+			job_kill(entry.job)
+			entry.job = nil
+		}
 		if entry.process != nil {
 			win32.TerminateProcess(entry.process, 1)
 			win32.WaitForSingleObject(entry.process, 2000)
@@ -510,7 +642,7 @@ launch_windows :: proc(r: ^Process_Registry, spec: Process_Launch) -> (id: Owned
 			nil,
 			nil,
 			win32.TRUE,
-			win32.CREATE_NO_WINDOW,
+			win32.CREATE_NO_WINDOW | win32.CREATE_SUSPENDED,
 			nil,
 			nil,
 			&si,
@@ -525,26 +657,23 @@ launch_windows :: proc(r: ^Process_Registry, spec: Process_Launch) -> (id: Owned
 			close_handle(stderr_r)
 			return 0, false
 		}
+		// Adopted before it runs, so no descendant can escape the Job Object.
+		job := job_adopt(pi.hProcess)
+		win32.ResumeThread(pi.hThread)
 		close_handle(pi.hThread)
 
-		r.next_id += 1
-		share_key := ""
-		if len(spec.share_key) > 0 {
-			share_key = strings.clone(spec.share_key, r.allocator)
-		}
-		append(
-			&r.entries,
+		id = register(
+			r,
+			spec,
 			Owned_Process {
-				id        = r.next_id,
-				workspace = spec.workspace,
-				share_key = share_key,
-				process   = pi.hProcess,
-				stdin     = stdin_w,
-				stdout    = stdout_r,
-				stderr    = stderr_r,
-				running   = true,
+				process = pi.hProcess,
+				job = job,
+				stdin = stdin_w,
+				stdout = stdout_r,
+				stderr = stderr_r,
+				running = true,
 			},
 		)
-		return r.next_id, true
+		return id, true
 	}
 }

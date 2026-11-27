@@ -113,23 +113,46 @@ init :: proc(m: ^EditorModel, allocator := context.allocator) {
 
 destroy :: proc(m: ^EditorModel) {
 	for &workspace in m.window.workspaces {
-		for &b in workspace.buffers {
-			buffer.destroy(&b.text)
-			delete(b.name, m.allocator)
-			delete(b.path, m.allocator)
-			delete(b.highlights)
-			delete(b.fringe)
-		}
-		delete(workspace.buffers)
-		delete(workspace.panes)
-		delete(workspace.name, m.allocator)
-		delete(workspace.root, m.allocator)
-		if len(workspace.popup.title) > 0 {
-			delete(workspace.popup.title, m.allocator)
-		}
+		destroy_workspace(m, &workspace)
 	}
 	delete(m.window.workspaces)
 	m^ = {}
+}
+
+// Removes the Project Workspace at `index` and frees it. The Default Workspace stays. The active
+// Workspace stays active when another one closes; closing the active one activates the Workspace
+// that took its place in Dock order (the previous one at the end).
+close_workspace :: proc(m: ^EditorModel, index: int) -> bool {
+	if index < 0 || index >= len(m.window.workspaces) || m.window.workspaces[index].is_default {
+		return false
+	}
+	destroy_workspace(m, &m.window.workspaces[index])
+	ordered_remove(&m.window.workspaces, index)
+	switch {
+	case index < m.window.active_workspace:
+		m.window.active_workspace -= 1
+	case index == m.window.active_workspace:
+		m.window.active_workspace = min(index, len(m.window.workspaces) - 1)
+	}
+	return true
+}
+
+@(private)
+destroy_workspace :: proc(m: ^EditorModel, workspace: ^Workspace) {
+	for &b in workspace.buffers {
+		buffer.destroy(&b.text)
+		delete(b.name, m.allocator)
+		delete(b.path, m.allocator)
+		delete(b.highlights)
+		delete(b.fringe)
+	}
+	delete(workspace.buffers)
+	delete(workspace.panes)
+	delete(workspace.name, m.allocator)
+	delete(workspace.root, m.allocator)
+	if len(workspace.popup.title) > 0 {
+		delete(workspace.popup.title, m.allocator)
+	}
 }
 
 active_workspace :: proc(m: ^EditorModel) -> ^Workspace {
