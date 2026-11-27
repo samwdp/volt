@@ -21,10 +21,15 @@ Check the pin with `odin version`.
   - `libs/buffer` — gap-buffer text store with undo history.
   - `libs/model` — EditorModel: Window → Workspace → Pane → Buffer (Default Workspace at boot).
   - `libs/editor` — editor engine: owns the model, applies input to the focused Buffer.
-  - `libs/app` — shell + editor run loop shared by `volt` and Plays.
+  - `libs/host` — loads the User Library (hard error on ABI version mismatch) and activates its packages into a command/hook/keybinding registry.
+  - `libs/app` — shell + editor run loop shared by `volt` and Plays; boots through the User Library.
   - `libs/play` — Play API for driving the real editor on a hidden shell (ADR 0013).
-- `user/` — the User Library, built as `user.dll` exporting a versioned C ABI.
+- `user/` — the User Library, built as `user.dll` exporting a versioned C ABI (imported as the `user:` collection).
+  - `user/sdk` — the Plugin SDK: ABI version, export symbols, and C-layout package/command/hook/keybinding types.
+- `fixtures/user_wrong_abi/` — a User Library reporting a future ABI version, built as `user_wrong_abi.dll` for Plays.
 - `plays/` — Play tests (`odin test`).
+
+`volt` loads `user.dll` from its own directory by default; override with `--user-library <path>`.
 - `build/` — build output (git-ignored).
 
 ## Build and run (from `odin/`)
