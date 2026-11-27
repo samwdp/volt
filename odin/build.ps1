@@ -9,7 +9,13 @@ $Root = $PSScriptRoot
 $Odin = if ($env:ODIN) { $env:ODIN } else { 'C:\tools\odin\odin.exe' }
 $OdinRoot = Split-Path $Odin -Parent
 $Out = Join-Path $Root 'build'
-$Flags = @("-collection:libs=$Root\libs", "-collection:user=$Root\user", '-vet', '-strict-style')
+$Flags = @(
+    "-collection:clients=$Root\clients",
+    "-collection:libs=$Root\libs",
+    "-collection:user=$Root\user",
+    '-vet',
+    '-strict-style'
+)
 
 New-Item -ItemType Directory -Force $Out | Out-Null
 Copy-Item (Join-Path $OdinRoot 'vendor\sdl3\SDL3.dll') $Out -Force

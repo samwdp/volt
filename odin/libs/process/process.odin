@@ -30,6 +30,7 @@ Owned_Process :: struct {
 	workspace: Workspace_Tag,
 	share_key: string,
 	process:   win32.HANDLE,
+	stdin:     win32.HANDLE,
 	stdout:    win32.HANDLE,
 	stderr:    win32.HANDLE,
 	running:   bool,
@@ -101,6 +102,87 @@ drain :: proc(
 	text = strings.clone_from_bytes(chunk[:], allocator)
 	delete(chunk)
 	return text, true
+}
+
+// Writes bytes to an Owned Process stdin. The Process Registry remains sole owner of the pipe.
+write :: proc(r: ^Process_Registry, id: Owned_Process_Id, text: string) -> bool {
+	entry := find(r, id)
+	if entry == nil || !entry.running || entry.stdin == nil {
+		return false
+	}
+	when ODIN_OS != .Windows {
+		return false
+	} else {
+		offset := 0
+		for offset < len(text) {
+			written: u32
+			remaining := len(text) - offset
+			if win32.WriteFile(
+				entry.stdin,
+				raw_data(text[offset:]),
+				u32(remaining),
+				&written,
+				nil,
+			) == false || written == 0 {
+				return false
+			}
+			offset += int(written)
+		}
+		return true
+	}
+}
+
+// Reads protocol stdout without mixing stderr into the byte stream.
+// Stderr is drained and discarded so a noisy child cannot block.
+drain_stdout :: proc(
+	r: ^Process_Registry,
+	id: Owned_Process_Id,
+	allocator := context.allocator,
+) -> (
+	text: string,
+	ok: bool,
+) {
+	entry := find(r, id)
+	if entry == nil {
+		return "", false
+	}
+	chunk: [dynamic]u8
+	chunk.allocator = allocator
+	discard: [dynamic]u8
+	discard.allocator = context.temp_allocator
+	defer delete(discard)
+	when ODIN_OS == .Windows {
+		read_pipe(entry.stdout, &chunk)
+		read_pipe(entry.stderr, &discard)
+		if !entry.exited {
+			observe_exit(entry)
+			if entry.exited {
+				read_pipe(entry.stdout, &chunk)
+				read_pipe(entry.stderr, &discard)
+				close_pipes(entry)
+			}
+		}
+	}
+	if len(chunk) == 0 {
+		delete(chunk)
+		return "", true
+	}
+	text = strings.clone_from_bytes(chunk[:], allocator)
+	delete(chunk)
+	return text, true
+}
+
+// Terminates one Owned Process and keeps its final state observable in the registry.
+terminate :: proc(r: ^Process_Registry, id: Owned_Process_Id) -> bool {
+	entry := find(r, id)
+	if entry == nil {
+		return false
+	}
+	release(entry)
+	entry.running = false
+	entry.exited = true
+	entry.exit_code = 1
+	return true
 }
 
 // Last observed state. Call drain to refresh output and the exited flag.
@@ -222,32 +304,6 @@ open_pipe :: proc() -> (read, write: win32.HANDLE, ok: bool) {
 }
 
 @(private)
-open_nul :: proc() -> win32.HANDLE {
-	when ODIN_OS != .Windows {
-		return nil
-	} else {
-		sa := win32.SECURITY_ATTRIBUTES {
-			nLength        = size_of(win32.SECURITY_ATTRIBUTES),
-			bInheritHandle = true,
-		}
-		name := win32.utf8_to_wstring("NUL")
-		handle := win32.CreateFileW(
-			name,
-			win32.GENERIC_READ | win32.GENERIC_WRITE,
-			win32.FILE_SHARE_READ | win32.FILE_SHARE_WRITE,
-			&sa,
-			win32.OPEN_EXISTING,
-			win32.FILE_ATTRIBUTE_NORMAL,
-			nil,
-		)
-		if handle == nil || handle == win32.INVALID_HANDLE_VALUE {
-			return nil
-		}
-		return handle
-	}
-}
-
-@(private)
 close_handle :: proc(handle: win32.HANDLE) {
 	when ODIN_OS == .Windows {
 		if handle != nil && handle != win32.INVALID_HANDLE_VALUE {
@@ -259,6 +315,10 @@ close_handle :: proc(handle: win32.HANDLE) {
 @(private)
 close_pipes :: proc(entry: ^Owned_Process) {
 	when ODIN_OS == .Windows {
+		if entry.stdin != nil {
+			win32.CloseHandle(entry.stdin)
+			entry.stdin = nil
+		}
 		if entry.stdout != nil {
 			win32.CloseHandle(entry.stdout)
 			entry.stdout = nil
@@ -267,6 +327,27 @@ close_pipes :: proc(entry: ^Owned_Process) {
 			win32.CloseHandle(entry.stderr)
 			entry.stderr = nil
 		}
+	}
+}
+
+@(private)
+open_input_pipe :: proc() -> (read, write: win32.HANDLE, ok: bool) {
+	when ODIN_OS != .Windows {
+		return nil, nil, false
+	} else {
+		sa := win32.SECURITY_ATTRIBUTES {
+			nLength        = size_of(win32.SECURITY_ATTRIBUTES),
+			bInheritHandle = true,
+		}
+		if win32.CreatePipe(&read, &write, &sa, 0) == false {
+			return nil, nil, false
+		}
+		if win32.SetHandleInformation(write, win32.HANDLE_FLAG_INHERIT, 0) == false {
+			close_handle(read)
+			close_handle(write)
+			return nil, nil, false
+		}
+		return read, write, true
 	}
 }
 
@@ -328,22 +409,22 @@ launch_windows :: proc(r: ^Process_Registry, spec: Process_Launch) -> (id: Owned
 		line := quote_command(argv[:])
 		defer delete(line)
 
+		stdin_r, stdin_w, stdin_ok := open_input_pipe()
+		if !stdin_ok {
+			return 0, false
+		}
 		stdout_r, stdout_w, stdout_ok := open_pipe()
 		if !stdout_ok {
+			close_handle(stdin_r)
+			close_handle(stdin_w)
 			return 0, false
 		}
 		stderr_r, stderr_w, stderr_ok := open_pipe()
 		if !stderr_ok {
+			close_handle(stdin_r)
+			close_handle(stdin_w)
 			close_handle(stdout_r)
 			close_handle(stdout_w)
-			return 0, false
-		}
-		nul := open_nul()
-		if nul == nil {
-			close_handle(stdout_r)
-			close_handle(stdout_w)
-			close_handle(stderr_r)
-			close_handle(stderr_w)
 			return 0, false
 		}
 
@@ -351,7 +432,7 @@ launch_windows :: proc(r: ^Process_Registry, spec: Process_Launch) -> (id: Owned
 		si := win32.STARTUPINFOW {
 			cb         = size_of(win32.STARTUPINFOW),
 			dwFlags    = win32.STARTF_USESTDHANDLES,
-			hStdInput  = nul,
+			hStdInput  = stdin_r,
 			hStdOutput = stdout_w,
 			hStdError  = stderr_w,
 		}
@@ -368,10 +449,11 @@ launch_windows :: proc(r: ^Process_Registry, spec: Process_Launch) -> (id: Owned
 			&si,
 			&pi,
 		)
+		close_handle(stdin_r)
 		close_handle(stdout_w)
 		close_handle(stderr_w)
-		close_handle(nul)
 		if created == false {
+			close_handle(stdin_w)
 			close_handle(stdout_r)
 			close_handle(stderr_r)
 			return 0, false
@@ -390,6 +472,7 @@ launch_windows :: proc(r: ^Process_Registry, spec: Process_Launch) -> (id: Owned
 				workspace = spec.workspace,
 				share_key = share_key,
 				process   = pi.hProcess,
+				stdin     = stdin_w,
 				stdout    = stdout_r,
 				stderr    = stderr_r,
 				running   = true,
