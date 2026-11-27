@@ -208,6 +208,8 @@ chord_from_key :: proc(key: sdl.KeyboardEvent) -> (chord: input.Chord, ok: bool)
 		chord.key = input.KEY_UP
 	case sdl.K_DOWN:
 		chord.key = input.KEY_DOWN
+	case sdl.K_F1 ..= sdl.K_F12:
+		chord.key = input.KEY_F1 + rune(key.key - sdl.K_F1)
 	case sdl.K_BACKSPACE, sdl.K_TAB, sdl.K_RETURN, sdl.K_ESCAPE, sdl.K_DELETE:
 		chord.key = rune(key.key)
 	case 0x20 ..= 0x7e:
@@ -246,6 +248,8 @@ keycode_from_key :: proc(key: rune) -> sdl.Keycode {
 		return sdl.K_UP
 	case input.KEY_DOWN:
 		return sdl.K_DOWN
+	case input.KEY_F1 ..= input.KEY_F12:
+		return sdl.K_F1 + sdl.Keycode(key - input.KEY_F1)
 	}
 	return sdl.Keycode(key)
 }

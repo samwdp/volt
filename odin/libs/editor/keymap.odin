@@ -59,6 +59,24 @@ Action :: enum {
 	Acp_Dock_Previous,
 	Acp_Subagent_Next,
 	Acp_Subagent_Previous,
+	Snippet_Accept,
+	Snippet_Next,
+	Snippet_Previous,
+	Snippet_Cancel,
+	Multicursor_Add_Next,
+	Multicursor_Add_Previous,
+	Multicursor_Select_All,
+	Multicursor_Clear,
+	Pane_Split_Horizontal,
+	Pane_Split_Vertical,
+	Pane_Close,
+	Pane_Switch,
+	Help_Open,
+	Compile_Run,
+	Compile_Rerun,
+	Rainbow_Parens_Toggle,
+	Show_Paren_Toggle,
+	Undo_Tree_Open,
 }
 
 Modes :: bit_set[Mode]
@@ -162,6 +180,9 @@ Minor_Mode :: enum {
 	Popup,
 	Workspace_Dock,
 	Acp_Dock,
+	// Fallthrough Minor Modes: their own scope wins, other chords reach the Workspace bindings.
+	Snippet,
+	Multicursor,
 }
 
 // True when a binding of `scope` applies under the active Minor Mode.
@@ -171,19 +192,35 @@ scope_active :: proc(scope: sdk.Keymap_Scope, minor: Minor_Mode) -> bool {
 	case .Global:
 		return true
 	case .Workspace:
-		return minor == .None
+		return minor == .None || minor == .Snippet || minor == .Multicursor
 	case .Popup:
 		return minor == .Popup
 	case .Workspace_Dock:
 		return minor == .Workspace_Dock
 	case .Acp_Dock:
 		return minor == .Acp_Dock
+	case .Snippet:
+		return minor == .Snippet
+	case .Multicursor:
+		return minor == .Multicursor
 	}
 	return false
 }
 
 // Finds the command bound to `chord` in `mode` after `prefix` (0 when no sequence is pending).
 lookup :: proc(keymap: []Binding, mode: Mode, minor: Minor_Mode, prefix: rune, chord: input.Chord) -> (string, bool) {
+	// A fallthrough Minor Mode claims its own scope before the Workspace bindings.
+	if scope, falls_through := fallthrough_scope(minor); falls_through {
+		for binding in keymap {
+			if binding.scope == scope &&
+			   mode in binding.modes &&
+			   binding.prefix == prefix &&
+			   binding.key == chord.key &&
+			   binding.mods == chord.mods {
+				return binding.command, true
+			}
+		}
+	}
 	for binding in keymap {
 		if mode in binding.modes &&
 		   scope_active(binding.scope, minor) &&
@@ -194,6 +231,18 @@ lookup :: proc(keymap: []Binding, mode: Mode, minor: Minor_Mode, prefix: rune, c
 		}
 	}
 	return "", false
+}
+
+// The scope a fallthrough Minor Mode claims ahead of the Workspace bindings.
+@(private)
+fallthrough_scope :: proc(minor: Minor_Mode) -> (sdk.Keymap_Scope, bool) {
+	#partial switch minor {
+	case .Snippet:
+		return .Snippet, true
+	case .Multicursor:
+		return .Multicursor, true
+	}
+	return {}, false
 }
 
 // True when `chord` starts a two-key sequence in `mode`.

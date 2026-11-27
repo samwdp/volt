@@ -18,6 +18,8 @@ Process_Launch :: struct {
 	args:      []string,
 	workspace: Workspace_Tag,
 	share_key: string,
+	// Working directory of the process; empty inherits the editor's.
+	cwd:       string,
 }
 
 Process_Registry :: struct {
@@ -628,6 +630,11 @@ launch_windows :: proc(r: ^Process_Registry, spec: Process_Launch) -> (id: Owned
 		}
 
 		command_w := win32.utf8_to_wstring(line)
+		cwd_w: win32.wstring
+		if spec.cwd != "" {
+			native, _ := strings.replace_all(spec.cwd, "/", "\\", context.temp_allocator)
+			cwd_w = win32.utf8_to_wstring(native)
+		}
 		si := win32.STARTUPINFOW {
 			cb         = size_of(win32.STARTUPINFOW),
 			dwFlags    = win32.STARTF_USESTDHANDLES,
@@ -644,7 +651,7 @@ launch_windows :: proc(r: ^Process_Registry, spec: Process_Launch) -> (id: Owned
 			win32.TRUE,
 			win32.CREATE_NO_WINDOW | win32.CREATE_SUSPENDED,
 			nil,
-			nil,
+			cwd_w,
 			&si,
 			&pi,
 		)

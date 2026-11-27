@@ -12,6 +12,8 @@ Picker_Source :: enum {
 	Buffers,
 	// Open Workspaces in Workspace Dock order; selecting a row switches to it.
 	Workspaces,
+	// Edit groups of the focused Buffer's undo history; selecting a row reverts to that state.
+	Undo_Tree,
 }
 
 // One selectable row. `label` views User Library or model memory, valid while the picker is open.
@@ -23,6 +25,8 @@ Picker_Row :: struct {
 	buffer:  model.Buffer_Id,
 	// Index of the Workspace to switch to (Workspaces source).
 	workspace: int,
+	// Edit groups to undo to reach this row's state; -1 for a row that does nothing (Undo_Tree source).
+	undo_steps: int,
 }
 
 // Picker state. A picker lives in the Popup Minor Mode: its row labels are the lines of a
@@ -33,6 +37,10 @@ Picker :: struct {
 	rows:     [dynamic]Picker_Row,
 	selected: int,
 	buffer:   model.Buffer_Id,
+	// The Buffer an Undo_Tree picker was opened for.
+	target:   model.Buffer_Id,
+	// Row labels the picker allocated itself.
+	owned:    [dynamic]string,
 }
 
 PICKER_BUFFER_NAME :: "*picker*"
@@ -43,7 +51,7 @@ open_picker :: proc(e: ^Editor, source: Picker_Source) -> bool {
 	if workspace == nil {
 		return false
 	}
-	clear(&e.picker.rows)
+	clear_picker_rows(e)
 	title: string
 	switch source {
 	case .Commands:
@@ -62,6 +70,17 @@ open_picker :: proc(e: ^Editor, source: Picker_Source) -> bool {
 		title = "workspaces"
 		for &w, i in e.model.window.workspaces {
 			append(&e.picker.rows, Picker_Row{label = w.name, workspace = i})
+		}
+	case .Undo_Tree:
+		title = "undo tree"
+		if pane := model.active_pane(workspace); pane != nil {
+			e.picker.target = pane.buffer
+			if target := model.find_buffer(workspace, pane.buffer); target != nil {
+				fill_undo_tree_rows(e, &target.text)
+			}
+		}
+		if len(e.picker.rows) == 0 {
+			append(&e.picker.rows, Picker_Row{label = UNDO_TREE_EMPTY_LABEL, undo_steps = -1})
 		}
 	}
 
@@ -97,7 +116,7 @@ close_picker :: proc(e: ^Editor) {
 		return
 	}
 	model.close_popup(model.active_workspace(&e.model))
-	clear(&e.picker.rows)
+	clear_picker_rows(e)
 	e.picker.open = false
 }
 
@@ -109,6 +128,7 @@ select_picker_row :: proc(e: ^Editor) -> bool {
 		return false
 	}
 	source := e.picker.source
+	target := e.picker.target
 	close_picker(e)
 	switch source {
 	case .Commands:
@@ -117,6 +137,8 @@ select_picker_row :: proc(e: ^Editor) -> bool {
 		return model.focus_buffer(model.active_workspace(&e.model), row.buffer)
 	case .Workspaces:
 		return model.switch_workspace(&e.model, row.workspace)
+	case .Undo_Tree:
+		return row.undo_steps < 0 || undo_tree_revert(e, target, row.undo_steps)
 	}
 	return false
 }
@@ -142,6 +164,16 @@ picker_selected_row :: proc(e: ^Editor) -> (Picker_Row, bool) {
 
 picker_selected_index :: proc(e: ^Editor) -> int {
 	return e.picker.selected
+}
+
+// Drops the rows and frees the labels the picker owns.
+@(private)
+clear_picker_rows :: proc(e: ^Editor) {
+	clear(&e.picker.rows)
+	for label in e.picker.owned {
+		delete(label, e.model.allocator)
+	}
+	clear(&e.picker.owned)
 }
 
 // The Workspace's Picker Buffer, created on first use and reused afterwards.

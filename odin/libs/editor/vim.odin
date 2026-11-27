@@ -122,6 +122,7 @@ apply :: proc(e: ^Editor, b: ^buffer.Buffer, action: Action) {
 		e.vim.mode = .Visual
 		e.vim.anchor = b.cursor
 	case .Normal_Enter:
+		multicursor_clear(e)
 		if e.vim.mode == .Insert {
 			buffer.end_group(b)
 			if b.cursor > buffer.line_start(b, b.cursor) {
@@ -159,7 +160,11 @@ apply :: proc(e: ^Editor, b: ^buffer.Buffer, action: Action) {
 	case .Picker_Select:
 		select_picker_row(e)
 	case .Picker_Close:
-		close_picker(e)
+		if e.picker.open {
+			close_picker(e)
+		} else {
+			close_popup_focused(e)
+		}
 	case .Oil_Open_Directory:
 		oil_open_root(e)
 	case .Oil_Open_Entry:
@@ -199,6 +204,25 @@ apply :: proc(e: ^Editor, b: ^buffer.Buffer, action: Action) {
 		acp_subagent_select(e, true)
 	case .Acp_Subagent_Previous:
 		acp_subagent_select(e, false)
+	case .Snippet_Accept,
+	     .Snippet_Next,
+	     .Snippet_Previous,
+	     .Snippet_Cancel,
+	     .Multicursor_Add_Next,
+	     .Multicursor_Add_Previous,
+	     .Multicursor_Select_All,
+	     .Multicursor_Clear,
+	     .Pane_Split_Horizontal,
+	     .Pane_Split_Vertical,
+	     .Pane_Close,
+	     .Pane_Switch,
+	     .Help_Open,
+	     .Compile_Run,
+	     .Compile_Rerun,
+	     .Rainbow_Parens_Toggle,
+	     .Show_Paren_Toggle,
+	     .Undo_Tree_Open:
+		apply_plugin_action(e, b, action)
 	}
 }
 
