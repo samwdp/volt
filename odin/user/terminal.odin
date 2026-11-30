@@ -2,21 +2,47 @@ package user
 
 import "user:sdk"
 
-// The `terminal` Builtin Plugin: a shell on a pseudo console, hosted in the Popup.
-// While the terminal is focused, typed text and terminal keys go to the shell.
+// The `terminal` Builtin Plugin — parity with Rust `user/terminal.rs`:
+// pane `terminal.open` (`*terminal*`) and popup `terminal.popup` (title "Terminal").
+// Shell program comes from `[terminal] program` in global.toml (default: nu on Windows).
 
 @(private)
-terminal_popup_actions := [?]sdk.Action{{kind = .Open_Buffer, target = "*terminal-popup*", detail = "terminal"}}
+terminal_open_actions := [?]sdk.Action {
+	{kind = .Open_Buffer, target = "*terminal*", detail = "terminal"},
+	{kind = .Log_Message, target = "Terminal buffer opened from the user package."},
+}
 
 @(private)
-terminal_commands: [1]sdk.Command
+terminal_popup_actions := [?]sdk.Action {
+	{kind = .Open_Buffer, target = "*terminal-popup*", detail = "terminal"},
+	{kind = .Log_Message, target = "Terminal popup opened from the user package."},
+}
+
+@(private)
+terminal_commands: [2]sdk.Command
+
+@(private)
+terminal_key_bindings := [?]sdk.Key_Binding {
+	{chord = "ctrl+`", command = "terminal.open", scope = .Global, vim_mode = .Any},
+}
 
 @(private)
 build_terminal_package :: proc "contextless" () -> sdk.Package {
 	terminal_commands[0] = sdk.command(
+		"terminal.open",
+		"Open a pane-hosted terminal",
+		terminal_open_actions[:],
+	)
+	terminal_commands[1] = sdk.command(
 		"terminal.popup",
 		"Open a popup-hosted terminal",
 		terminal_popup_actions[:],
 	)
-	return sdk.make_package("terminal", "Builtin: terminal in the Popup", true, terminal_commands[:])
+	return sdk.make_package(
+		"terminal",
+		"Builtin: terminal in Pane or Popup",
+		true,
+		terminal_commands[:],
+		terminal_key_bindings[:],
+	)
 }

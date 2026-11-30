@@ -9,11 +9,30 @@ import "user:sdk"
 compile_specs := [?]Command_Spec {
 	{"workspace.compile", "Run the build command of the Project Workspace in a popup", "compile_run"},
 	{"workspace.recompile", "Re-run the last build command of the active Workspace", "compile_rerun"},
+	{"debug.continue", "Continue the stopped program (no session: :debug <program> [args])", "debug_continue"},
+	{"debug.stop", "Stop debugging and end the program", "debug_stop"},
+	{"debug.toggle-breakpoint", "Toggle a breakpoint on the cursor line", "debug_toggle_breakpoint"},
+	{"debug.step-over", "Run to the next line", "debug_step_over"},
+	{"debug.step-in", "Step into the call on this line", "debug_step_in"},
+	{"debug.step-out", "Run until the current function returns", "debug_step_out"},
+	{"debug.view", "Show the stack, locals and output (*debug*)", "debug_view"},
+	{"debug.pause", "Break into the running program and show where it is", "debug_pause"},
+	{"debug.restart", "Restart the program with the same arguments (breakpoints kept)", "debug_restart"},
 }
 
 @(private)
 compile_key_bindings := [?]sdk.Key_Binding {
 	{chord = "shift+f5", command = "workspace.recompile", scope = .Global, vim_mode = .Any},
+	// Debugging (Debug Adapter Protocol): `:debug <program> [args…]` starts a session.
+	{chord = "f5", command = "debug.continue", scope = .Global, vim_mode = .Any},
+	{chord = "ctrl+f5", command = "debug.stop", scope = .Global, vim_mode = .Any},
+	// F8 pauses as in browser devtools (F6, VS Code's key, opens the theme picker here).
+	{chord = "f8", command = "debug.pause", scope = .Global, vim_mode = .Any},
+	{chord = "ctrl+shift+f5", command = "debug.restart", scope = .Global, vim_mode = .Any},
+	{chord = "f9", command = "debug.toggle-breakpoint", scope = .Global, vim_mode = .Any},
+	{chord = "f10", command = "debug.step-over", scope = .Global, vim_mode = .Any},
+	{chord = "f11", command = "debug.step-in", scope = .Global, vim_mode = .Any},
+	{chord = "shift+f11", command = "debug.step-out", scope = .Global, vim_mode = .Any},
 }
 
 @(private)

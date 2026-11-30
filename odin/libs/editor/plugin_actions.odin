@@ -3,7 +3,7 @@ package editor
 import "libs:buffer"
 
 // Editor actions of the remaining Builtin Plugins (snippets, multicursor, pane, help, compile,
-// rainbow_parens, show_paren, undotree). `apply` forwards them here.
+// rainbow_parens, show_paren, markdown_pretty, undotree). `apply` forwards them here.
 @(private)
 apply_plugin_action :: proc(e: ^Editor, b: ^buffer.Buffer, action: Action) {
 	#partial switch action {
@@ -29,6 +29,8 @@ apply_plugin_action :: proc(e: ^Editor, b: ^buffer.Buffer, action: Action) {
 		pane_split(e, .Vertical)
 	case .Pane_Close:
 		pane_close(e)
+	case .Pane_Focus_Next:
+		pane_focus_next(e)
 	case .Pane_Switch:
 		pane_switch(e)
 	case .Help_Open:
@@ -41,6 +43,8 @@ apply_plugin_action :: proc(e: ^Editor, b: ^buffer.Buffer, action: Action) {
 		rainbow_parens_toggle(e)
 	case .Show_Paren_Toggle:
 		show_paren_toggle(e)
+	case .Markdown_Pretty_Toggle:
+		markdown_pretty_toggle(e)
 	case .Undo_Tree_Open:
 		open_picker(e, .Undo_Tree)
 	}

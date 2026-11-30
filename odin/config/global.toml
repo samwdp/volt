@@ -23,6 +23,11 @@ corner_radius = 6
 "window.opacity" = 0.1
 "window.blur" = 1.0
 
+# Shell for terminal.open / terminal.popup (ConPTY). Match Rust: nushell on Windows.
+[terminal]
+program = "nu"
+args = []
+
 [langs.rust]
 indent = 4
 format_on_save = false

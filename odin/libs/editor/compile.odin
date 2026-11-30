@@ -63,11 +63,12 @@ compile_rerun :: proc(e: ^Editor) -> bool {
 
 @(private)
 compile_launch :: proc(e: ^Editor, workspace: ^model.Workspace, program: string, args: []string) -> bool {
-	_, launched := launch_external_command(e, program, args, workspace.root)
+	id, launched := launch_external_command(e, program, args, workspace.root)
 	if !launched {
 		log_message(e, "compile: could not start the build command")
 		return false
 	}
+	compile_watch(e, id, workspace.root)
 	remember_compile(e, workspace.id, program, args)
 	return true
 }

@@ -13,14 +13,11 @@ volt_user_snippets :: proc "c" (count: ^c.size_t) -> [^]sdk.Snippet {
 	return raw_data(snippet_definitions[:])
 }
 
-// Static Snippet Definitions. `$N` markers are Insert Points; `language` empty offers the
-// Snippet in every Buffer.
+// Snippet Definitions compiled into the User Library (none by default). The editor's `.vsnip`
+// files live in `odin/snippets/<language>/` and your state dir's `snippets/`; they are read at
+// run time and can read the syntax tree (libs/editor/snippet_files.odin).
 @(private)
-snippet_definitions := [?]sdk.Snippet {
-	{name = "todo", trigger = "todo", language = "", body = "TODO($0): $1"},
-	{name = "csharp-ctor", trigger = "ctor", language = "csharp", body = "public ($0)\n{\n$1\n}"},
-	{name = "csharp-xmldoc", trigger = "///", language = "csharp", body = "/// <summary>\n/// $0\n/// </summary>"},
-}
+snippet_definitions: [0]sdk.Snippet
 
 @(private)
 snippet_specs := [?]Command_Spec {

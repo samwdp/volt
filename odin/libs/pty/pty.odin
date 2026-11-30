@@ -1,47 +1,105 @@
-// Package pty binds a pseudo-console Owned Process to a terminal Buffer.
-// Output is appended as plain text: VT escape sequences and carriage returns are dropped.
+// Package pty binds a pseudo-console Owned Process to a terminal Buffer via a VT cell grid.
+// The grid is the source of truth; the Buffer is a plain-text mirror for existing draw/search.
 package pty
 
+import "core:math"
+import "core:strings"
+import "core:unicode/utf8"
 import "libs:buffer"
 import "libs:input"
 import "libs:model"
 import "libs:process"
 
-@(private)
-Vt_State :: enum {
-	Ground,
-	Escape,
-	Csi,
-	Osc,
-	Osc_Escape,
-}
-
 Terminal :: struct {
-	open:    bool,
-	process: process.Owned_Process_Id,
-	buffer:  model.Buffer_Id,
-	// Escape-sequence parser state; sequences may straddle drained chunks.
-	vt:      Vt_State,
+	open:      bool,
+	process:   process.Owned_Process_Id,
+	buffer:    model.Buffer_Id,
+	grid:      Grid,
+	g_pending: bool, // Normal-mode `g` prefix for `gg`
 }
 
-// Appends any new terminal output onto `text`.
-poll :: proc(registry: ^process.Process_Registry, term: ^Terminal, text: ^buffer.Buffer) {
-	if !term.open || text == nil {
-		return
+// Boots the VT grid for a new or resized terminal surface.
+init_terminal_grid :: proc(term: ^Terminal, cols, rows: int, allocator := context.allocator) {
+	destroy_grid(&term.grid)
+	init_grid(&term.grid, cols, rows, 2000, allocator)
+}
+
+destroy_terminal :: proc(term: ^Terminal) {
+	destroy_grid(&term.grid)
+	term^ = {}
+}
+
+// Appends drained PTY output into the grid. True when any viewport row was damaged.
+poll :: proc(registry: ^process.Process_Registry, term: ^Terminal) -> bool {
+	if !term.open {
+		return false
 	}
 	chunk, drained := process.drain(registry, term.process, context.temp_allocator)
 	if !drained || len(chunk) == 0 {
+		return false
+	}
+	feed(&term.grid, transmute([]u8)string(chunk))
+	if reply := take_reply(&term.grid, context.temp_allocator); len(reply) > 0 {
+		process.write(registry, term.process, reply)
+	}
+	return damaged(&term.grid)
+}
+
+// Rewrites `text` from the viewport (plain lines). Call after poll when damaged.
+sync_buffer :: proc(term: ^Terminal, text: ^buffer.Buffer) {
+	if text == nil || !term.open {
 		return
 	}
-	plain := make([dynamic]u8, 0, len(chunk), context.temp_allocator)
-	for i in 0 ..< len(chunk) {
-		if ch := chunk[i]; strip(&term.vt, ch) {
-			append(&plain, ch)
+	b := strings.builder_make(context.temp_allocator)
+	for row in 0 ..< rows(&term.grid) {
+		line := line_plain(&term.grid, row, context.temp_allocator)
+		strings.write_string(&b, line)
+		if row + 1 < rows(&term.grid) {
+			strings.write_byte(&b, '\n')
 		}
 	}
-	if len(plain) > 0 {
-		buffer.insert(text, buffer.length(text), string(plain[:]))
+	buffer.load(text, strings.to_string(b))
+	// Park the Buffer cursor on the live PTY cursor, or the vi cursor while Normal.
+	// Cell cols map to UTF-8 byte offsets via the plain line encoding.
+	c_row, c_col := 0, 0
+	if term.grid.normal {
+		if row, col, ok := vi_viewport(&term.grid); ok {
+			c_row, c_col = row, col
+		} else {
+			c := cursor(&term.grid)
+			c_row, c_col = c.row, c.col
+		}
+	} else {
+		c := cursor(&term.grid)
+		c_row, c_col = c.row, c.col
 	}
+	offset := 0
+	for r in 0 ..< c_row {
+		offset += len(line_plain(&term.grid, r, context.temp_allocator)) + 1
+	}
+	line := line_plain(&term.grid, c_row, context.temp_allocator)
+	col_bytes := 0
+	cols_seen := 0
+	for cols_seen < c_col && col_bytes < len(line) {
+		_, size := utf8.decode_rune(line[col_bytes:])
+		if size <= 0 {
+			break
+		}
+		col_bytes += size
+		cols_seen += 1
+	}
+	offset += col_bytes
+	buffer.set_cursor(text, math.clamp(offset, 0, buffer.length(text)))
+	clear_damage(&term.grid)
+}
+
+// Resizes the grid and the ConPTY. Prefer calling when the popup cell size changes.
+resize_session :: proc(registry: ^process.Process_Registry, term: ^Terminal, cols, rows: int) -> bool {
+	if !term.open {
+		return false
+	}
+	resize_grid(&term.grid, cols, rows)
+	return process.resize_terminal(registry, term.process, cols, rows)
 }
 
 // Sends committed text to the terminal.
@@ -51,7 +109,20 @@ send_text :: proc(registry: ^process.Process_Registry, term: ^Terminal, text: st
 
 // Terminal input bytes for a key press. False for keys the terminal leaves to the keymap.
 // Printable keys without ctrl/alt report false: their text arrives as a Text event.
-chord_bytes :: proc(chord: input.Chord) -> (bytes: string, ok: bool) {
+chord_bytes :: proc(chord: input.Chord, app_cursor := false) -> (bytes: string, ok: bool) {
+	if app_cursor {
+		// DECCKM (vim, less, htop): cursor keys in application mode.
+		switch chord.key {
+		case input.KEY_UP:
+			return "\x1bOA", true
+		case input.KEY_DOWN:
+			return "\x1bOB", true
+		case input.KEY_RIGHT:
+			return "\x1bOC", true
+		case input.KEY_LEFT:
+			return "\x1bOD", true
+		}
+	}
 	switch chord.key {
 	case input.KEY_ENTER:
 		return "\r", true
@@ -71,6 +142,10 @@ chord_bytes :: proc(chord: input.Chord) -> (bytes: string, ok: bool) {
 		return "\x1b[C", true
 	case input.KEY_LEFT:
 		return "\x1b[D", true
+	case input.KEY_PAGEUP:
+		return "\x1b[5~", true
+	case input.KEY_PAGEDOWN:
+		return "\x1b[6~", true
 	}
 	if .Ctrl in chord.mods && .Alt not_in chord.mods && chord.key >= 'a' && chord.key <= 'z' {
 		i := int(chord.key - 'a')
@@ -81,42 +156,3 @@ chord_bytes :: proc(chord: input.Chord) -> (bytes: string, ok: bool) {
 
 @(private)
 control_bytes := "\x01\x02\x03\x04\x05\x06\x07\x08\x09\x0a\x0b\x0c\x0d\x0e\x0f\x10\x11\x12\x13\x14\x15\x16\x17\x18\x19\x1a"
-
-// True when `ch` is plain text to keep.
-@(private)
-strip :: proc(state: ^Vt_State, ch: u8) -> bool {
-	switch state^ {
-	case .Ground:
-		switch ch {
-		case 0x1b:
-			state^ = .Escape
-			return false
-		case '\n', '\t':
-			return true
-		}
-		return ch >= 0x20 && ch != 0x7f
-	case .Escape:
-		switch ch {
-		case '[':
-			state^ = .Csi
-		case ']':
-			state^ = .Osc
-		case:
-			state^ = .Ground
-		}
-	case .Csi:
-		if ch >= 0x40 && ch <= 0x7e {
-			state^ = .Ground
-		}
-	case .Osc:
-		switch ch {
-		case 0x07:
-			state^ = .Ground
-		case 0x1b:
-			state^ = .Osc_Escape
-		}
-	case .Osc_Escape:
-		state^ = .Ground
-	}
-	return false
-}

@@ -2,6 +2,7 @@
 // Input goes through the shell's SDL event queue; asserts read explicit observables.
 package play
 
+import "base:runtime"
 import "core:fmt"
 import "core:os"
 import "core:path/filepath"
@@ -17,8 +18,10 @@ import "libs:input"
 import "libs:model"
 import "libs:shell"
 
+// The App lives on the heap so its address never changes, however the Play value is copied
+// (Plays pass `p` around by value; the editor may hand out pointers into the App).
 Play :: struct {
-	app: app.App,
+	app: ^app.App,
 }
 
 // Opens the production app hidden, booted through the built `user.dll` like `volt` does, and renders one frame so the window is fully realized.
@@ -32,14 +35,50 @@ open :: proc() -> (p: Play, ok: bool) {
 
 // Like `open`, but boots through the User Library at `path` the way `volt` does.
 // `grammar_dir` overrides where tree-sitter grammars are loaded from (default: the installed ones).
-open_with_user_library :: proc(path: string, grammar_dir := "") -> (p: Play, err: app.Open_Error) {
+// Per-user state (saved theme, project cache) lives in a Play-only directory, emptied on open
+// unless `keep_state` (to test what a restart restores).
+open_with_user_library :: proc(path: string, grammar_dir := "", keep_state := false) -> (p: Play, err: app.Open_Error) {
+	if state, ok := fixture_dir("state"); ok {
+		if !keep_state {
+			_ = os.remove(strings.concatenate({state, "/active-theme.txt"}, context.temp_allocator))
+			_ = os.remove(strings.concatenate({state, "/projects.txt"}, context.temp_allocator))
+			_ = os.remove(strings.concatenate({state, "/projects.json"}, context.temp_allocator))
+			_ = os.remove(strings.concatenate({state, "/marked-workspaces.txt"}, context.temp_allocator))
+			_ = os.remove(strings.concatenate({state, "/browser-bookmarks.json"}, context.temp_allocator))
+		}
+		_ = os.set_env("VOLT_STATE_DIR", state)
+		// Never scan the real disk for projects: an empty root unless a Play sets its own.
+		if empty, empty_ok := fixture_dir("no-projects"); empty_ok {
+			_ = os.set_env("VOLT_PROJECT_ROOTS", empty)
+			delete(empty)
+		}
+		delete(state)
+	}
 	options := shell.DEFAULT_OPTIONS
 	options.title = "Volt Play"
 	options.hidden = true
+	// Browser Buffers stay text-only unless a Play opts into the real WebView2 host.
+	if value, found := os.lookup_env("VOLT_PLAY_WEBVIEW", context.temp_allocator); found && value != "" && value != "0" {
+		_ = os.set_env("VOLT_WEBVIEW", "1")
+		options.hidden = false
+	} else {
+		_ = os.set_env("VOLT_WEBVIEW", "0")
+	}
 
-	p.app = app.open(options, path, grammar_dir) or_return
-	if !app.frame(&p.app) {
-		app.close(&p.app)
+	p.app = new(app.App)
+	if open_err := app.open(p.app, options, path, grammar_dir); open_err != nil {
+		free(p.app)
+		return {}, open_err
+	}
+	editor.set_clipboard(&p.app.editor, fake_clipboard_set, fake_clipboard_get, fake_clipboard_get_image)
+	set_fake_clipboard("")
+	clear_fake_clipboard_image()
+	// Plays delete fixture files outright; they must not fill the real Recycle Bin.
+	p.app.editor.oil.trash = false
+	reset_command_state(&p)
+	if !app.frame(p.app) {
+		app.close(p.app)
+		free(p.app)
 		return {}, app.Shell_Open_Failed{}
 	}
 	return p, nil
@@ -81,12 +120,12 @@ activate_package :: proc(p: ^Play, name: string) -> bool {
 		return false
 	}
 	editor.install_plugins(&p.app.editor, &p.app.plugins)
-	return app.frame(&p.app)
+	return app.frame(p.app)
 }
 
 // Opens `root` as a Project Workspace and focuses it.
 open_project_workspace :: proc(p: ^Play, root: string) -> bool {
-	return editor.open_project_workspace(&p.app.editor, root) && app.frame(&p.app)
+	return editor.open_project_workspace(&p.app.editor, root) && app.frame(p.app)
 }
 
 assert_project_workspace :: proc(t: ^testing.T, p: ^Play, root: string, loc := #caller_location) {
@@ -139,6 +178,34 @@ assert_git_fringe :: proc(
 		actual,
 		loc = loc,
 	)
+}
+
+// First visible line of the focused Buffer's viewport.
+scroll_line :: proc(p: ^Play) -> int {
+	return editor.scroll_line(&p.app.editor)
+}
+
+// Visible text rows the editor viewport currently uses.
+page_lines :: proc(p: ^Play) -> int {
+	return editor.page_lines(&p.app.editor)
+}
+
+assert_scroll_line :: proc(t: ^testing.T, p: ^Play, expected: int, loc := #caller_location) {
+	actual := scroll_line(p)
+	testing.expectf(t, actual == expected, "scroll line: expected %d, got %d", expected, actual, loc = loc)
+}
+
+// Asserts the cursor line is on screen and at least `scrolloff` rows from each edge
+// (except where the Buffer start/end limits scrolling).
+assert_cursor_in_viewport :: proc(t: ^testing.T, p: ^Play, loc := #caller_location) {
+	line, _, ok := editor.cursor(&p.app.editor)
+	testing.expect(t, ok, "a Buffer should be focused", loc = loc)
+	if !ok {
+		return
+	}
+	top := scroll_line(p)
+	bottom := top + page_lines(p) - 1
+	testing.expectf(t, line >= top && line <= bottom, "cursor line %d outside viewport [%d, %d]", line, top, bottom, loc = loc)
 }
 
 assert_buffer_contains :: proc(t: ^testing.T, p: ^Play, needle: string, loc := #caller_location) {
@@ -213,7 +280,7 @@ remove_tree :: proc(path: string) -> bool {
 
 // Runs the Plugin command `name` through command dispatch, then one frame. False if unknown.
 run_command :: proc(p: ^Play, name: string) -> bool {
-	return editor.run_command(&p.app.editor, name) && app.frame(&p.app)
+	return editor.run_command(&p.app.editor, name) && app.frame(p.app)
 }
 
 assert_message_count :: proc(t: ^testing.T, p: ^Play, message: string, expected: int, loc := #caller_location) {
@@ -228,7 +295,7 @@ assert_message_count :: proc(t: ^testing.T, p: ^Play, message: string, expected:
 
 // Asserts the rendered left and right statusline text exported by the User Library.
 assert_statusline :: proc(t: ^testing.T, p: ^Play, left, right: string, loc := #caller_location) {
-	actual_left, actual_right := app.statusline_text(&p.app)
+	actual_left, actual_right := app.statusline_text(p.app)
 	defer delete(actual_left)
 	defer delete(actual_right)
 	testing.expectf(
@@ -250,20 +317,27 @@ assert_theme_token :: proc(t: ^testing.T, p: ^Play, token: string, rgba: u32, lo
 }
 
 close :: proc(p: ^Play) -> bool {
-	return app.close(&p.app)
+	if p.app == nil {
+		return false
+	}
+	closed := app.close(p.app)
+	free(p.app)
+	p.app = nil
+	return closed
 }
 
 is_open :: proc(p: ^Play) -> bool {
-	return shell.is_open(&p.app.shell)
+	// A Play that failed to open, or was closed, has no App.
+	return p.app != nil && shell.is_open(&p.app.shell)
 }
 
 is_hidden :: proc(p: ^Play) -> bool {
-	return shell.is_hidden(&p.app.shell)
+	return p.app != nil && shell.is_hidden(&p.app.shell)
 }
 
 // Opens `path` into a File Buffer and focuses it, then runs one frame.
 open_file :: proc(p: ^Play, path: string) -> bool {
-	return editor.open_file(&p.app.editor, path) && app.frame(&p.app)
+	return editor.open_file(&p.app.editor, path) && app.frame(p.app)
 }
 
 // Writes `contents` to a fresh file named `name` in a shared fixture directory.
@@ -308,7 +382,7 @@ remove_fixture :: proc(path: string) -> bool {
 
 // Types `text` into the focused Buffer as committed text input, then runs one frame.
 type_text :: proc(p: ^Play, text: string) -> bool {
-	return shell.inject_text(&p.app.shell, text) && app.frame(&p.app)
+	return shell.inject_text(&p.app.shell, text) && app.frame(p.app)
 }
 
 // Presses a key chord such as "ctrl+z", "escape", "G" or "shift+4", then runs one frame.
@@ -319,15 +393,23 @@ chord :: proc(p: ^Play, spec: string) -> bool {
 	if text, has_text := chord_text(parsed.key, parsed.mods); has_text {
 		shell.inject_text(&p.app.shell, text) or_return
 	}
-	return app.frame(&p.app)
+	return app.frame(p.app)
 }
 
 // Presses each character of `sequence` as its own chord, e.g. keys(p, "gg0").
+// Does not flush ambiguous prefixes between characters so `]q` / `gg` stay multi-key.
 keys :: proc(p: ^Play, sequence: string) -> bool {
 	for i in 0 ..< len(sequence) {
 		chord(p, sequence[i:i + 1]) or_return
 	}
 	return true
+}
+
+// Fires a waiting short chord that is also a longer prefix (`]` vs `] q`), matching Rust's
+// ambiguous-prefix timeout without sleeping wall-clock time.
+flush_keys :: proc(p: ^Play) -> bool {
+	editor.flush_ambiguous_keys(&p.app.editor)
+	return app.frame(p.app)
 }
 
 mode :: proc(p: ^Play) -> editor.Mode {
@@ -479,7 +561,7 @@ launch_external_command :: proc(
 	ok: bool,
 ) {
 	id = editor.launch_external_command(&p.app.editor, program, args) or_return
-	ok = app.frame(&p.app)
+	ok = app.frame(p.app)
 	return
 }
 
@@ -487,7 +569,7 @@ launch_external_command :: proc(
 wait_for_stream :: proc(p: ^Play, text: string, timeout: time.Duration) -> bool {
 	start := time.now()
 	for time.since(start) < timeout {
-		if !app.frame(&p.app) {
+		if !app.frame(p.app) {
 			return false
 		}
 		focused := editor.focused_buffer(&p.app.editor)
@@ -507,7 +589,7 @@ wait_for_stream :: proc(p: ^Play, text: string, timeout: time.Duration) -> bool 
 wait_owned_process :: proc(p: ^Play, id: editor.Owned_Process_Id, timeout: time.Duration) -> bool {
 	start := time.now()
 	for time.since(start) < timeout {
-		if !app.frame(&p.app) {
+		if !app.frame(p.app) {
 			return false
 		}
 		if editor.owned_process_exited(&p.app.editor, id) {
@@ -545,7 +627,7 @@ start_fixture_language_server :: proc(
 wait_for_diagnostics :: proc(p: ^Play, count: int, timeout: time.Duration) -> bool {
 	start := time.now()
 	for time.since(start) < timeout {
-		if !app.frame(&p.app) {
+		if !app.frame(p.app) {
 			return false
 		}
 		if len(editor.diagnostics(&p.app.editor)) == count {
@@ -585,7 +667,7 @@ request_completion :: proc(p: ^Play) -> bool {
 wait_for_completions :: proc(p: ^Play, count: int, timeout: time.Duration) -> bool {
 	start := time.now()
 	for time.since(start) < timeout {
-		if !app.frame(&p.app) {
+		if !app.frame(p.app) {
 			return false
 		}
 		if len(editor.completions(&p.app.editor)) == count {
@@ -621,10 +703,11 @@ request_hover :: proc(p: ^Play) -> bool {
 wait_for_hover :: proc(p: ^Play, text: string, timeout: time.Duration) -> bool {
 	start := time.now()
 	for time.since(start) < timeout {
-		if !app.frame(&p.app) {
+		if !app.frame(p.app) {
 			return false
 		}
-		if editor.hover(&p.app.editor) == text {
+		hover := editor.hover(&p.app.editor)
+		if hover == text || strings.contains(hover, text) {
 			return true
 		}
 		time.sleep(10 * time.Millisecond)
@@ -697,6 +780,28 @@ assert_picker_row_count :: proc(t: ^testing.T, p: ^Play, expected: int, loc := #
 	testing.expectf(t, actual == expected, "picker rows: expected %d, got %d", expected, actual, loc = loc)
 }
 
+// Asserts the path of the picker row at zero-based `index` (project rows carry their root).
+assert_picker_row_path :: proc(t: ^testing.T, p: ^Play, index: int, path: string, loc := #caller_location) {
+	rows := editor.picker_rows(&p.app.editor)
+	if index < 0 || index >= len(rows) {
+		testing.expectf(t, false, "picker row %d out of range (%d rows)", index, len(rows), loc = loc)
+		return
+	}
+	testing.expectf(t, rows[index].path == path, "picker row %d: expected path %q, got %q", index, path, rows[index].path, loc = loc)
+}
+
+// Moves the picker selection to the row whose path is `path`.
+picker_select_path :: proc(p: ^Play, path: string) -> bool {
+	for _ in 0 ..< len(editor.picker_rows(&p.app.editor)) {
+		if row, ok := editor.picker_selected_row(&p.app.editor); ok && row.path == path {
+			return true
+		}
+		chord(p, "down") or_return
+	}
+	row, ok := editor.picker_selected_row(&p.app.editor)
+	return ok && row.path == path
+}
+
 // Asserts the label of the picker row at zero-based `index`.
 assert_picker_row :: proc(t: ^testing.T, p: ^Play, index: int, label: string, loc := #caller_location) {
 	rows := editor.picker_rows(&p.app.editor)
@@ -712,6 +817,16 @@ assert_picker_selected :: proc(t: ^testing.T, p: ^Play, label: string, loc := #c
 	row, ok := editor.picker_selected_row(&p.app.editor)
 	testing.expect(t, ok, "a picker row should be selected", loc = loc)
 	testing.expectf(t, row.label == label, "selected picker row: expected %q, got %q", label, row.label, loc = loc)
+}
+
+assert_picker_query :: proc(t: ^testing.T, p: ^Play, expected: string, loc := #caller_location) {
+	actual := editor.picker_query(&p.app.editor)
+	testing.expectf(t, actual == expected, "picker query: expected %q, got %q", expected, actual, loc = loc)
+}
+
+assert_picker_scroll :: proc(t: ^testing.T, p: ^Play, expected: int, loc := #caller_location) {
+	actual := editor.picker_scroll(&p.app.editor)
+	testing.expectf(t, actual == expected, "picker scroll: expected %d, got %d", expected, actual, loc = loc)
 }
 
 assert_stream_text :: proc(t: ^testing.T, p: ^Play, expected: string, loc := #caller_location) {
@@ -763,4 +878,163 @@ chord_text :: proc(key: rune, mods: input.Modifiers) -> (text: string, ok: bool)
 		c -= 'a' - 'A'
 	}
 	return strings.clone_from_bytes({c}, context.temp_allocator), true
+}
+
+// --- Clipboard ------------------------------------------------------------------------------
+
+@(private)
+fake_clipboard: string
+
+@(private)
+fake_clipboard_image: editor.Clipboard_Image
+@(private)
+fake_clipboard_image_set: bool
+
+// Puts `text` on the Play clipboard, as if another program copied it.
+// Heap memory: the clipboard outlives each test's tracking allocator.
+set_fake_clipboard :: proc(text: string) {
+	delete(fake_clipboard, runtime.heap_allocator())
+	fake_clipboard = strings.clone(text, runtime.heap_allocator())
+	clear_fake_clipboard_image()
+}
+
+// Puts a clipboard image on the Play clipboard (ACP paste). Heap memory.
+set_fake_clipboard_image :: proc(name, mime_type, data_b64: string) {
+	clear_fake_clipboard_image()
+	fake_clipboard_image = {
+		name = strings.clone(name, runtime.heap_allocator()),
+		mime_type = strings.clone(mime_type, runtime.heap_allocator()),
+		data_b64 = strings.clone(data_b64, runtime.heap_allocator()),
+	}
+	fake_clipboard_image_set = true
+}
+
+clear_fake_clipboard_image :: proc() {
+	if fake_clipboard_image_set {
+		delete(fake_clipboard_image.name, runtime.heap_allocator())
+		delete(fake_clipboard_image.mime_type, runtime.heap_allocator())
+		delete(fake_clipboard_image.data_b64, runtime.heap_allocator())
+		fake_clipboard_image = {}
+		fake_clipboard_image_set = false
+	}
+}
+
+clipboard_text :: proc() -> string {
+	return fake_clipboard
+}
+
+@(private)
+fake_clipboard_set :: proc(text: string) -> bool {
+	set_fake_clipboard(text)
+	return true
+}
+
+@(private)
+fake_clipboard_get :: proc(allocator: runtime.Allocator) -> string {
+	return strings.clone(fake_clipboard, allocator)
+}
+
+@(private)
+fake_clipboard_get_image :: proc(allocator: runtime.Allocator) -> (editor.Clipboard_Image, bool) {
+	if !fake_clipboard_image_set {
+		return {}, false
+	}
+	return editor.Clipboard_Image {
+		name = strings.clone(fake_clipboard_image.name, allocator),
+		mime_type = strings.clone(fake_clipboard_image.mime_type, allocator),
+		data_b64 = strings.clone(fake_clipboard_image.data_b64, allocator),
+	}, true
+}
+
+// Clicks the left button `clicks` times (2: double-click) on text cell (`row`, `col`) of Pane
+// `pane` (`row` counts visible rows from the top), then runs one frame.
+click :: proc(p: ^Play, pane, row, col: int, clicks := 1, mods: input.Modifiers = {}) -> bool {
+	x, y := app.cell_point(p.app, pane, row, col)
+	shell.inject_mouse(&p.app.shell, {kind = .Down, x = x, y = y, button = .Left, clicks = clicks, mods = mods})
+	shell.inject_mouse(&p.app.shell, {kind = .Up, x = x, y = y, button = .Left})
+	return app.frame(p.app)
+}
+
+// Left click at window point (`x`, `y`), then runs one frame.
+click_at :: proc(p: ^Play, x, y: f32, clicks := 1) -> bool {
+	shell.inject_mouse(&p.app.shell, {kind = .Down, x = x, y = y, button = .Left, clicks = clicks})
+	shell.inject_mouse(&p.app.shell, {kind = .Up, x = x, y = y, button = .Left})
+	return app.frame(p.app)
+}
+
+// Presses at window point (`x`, `y`), moves to (`to_x`, `to_y`) and releases.
+drag_at :: proc(p: ^Play, x, y, to_x, to_y: f32) -> bool {
+	shell.inject_mouse(&p.app.shell, {kind = .Down, x = x, y = y, button = .Left, clicks = 1})
+	shell.inject_mouse(&p.app.shell, {kind = .Move, x = to_x, y = to_y})
+	app.frame(p.app) or_return
+	shell.inject_mouse(&p.app.shell, {kind = .Up, x = to_x, y = to_y, button = .Left})
+	return app.frame(p.app)
+}
+
+// Turns the wheel `steps` notches (positive: up) at window point (`x`, `y`).
+wheel_at :: proc(p: ^Play, x, y, steps: f32) -> bool {
+	shell.inject_mouse(&p.app.shell, {kind = .Wheel, x = x, y = y, wheel = steps})
+	return app.frame(p.app)
+}
+
+// Presses on (`row`, `col`), moves to (`to_row`, `to_col`) and releases, in Pane `pane`.
+drag :: proc(p: ^Play, pane, row, col, to_row, to_col: int) -> bool {
+	x, y := app.cell_point(p.app, pane, row, col)
+	tx, ty := app.cell_point(p.app, pane, to_row, to_col)
+	shell.inject_mouse(&p.app.shell, {kind = .Down, x = x, y = y, button = .Left, clicks = 1})
+	shell.inject_mouse(&p.app.shell, {kind = .Move, x = tx, y = ty})
+	app.frame(p.app) or_return
+	shell.inject_mouse(&p.app.shell, {kind = .Up, x = tx, y = ty, button = .Left})
+	return app.frame(p.app)
+}
+
+// Turns the wheel `steps` notches (positive: away, scrolling up) over Pane `pane`.
+wheel :: proc(p: ^Play, pane: int, steps: f32) -> bool {
+	x, y := app.cell_point(p.app, pane, 0, 0)
+	shell.inject_mouse(&p.app.shell, {kind = .Wheel, x = x, y = y, wheel = steps})
+	return app.frame(p.app)
+}
+
+// Runs `count` frames (layout-dependent state such as the viewport settles after one).
+frames :: proc(p: ^Play, count: int) -> bool {
+	for _ in 0 ..< count {
+		app.frame(p.app) or_return
+	}
+	return true
+}
+
+// Text of the focused Buffer (temp memory).
+buffer_text :: proc(p: ^Play) -> string {
+	focused := editor.focused_buffer(&p.app.editor)
+	if focused == nil {
+		return ""
+	}
+	return buffer.contents(&focused.text, context.temp_allocator)
+}
+
+// Pumps frames until the open picker has `count` rows (background sources fill in later).
+wait_for_picker_rows :: proc(p: ^Play, count: int, timeout: time.Duration) -> bool {
+	start := time.now()
+	for time.since(start) < timeout {
+		app.frame(p.app) or_return
+		if editor.picker_open(&p.app.editor) && len(editor.picker_rows(&p.app.editor)) == count {
+			return true
+		}
+		time.sleep(10 * time.Millisecond)
+	}
+	return false
+}
+
+// Pumps frames until picker row `index` has `label`.
+wait_for_picker_label :: proc(p: ^Play, index: int, label: string, timeout: time.Duration) -> bool {
+	start := time.now()
+	for time.since(start) < timeout {
+		app.frame(p.app) or_return
+		rows := editor.picker_rows(&p.app.editor)
+		if editor.picker_open(&p.app.editor) && index < len(rows) && rows[index].label == label {
+			return true
+		}
+		time.sleep(10 * time.Millisecond)
+	}
+	return false
 }

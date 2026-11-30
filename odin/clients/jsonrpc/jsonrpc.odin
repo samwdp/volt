@@ -7,14 +7,22 @@ import "core:fmt"
 import "core:strconv"
 import "core:strings"
 
+// How messages are delimited on the stream: LSP and DAP use `Content-Length` headers; ACP
+// (Agent Client Protocol) sends one JSON object per line.
+Framing :: enum {
+	Content_Length,
+	Line,
+}
+
 Parser :: struct {
 	data:      [dynamic]u8,
 	cursor:    int,
 	allocator: runtime.Allocator,
+	framing:   Framing,
 }
 
-init :: proc(p: ^Parser, allocator := context.allocator) {
-	p^ = {allocator = allocator}
+init :: proc(p: ^Parser, allocator := context.allocator, framing := Framing.Content_Length) {
+	p^ = {allocator = allocator, framing = framing}
 	p.data.allocator = allocator
 }
 
@@ -31,6 +39,9 @@ feed :: proc(p: ^Parser, text: string) {
 next :: proc(p: ^Parser, allocator := context.allocator) -> (body: string, ok: bool) {
 	if p == nil || p.cursor >= len(p.data) {
 		return "", false
+	}
+	if p.framing == .Line {
+		return next_line(p, allocator)
 	}
 	remaining := string(p.data[p.cursor:])
 	header_end := strings.index(remaining, "\r\n\r\n")
@@ -66,7 +77,34 @@ next :: proc(p: ^Parser, allocator := context.allocator) -> (body: string, ok: b
 	return body, true
 }
 
-request :: proc(id: int, method, params_json: string, allocator := context.allocator) -> string {
+// One newline-delimited message. Lines that are not JSON objects (a CLI banner or log line on
+// stdout) are skipped.
+@(private)
+next_line :: proc(p: ^Parser, allocator := context.allocator) -> (body: string, ok: bool) {
+	for p.cursor < len(p.data) {
+		rest := string(p.data[p.cursor:])
+		end := strings.index_byte(rest, '\n')
+		if end < 0 {
+			return "", false
+		}
+		line := strings.trim_space(rest[:end])
+		found := strings.has_prefix(line, "{")
+		if found {
+			body = strings.clone(line, allocator)
+		}
+		p.cursor += end + 1
+		if p.cursor == len(p.data) {
+			clear(&p.data)
+			p.cursor = 0
+		}
+		if found {
+			return body, true
+		}
+	}
+	return "", false
+}
+
+request :: proc(id: int, method, params_json: string, allocator := context.allocator, framing := Framing.Content_Length) -> string {
 	body := fmt.aprintf(
 		`{{"jsonrpc":"2.0","id":%d,"method":"%s","params":%s}}`,
 		id,
@@ -74,20 +112,23 @@ request :: proc(id: int, method, params_json: string, allocator := context.alloc
 		params_json,
 		allocator = context.temp_allocator,
 	)
-	return frame(body, allocator)
+	return frame(body, allocator, framing)
 }
 
-notification :: proc(method, params_json: string, allocator := context.allocator) -> string {
+notification :: proc(method, params_json: string, allocator := context.allocator, framing := Framing.Content_Length) -> string {
 	body := fmt.aprintf(
 		`{{"jsonrpc":"2.0","method":"%s","params":%s}}`,
 		method,
 		params_json,
 		allocator = context.temp_allocator,
 	)
-	return frame(body, allocator)
+	return frame(body, allocator, framing)
 }
 
-frame :: proc(body: string, allocator := context.allocator) -> string {
+frame :: proc(body: string, allocator := context.allocator, framing := Framing.Content_Length) -> string {
+	if framing == .Line {
+		return strings.concatenate({body, "\n"}, allocator)
+	}
 	return fmt.aprintf("Content-Length: %d\r\n\r\n%s", len(body), body, allocator = allocator)
 }
 
@@ -98,4 +139,51 @@ decode :: proc(body: string, allocator := context.allocator) -> (json.Value, boo
 
 destroy_value :: proc(value: json.Value, allocator := context.allocator) {
 	json.destroy_value(value, allocator)
+}
+
+// Response to a server-initiated request. `id_json` is the request id already encoded as JSON
+// (a number or a quoted string); `result_json` is the encoded result.
+response :: proc(id_json, result_json: string, allocator := context.allocator, framing := Framing.Content_Length) -> string {
+	body := fmt.aprintf(
+		`{{"jsonrpc":"2.0","id":%s,"result":%s}}`,
+		id_json,
+		result_json,
+		allocator = context.temp_allocator,
+	)
+	return frame(body, allocator, framing)
+}
+
+// Writes `s` as a JSON string literal (RFC 8259 escaping; non-ASCII passes through as UTF-8).
+write_quoted :: proc(b: ^strings.Builder, s: string) {
+	hex := "0123456789abcdef"
+	strings.write_byte(b, '"')
+	for i in 0 ..< len(s) {
+		c := s[i]
+		switch c {
+		case '"':
+			strings.write_string(b, `\"`)
+		case 0x5c: // backslash
+			strings.write_string(b, `\\`)
+		case '\n':
+			strings.write_string(b, `\n`)
+		case '\r':
+			strings.write_string(b, `\r`)
+		case '\t':
+			strings.write_string(b, `\t`)
+		case 0x00 ..< 0x20, 0x7f:
+			strings.write_string(b, `\u00`)
+			strings.write_byte(b, hex[c >> 4])
+			strings.write_byte(b, hex[c & 0xf])
+		case:
+			strings.write_byte(b, c)
+		}
+	}
+	strings.write_byte(b, '"')
+}
+
+// `s` as a JSON string literal.
+quote :: proc(s: string, allocator := context.allocator) -> string {
+	b := strings.builder_make(0, len(s) + 2, allocator)
+	write_quoted(&b, s)
+	return strings.to_string(b)
 }

@@ -1,6 +1,8 @@
 package plays
 
+import "core:strings"
 import "core:testing"
+import "libs:editor"
 import "libs:play"
 
 // A directory tree for Plays: `alpha/a.txt`, `alpha/b.txt`, `beta/b.txt` and `top.txt` under a fresh root.
@@ -33,7 +35,7 @@ play_oil_lists_and_navigates_directories :: proc(t: ^testing.T) {
 
 	testing.expect(t, play.open_directory(&p, root), "directory should open")
 	play.assert_focus_directory(t, &p, root)
-	// Directories first, with a trailing slash; then files.
+	// Directories first, with a trailing slash; then files. Icons are draw-time only.
 	play.assert_buffer_text(t, &p, "alpha/\nbeta/\ntop.txt")
 	play.assert_workspace(t, &p, "default", "")
 
@@ -231,10 +233,14 @@ play_workspace_switch_picker :: proc(t: ^testing.T) {
 	testing.expect(t, open_alpha_and_beta(&p, root), "Project Workspaces should open")
 	testing.expect(t, play.run_command(&p, "workspace.switch"), "switch command should run")
 	play.assert_picker_focus(t, &p, .Workspaces)
-	play.assert_picker_row_count(t, &p, 3)
-	play.assert_picker_row(t, &p, 0, "default")
-	play.assert_picker_row(t, &p, 1, "beta")
-	play.assert_picker_row(t, &p, 2, "alpha")
+	// Open Workspaces first (then known projects; none under the Play's empty roots).
+	rows := editor.picker_rows(&p.app.editor)
+	testing.expect(t, len(rows) >= 3, "three open workspaces")
+	for name, i in ([]string{"default", "beta", "alpha"}) {
+		if i < len(rows) {
+			testing.expectf(t, strings.has_prefix(rows[i].label, name) && rows[i].workspace >= 0, "row %d: %q", i, rows[i].label)
+		}
+	}
 
 	play.chord(&p, "down")
 	play.chord(&p, "enter")

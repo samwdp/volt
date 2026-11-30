@@ -1,0 +1,60 @@
+{
+	"$schema": "https://raw.githubusercontent.com/DanielGavin/ols/master/misc/ols.schema.json",
+	"odin_command": "C:/tools/odin/odin.exe",
+	"collections": [
+		{ "name": "clients", "path": "odin/clients" },
+		{ "name": "libs", "path": "odin/libs" },
+		{ "name": "user", "path": "odin/user" }
+	],
+	"checker_args": "-vet -strict-style",
+	"enable_format": true,
+	"enable_hover": true,
+	"enable_document_symbols": true,
+	"enable_snippets": true,
+	"enable_semantic_tokens": true,
+	"enable_procedure_snippet": true,
+	"enable_references": true,
+	"enable_completions": true,
+	"enable_completion_matching": true,
+	"enable_document_highlights": true,
+	"enable_fake_methods": true,
+	"enable_checker_only_saved": true,
+	"enable_parser_errors": true,
+	"enable_diagnostics": true,
+	"enable_unused_imports_reporting": true,
+	"completion_exclude_attributes": ["test"],
+	"profile": "default",
+	"profiles": [
+		{
+			"name": "default",
+			"os": "windows",
+			"arch": "amd64",
+			"checker_path": [
+				"odin/volt",
+				"odin/libs",
+				"odin/clients",
+				"odin/user",
+				"odin/plays"
+			],
+			"exclude_path": [
+				"odin/build",
+				"odin/vendor",
+				"odin/assets",
+				"odin/fixtures",
+				"crates",
+				"user",
+				"docs",
+				"vendor"
+			],
+			"defines": { "ODIN_DEBUG": "false" }
+		},
+		{
+			"name": "plays",
+			"os": "windows",
+			"arch": "amd64",
+			"checker_path": ["odin/plays"],
+			"exclude_path": ["odin/build", "odin/vendor"],
+			"defines": { "ODIN_DEBUG": "false" }
+		}
+	]
+}

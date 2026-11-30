@@ -33,11 +33,13 @@ play_lsp_diagnostics_completion_and_hover :: proc(t: ^testing.T) {
 	)
 	play.assert_diagnostic(t, &p, 0, 0, 3, "fixture diagnostic")
 
+	// Files open with the cursor at the top; complete the word at the end of the line.
+	play.chord(&p, "A")
 	testing.expect(t, play.request_completion(&p), "completion request should be sent")
 	testing.expect(
 		t,
-		play.wait_for_completions(&p, 1, 8 * time.Second),
-		"fixture server should return a completion",
+		play.wait_for_completions(&p, 3, 8 * time.Second),
+		"fixture server should return three completions",
 	)
 	play.assert_completion(t, &p, 0, "print")
 	testing.expect(t, play.accept_completion(&p, 0), "completion should be accepted")

@@ -27,6 +27,8 @@ KEY_LEFT :: rune(0xE000)
 KEY_RIGHT :: rune(0xE001)
 KEY_UP :: rune(0xE002)
 KEY_DOWN :: rune(0xE003)
+KEY_PAGEUP :: rune(0xE004)
+KEY_PAGEDOWN :: rune(0xE005)
 // Function keys F1..F12 are consecutive private-use runes.
 KEY_F1 :: rune(0xE010)
 KEY_F12 :: rune(0xE01B)
@@ -36,6 +38,32 @@ KEY_F12 :: rune(0xE01B)
 Chord :: struct {
 	key:  rune,
 	mods: Modifiers,
+}
+
+// A mouse event in window pixels. Kept apart from `Event`: only the app, which knows the layout,
+// can resolve it, so it never reaches the editor's key handling.
+Mouse_Kind :: enum {
+	Down,
+	Up,
+	Move,
+	Wheel,
+}
+
+Mouse_Button :: enum {
+	Left,
+	Middle,
+	Right,
+}
+
+Mouse :: struct {
+	kind:   Mouse_Kind,
+	x, y:   f32,
+	button: Mouse_Button,
+	// Consecutive clicks at one spot (2: double-click) for .Down.
+	clicks: int,
+	// Wheel steps for .Wheel, positive away from the user (scroll up); fractional on touchpads.
+	wheel:  f32,
+	mods:   Modifiers,
 }
 
 Event :: union {
@@ -60,6 +88,13 @@ destroy_events :: proc(events: ^[dynamic]Event, allocator := context.allocator) 
 // Parses a chord spec such as "ctrl+z", "escape", "G" or "shift+4". Uppercase letters become the
 // lowercase key with Shift held, like a real keyboard reports them.
 parse_chord :: proc(spec: string) -> (chord: Chord, ok: bool) {
+	if spec == "+" {
+		return Chord{key = '+'}, true
+	}
+	if strings.has_suffix(spec, "++") {
+		chord = parse_chord(strings.concatenate({spec[:len(spec) - 1], "plus"}, context.temp_allocator)) or_return
+		return chord, true
+	}
 	parts := strings.split(spec, "+", context.temp_allocator)
 	if len(parts) == 0 {
 		return {}, false
@@ -96,6 +131,9 @@ parse_chord :: proc(spec: string) -> (chord: Chord, ok: bool) {
 	case "space":
 		chord.key = ' '
 		return chord, true
+	case "plus":
+		chord.key = '+'
+		return chord, true
 	case "left":
 		chord.key = KEY_LEFT
 		return chord, true
@@ -107,6 +145,12 @@ parse_chord :: proc(spec: string) -> (chord: Chord, ok: bool) {
 		return chord, true
 	case "down":
 		chord.key = KEY_DOWN
+		return chord, true
+	case "pageup", "page-up":
+		chord.key = KEY_PAGEUP
+		return chord, true
+	case "pagedown", "page-down":
+		chord.key = KEY_PAGEDOWN
 		return chord, true
 	case "f1", "f2", "f3", "f4", "f5", "f6", "f7", "f8", "f9", "f10", "f11", "f12":
 		number, _ := strconv.parse_int(last[1:])

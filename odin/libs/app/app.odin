@@ -2,21 +2,29 @@
 // Both the volt executable and the Play harness drive this package.
 package app
 
+import "base:runtime"
 import "core:fmt"
 import "core:os"
+import "core:path/filepath"
 import "core:strings"
+import "core:unicode/utf8"
 import "libs:buffer"
 import "libs:editor"
 import "libs:host"
 import "libs:input"
 import "libs:model"
+import "libs:pty"
 import "libs:settings"
 import "libs:shell"
+import "libs:syntax"
+import "libs:theme"
+import "libs:webview"
 import "user:sdk"
 
 MARGIN :: f32(8)
-LINE_GAP :: f32(2)
 PICKER_MARGIN :: f32(48)
+// Display columns per tab stop. Matches Rust `LineCharMap` default; raw `\t` rasterizes as tofu.
+TAB_WIDTH :: 4
 
 // Emitted once the User Library packages are activated.
 USER_LOADED_HOOK :: "user.loaded"
@@ -24,11 +32,29 @@ USER_LOADED_HOOK :: "user.loaded"
 TREE_SITTER_RUNTIME :: "tree-sitter.dll"
 
 App :: struct {
-	shell:     shell.Shell,
-	editor:    editor.Editor,
-	user:      host.User_Library,
-	plugins:   host.Registry,
-	settings:  settings.Options,
+	shell:              shell.Shell,
+	editor:             editor.Editor,
+	user:               host.User_Library,
+	plugins:            host.Registry,
+	settings:           settings.Options,
+	theme:              theme.Theme,
+	// The loaded theme's file, reloaded when it changes.
+	theme_watch:        Theme_Watch,
+	// Last `shell.ticks_ms()` sample for wall-clock leader/ambiguous timeouts.
+	sequence_tick_ms:   u64,
+	// A window close was refused once because of unsaved Buffers; the next close quits.
+	quit_warned:        bool,
+	// The Pane being drawn is the focused one (it shows the cursor and current line).
+	drawing_focused_pane: bool,
+	// WebView host for Browser Buffers; started with the first one (nil before, or disabled).
+	browser:            ^webview.Host,
+	browser_failure_logged: bool,
+	// Drag selection and wheel remainder (mouse.odin).
+	mouse:              Mouse_State,
+	// Path of the rebuild artifact (usually `<exe>/user.dll`); owned.
+	user_library_source: string,
+	// Staged copy currently mapped; owned. Never the build artifact path.
+	last_staged_user_library: string,
 }
 
 Shell_Open_Failed :: struct {}
@@ -39,40 +65,129 @@ Open_Error :: union {
 	host.Register_Error,
 }
 
-// Boots the app. With a `user_library` path, the User Library is loaded and its packages
-// activated before the shell opens; any failure aborts boot with nothing loaded.
+// Boots the app. With a `user_library` path, the User Library is staged then loaded and its
+// packages activated before the shell opens; any failure aborts boot with nothing loaded.
 // Languages and themes from the User Library feed tree-sitter highlighting: the runtime is
 // `tree-sitter.dll` next to the executable and grammars come from `grammar_dir` (default:
 // Odin-tree `grammars/`, else `VOLT_GRAMMAR_DIR`, else `%LOCALAPPDATA%\volt\grammars`).
-open :: proc(options := shell.DEFAULT_OPTIONS, user_library := "", grammar_dir := "") -> (a: App, err: Open_Error) {
+open :: proc(a: ^App, options := shell.DEFAULT_OPTIONS, user_library := "", grammar_dir := "") -> (err: Open_Error) {
 	a.settings = settings.load()
 	if user_library != "" {
-		a.user = host.load(user_library) or_return
+		a.user_library_source = strings.clone(user_library)
+		load_path, staged_owned := stage_for_startup(user_library)
+		if staged_owned {
+			a.last_staged_user_library = load_path
+		}
+		load_err: host.Load_Error
+		a.user, load_err = host.load(load_path)
+		if load_err != nil {
+			release_user_library(a)
+			settings.destroy_options(&a.settings)
+			a^ = {}
+			return load_err
+		}
 		if reg_err := host.register_packages(&a.plugins, a.user.packages); reg_err != nil {
-			release_user_library(&a)
-			return {}, reg_err
+			release_user_library(a)
+			settings.destroy_options(&a.settings)
+			a^ = {}
+			return reg_err
 		}
 	}
+	opts := options
+	opts.transparent = a.settings.window_transparency != .None
 	shell_ok: bool
-	a.shell, shell_ok = shell.open(options)
+	a.shell, shell_ok = shell.open(opts)
 	if !shell_ok {
-		release_user_library(&a)
-		return {}, Shell_Open_Failed{}
+		release_user_library(a)
+		settings.destroy_options(&a.settings)
+		a^ = {}
+		return Shell_Open_Failed{}
 	}
+	if !shell.set_font(
+		&a.shell,
+		a.settings.font,
+		a.settings.font_size,
+		a.settings.line_height,
+		a.settings.emoji_font,
+		a.settings.emoji_font_size,
+	) {
+		fmt.eprintfln(
+			"app: font %q (size %d) failed to load; using SDL debug text",
+			a.settings.font,
+			a.settings.font_size,
+		)
+	}
+	_ = shell.apply_window_effects(&a.shell, a.settings)
+	a.theme = theme.load(startup_theme_id(a))
 	editor.init(&a.editor)
-	if user_library != "" {
-		editor.install_plugins(&a.editor, &a.plugins)
-		editor.set_snippets(&a.editor, a.user.snippets)
-		editor.emit_hook(&a.editor, USER_LOADED_HOOK)
-		if len(a.user.languages) > 0 {
-			runtime_path := sibling_path(TREE_SITTER_RUNTIME)
-			defer delete(runtime_path)
-			grammars := grammar_dir != "" ? strings.clone(grammar_dir) : settings.grammars_dir()
-			defer delete(grammars)
-			editor.set_syntax(&a.editor, runtime_path, grammars, a.user.languages, a.user.themes)
+	if len(a.settings.terminal_program) > 0 {
+		a.editor.terminal_program = strings.clone(a.settings.terminal_program, a.editor.model.allocator)
+	}
+	editor.set_terminal_args(&a.editor, a.settings.terminal_args[:])
+	// Config problems: one toast listing them (and each in the message log).
+	if len(a.settings.warnings) > 0 {
+		body := a.settings.warnings[0]
+		if len(a.settings.warnings) > 1 {
+			body = fmt.tprintf("%s (and %d more in the message log)", body, len(a.settings.warnings) - 1)
+		}
+		title := fmt.tprintf("config: %d problem(s) in %s", len(a.settings.warnings), a.settings.loaded_from)
+		editor.notify_simple(&a.editor, "config", .Warning, title, body)
+		for w in a.settings.warnings {
+			editor.log_config_problem(&a.editor, w)
 		}
 	}
-	return a, nil
+	editor.set_clipboard(&a.editor, shell.clipboard_set, shell.clipboard_get, app_clipboard_get_image)
+	editor.set_lang_options(&a.editor, a.settings.langs[:])
+	configure_workspace_commands(a)
+	editor.set_reload_user_library(&a.editor, editor_reload_user_library_cb, a)
+	editor.set_hot_reload_after_compile(&a.editor, editor_hot_reload_after_compile_cb, a)
+	if user_library != "" {
+		apply_user_library(a, grammar_dir)
+	}
+	// Buffer syntax colors follow the TOML theme (same source as modeline chrome).
+	theme_loaded(a)
+	if len(a.theme.problem) > 0 {
+		editor.notify_simple(&a.editor, "theme", .Warning, fmt.tprintf("theme %s has problems", a.theme.id), a.theme.problem)
+	}
+	return nil
+}
+
+// Where the workspace commands keep the Mark List and where projects are discovered. Both follow
+// the Rust editor so the two share them: the Mark List is `marked-workspaces.txt` in the state
+// dir; the roots are `VOLT_PROJECT_ROOTS` (`;`-separated, for tests), else `[workspace] roots`,
+// else `P:\`, `W:\` and the home directory (Rust `config/workspace.yaml`), `depth` 4.
+@(private)
+configure_workspace_commands :: proc(a: ^App) {
+	e := &a.editor
+	if dir := settings.volt_state_dir(context.temp_allocator); len(dir) > 0 {
+		marks, _ := filepath.join({dir, "marked-workspaces.txt"}, context.temp_allocator)
+		editor.set_marks_path(e, marks)
+		bookmarks, _ := filepath.join({dir, editor.BOOKMARKS_FILE_NAME}, context.temp_allocator)
+		editor.set_bookmarks_path(e, bookmarks)
+	}
+	if value, found := os.lookup_env("VOLT_PROJECT_ROOTS", context.temp_allocator); found && value != "" {
+		editor.set_project_roots(e, strings.split(value, ";", context.temp_allocator))
+	} else if len(a.settings.project_roots) > 0 {
+		editor.set_project_roots(e, a.settings.project_roots[:])
+	} else {
+		roots := make([dynamic]string, context.temp_allocator)
+		append(&roots, "P:/", "W:/")
+		if home, ok := os.lookup_env("USERPROFILE", context.temp_allocator); ok && len(home) > 0 {
+			append(&roots, home)
+		}
+		editor.set_project_roots(e, roots[:])
+	}
+	e.project_depth = a.settings.project_depth
+	e.oil.show_hidden = a.settings.oil_show_hidden
+	e.oil.trash = a.settings.oil_trash
+	switch a.settings.oil_sort {
+	case "name-desc":
+		e.oil.sort = .Name_Desc
+	case "recent":
+		e.oil.sort = .Recent
+	case:
+		e.oil.sort = .Name
+	}
 }
 
 // Application Quit: tears down every Owned Process in one global sweep of the Process Registry.
@@ -81,8 +196,12 @@ quit :: proc(a: ^App) {
 }
 
 close :: proc(a: ^App) -> bool {
+	webview.destroy(a.browser)
+	a.browser = nil
 	editor.destroy(&a.editor)
 	closed := shell.close(&a.shell)
+	theme.destroy(&a.theme)
+	delete(a.theme_watch.path)
 	settings.destroy_options(&a.settings)
 	release_user_library(a)
 	return closed
@@ -92,6 +211,10 @@ close :: proc(a: ^App) -> bool {
 release_user_library :: proc(a: ^App) {
 	host.registry_destroy(&a.plugins)
 	host.unload(&a.user)
+	delete(a.user_library_source)
+	delete(a.last_staged_user_library)
+	a.user_library_source = ""
+	a.last_staged_user_library = ""
 }
 
 // Runs one loop iteration: poll input, apply it to the editor, render. False once the shell stops.
@@ -101,90 +224,839 @@ frame :: proc(a: ^App) -> bool {
 	defer input.destroy_events(&events)
 
 	running := shell.poll(&a.shell, &events)
+	if !running && !a.quit_warned {
+		// Unsaved File Buffers: the first close only warns; closing again quits.
+		if editor.warn_unsaved_quit(&a.editor) {
+			a.quit_warned = true
+			a.shell.running = true
+			running = true
+		}
+	}
 	if !running {
 		// The window asked to quit: Application Quit runs before the loop ends.
 		quit(a)
 	}
+	// Viewport metrics first so page scrolls and H/M/L see the current page size (of the
+	// focused Pane).
+	shell.reset_viewport(&a.shell)
+	enter_pane(a, focused_pane_rect(a))
+	sync_viewport(a)
+	shell.reset_viewport(&a.shell)
 	for event in events {
 		editor.handle_input(&a.editor, event)
 	}
+	handle_mouse(a)
+	// Wall-clock delta — a fixed 16ms/frame made Space leaders expire in <200ms at high FPS.
+	now_ms := shell.ticks_ms()
+	delta_ms: u64 = 0
+	if a.sequence_tick_ms != 0 && now_ms >= a.sequence_tick_ms {
+		delta_ms = now_ms - a.sequence_tick_ms
+	}
+	if delta_ms > 100 {
+		delta_ms = 100
+	}
+	a.sequence_tick_ms = now_ms
+	editor.tick_key_sequence(&a.editor, delta_ms)
 	editor.poll_streams(&a.editor)
+	editor.snippets_poll(&a.editor)
+	browser_frame(a)
+	theme_poll(a)
+	// `:qa` / `:qa!`: quit like a window close (the unsaved-buffer warning applies unless forced).
+	switch editor.take_quit_request(&a.editor) {
+	case .None:
+	case .Quit:
+		if !editor.warn_unsaved_quit(&a.editor) {
+			quit(a)
+			a.shell.running = false
+			running = false
+		}
+	case .Force:
+		quit(a)
+		a.shell.running = false
+		running = false
+	}
 
-	shell.begin_frame(&a.shell, theme_color(a, "ui.background", shell.DEFAULT_BACKGROUND))
-	draw_focused_buffer(a)
+	bg := theme_color(a, "ui.background", shell.DEFAULT_BACKGROUND)
+	opacity := shell.window_surface_opacity(a.settings)
+	shell.begin_frame(&a.shell, bg, opacity)
+	// Pane surface at window.opacity; text drawn later stays fully opaque.
+	width, height := shell.output_size(&a.shell)
+	status_h := line_step(a) + 4
+	shell.fill_rect(
+		&a.shell,
+		0,
+		0,
+		width,
+		height - status_h,
+		shell.window_surface_color(bg, a.settings),
+	)
+	draw_workspace(a)
 	draw_statusline(a)
 	presented := shell.present(&a.shell)
 	return running && presented
 }
 
+// Visible text rows between the top margin and the statusline.
 @(private)
-line_step :: proc() -> f32 {
-	return shell.CELL_SIZE + LINE_GAP
+visible_page_lines :: proc(a: ^App) -> int {
+	_, height := shell.output_size(&a.shell)
+	step := line_step(a)
+	if step <= 0 {
+		return 1
+	}
+	status_h := step + 4
+	return max(int((height - status_h - calculator_panel_height(a) - MARGIN) / step), 1)
 }
 
 @(private)
-draw_focused_buffer :: proc(a: ^App) {
-	focused := editor.focused_buffer(&a.editor)
-	if focused == nil {
-		return
+sync_viewport :: proc(a: ^App) {
+	page := visible_page_lines(a)
+	scroll := 0
+	total := 1
+	kind := model.Buffer_Kind.Scratch
+	if focused := editor.focused_buffer(&a.editor); focused != nil {
+		scroll = focused.scroll_line
+		total = buffer.line_count(&focused.text)
+		kind = focused.kind
 	}
-	if focused.kind == .Picker || editor.picker_open(&a.editor) {
+	gutter := gutter_layout(a, scroll, page, total, kind)
+	width, _ := shell.output_size(&a.shell)
+	cols := editor.wrap_columns_for_width(width, glyph_w(a), gutter.text_x)
+	editor.set_viewport(&a.editor, page, a.settings.scrolloff, cols)
+}
+
+@(private)
+line_step :: proc(a: ^App) -> f32 {
+	return shell.line_height(&a.shell)
+}
+
+@(private)
+glyph_w :: proc(a: ^App) -> f32 {
+	return shell.cell_size(&a.shell)
+}
+
+// Draws Buffer `focused` into the current Pane viewport.
+@(private)
+draw_pane_buffer :: proc(a: ^App, focused: ^model.Buffer) {
+	if focused.kind == .Picker {
 		draw_picker(a, focused)
 		return
 	}
+	if focused.kind == .Terminal {
+		draw_focused_terminal(a, focused)
+		return
+	}
+	if focused.kind == .Acp {
+		draw_focused_acp(a, focused)
+		return
+	}
+	if focused.line_wrap {
+		draw_focused_buffer_wrapped(a, focused)
+	} else {
+		draw_focused_buffer_unwrapped(a, focused)
+	}
+	draw_syntax_context(a, focused)
+	draw_scrollbar(a, focused)
+}
 
-	contents := buffer.contents(&focused.text)
-	defer delete(contents)
-	cursor_line, cursor_col, has_cursor := editor.cursor(&a.editor)
-	fg := theme_color(a, "ui.foreground", shell.DEFAULT_FOREGROUND)
-	current_line := theme_color(a, "ui.current-line", shell.DEFAULT_CURRENT_LINE)
+// Paints the live VT grid (per-cell SGR fg/bg), not the plain Buffer mirror.
+// Cells are column-aligned so fallback symbol/emoji fonts cannot shift the prompt.
+// Default cell backgrounds stay unpainted (Rust parity) so the translucent pane surface /
+// mica shows through — like a normal Buffer, not an opaque black console slab.
+@(private)
+draw_focused_terminal :: proc(a: ^App, focused: ^model.Buffer) {
+	term := &a.editor.terminal
+	if !term.open || focused.id != term.buffer {
+		draw_focused_buffer_unwrapped(a, focused)
+		return
+	}
+	g := &term.grid
+	default_fg := theme_color(a, "ui.foreground", shell.DEFAULT_FOREGROUND)
+	default_bg := theme_color(a, "ui.background", shell.DEFAULT_BACKGROUND)
 	cursor_color := theme_color(a, "ui.cursor", shell.DEFAULT_CURSOR)
 
-	width, height := shell.output_size(&a.shell)
-	status_h := shell.CELL_SIZE + 4
+	_, height := shell.output_size(&a.shell)
+	status_h := line_step(a) + 4
+	limit_y := height - status_h
+
+	text_x := MARGIN
+	cw := glyph_w(a)
+	step := line_step(a)
+	rows := pty.rows(g)
+	cols := pty.cols(g)
+
+	sel_color := theme_color(a, "ui.selection", shell.DEFAULT_PICKER_SEL)
+	flash := yank_flash_color(a, focused, sel_color)
+	navigating := editor.terminal_navigating(&a.editor)
+
 	y := MARGIN
-	remaining := contents
-	row := 0
-	for line in strings.split_lines_iterator(&remaining) {
-		defer row += 1
-		if y + shell.CELL_SIZE > height - status_h {
+	for row in 0 ..< rows {
+		if y + step > limit_y {
 			break
 		}
-		if has_cursor && row == cursor_line {
-			shell.fill_rect(&a.shell, 0, y - 1, width, shell.CELL_SIZE + 2, current_line)
+		if navigating {
+			if line, _, ok := visible_line_text(&focused.text, row); ok {
+				if sc, ec, sel_ok := editor.selection_display_cols(&a.editor, &focused.text, row, line); sel_ok {
+					draw_selection_highlight(a, text_x, y, sc, ec, sel_color)
+				}
+				if flash.a > 0 {
+					if fs, fe, flash_ok := editor.yank_flash_display_cols(&a.editor, &focused.text, row, line); flash_ok {
+						draw_selection_highlight(a, text_x, y, fs, fe, flash)
+					}
+				}
+			}
 		}
-		if focused.highlight_active {
-			line_start := int(uintptr(raw_data(line)) - uintptr(raw_data(contents)))
-			draw_highlighted_line(a, focused, line, line_start, y, fg)
-		} else {
-			shell.draw_text(&a.shell, MARGIN, y, line, fg)
-		}
-		y += line_step()
+		draw_terminal_row(a, g, row, cols, text_x, y, cw, step, default_fg, default_bg)
+		y += step
 	}
 
-	if has_cursor {
-		cx := MARGIN + f32(cursor_col) * shell.CELL_SIZE
-		cy := MARGIN + f32(cursor_line) * line_step()
-		shell.fill_rect(&a.shell, cx, cy, shell.CELL_SIZE, shell.CELL_SIZE, cursor_color)
-		// Invert-ish glyph under the caret when the cell has text.
-		if line, ok := line_at(contents, cursor_line); ok && cursor_col < len(line) {
-			ch := line[cursor_col:cursor_col + 1]
-			shell.draw_text(&a.shell, cx, cy, ch, theme_color(a, "ui.background", shell.DEFAULT_BACKGROUND))
+	cursor_line, cursor_col: int
+	has_cursor: bool
+	if a.editor.vim.mode == .Insert {
+		c := pty.cursor(g)
+		cursor_line, cursor_col, has_cursor = c.row, c.col, c.visible
+	} else if navigating {
+		// Buffer mirror cursor (Visual / word motions) preferred; else VT vi cursor.
+		line, byte_col := buffer.line_col(&focused.text, focused.text.cursor)
+		if line >= 0 && line < rows {
+			if text, _, ok := visible_line_text(&focused.text, line); ok {
+				cursor_line = line
+				cursor_col = byte_col_to_display(text, byte_col)
+				has_cursor = true
+			}
 		}
+		if !has_cursor {
+			if row, vi_col, ok := pty.vi_viewport(g); ok {
+				cursor_line, cursor_col, has_cursor = row, vi_col, true
+			}
+		}
+	} else if row, vi_col, ok := pty.vi_viewport(g); ok {
+		cursor_line, cursor_col, has_cursor = row, vi_col, true
+	}
+	if has_cursor && cursor_line >= 0 && cursor_line < rows && cols > 0 {
+		col := max(min(cursor_col, cols - 1), 0)
+		cx := text_x + f32(col) * cw
+		cy := MARGIN + f32(cursor_line) * step
+		cell := pty.cell_display(g, cursor_line, col)
+		ch := cell.ch if cell.ch != 0 else ' '
+		buf, n := utf8.encode_rune(ch)
+		draw_caret_shape(a, cx, cy, string(buf[:n]), .Block, cursor_color)
+	}
+}
+
+// Draw one VT row. ASCII batches via atlas; box-drawing uses strokes (Rust parity);
+// other non-ASCII glyphs are cell-aligned so icon-font advances cannot walk columns.
+@(private)
+draw_terminal_row :: proc(
+	a: ^App,
+	g: ^pty.Grid,
+	row, cols: int,
+	text_x, y, cw, step: f32,
+	default_fg, default_bg: shell.Color,
+) {
+	if cols <= 0 {
+		return
+	}
+	run_col := 0
+	run_fg, run_bg, run_bg_vis := terminal_cell_colors(pty.cell_display(g, row, 0), default_fg, default_bg)
+	run_text := strings.builder_make(context.temp_allocator)
+	run_ascii := true
+
+	flush :: proc(
+		a: ^App,
+		text: ^strings.Builder,
+		run_col: int,
+		text_x, y, cw, step: f32,
+		fg, bg: shell.Color,
+		bg_visible: bool,
+		ascii: bool,
+	) {
+		s := strings.to_string(text^)
+		if len(s) == 0 {
+			return
+		}
+		x := text_x + f32(run_col) * cw
+		// Explicit SGR backgrounds only — default bg leaves the pane surface (mica) visible.
+		if bg_visible {
+			shell.fill_rect(&a.shell, x, y - 1, f32(utf8.rune_count(s)) * cw, step + 2, bg)
+		}
+		if ascii {
+			shell.draw_text(&a.shell, x, y, s, fg)
+		} else {
+			col := run_col
+			for r in s {
+				if r == ' ' {
+					col += 1
+					continue
+				}
+				shell.draw_cell_glyph(&a.shell, text_x + f32(col) * cw, y, r, fg)
+				col += 1
+			}
+		}
+		strings.builder_reset(text)
+	}
+
+	for col in 0 ..< cols {
+		cell := pty.cell_display(g, row, col)
+		fg, bg, bg_vis := terminal_cell_colors(cell, default_fg, default_bg)
+		if .Spacer in cell.attr {
+			same :=
+				fg.r == run_fg.r &&
+				fg.g == run_fg.g &&
+				fg.b == run_fg.b &&
+				fg.a == run_fg.a &&
+				bg.r == run_bg.r &&
+				bg.g == run_bg.g &&
+				bg.b == run_bg.b &&
+				bg.a == run_bg.a &&
+				bg_vis == run_bg_vis &&
+				run_ascii
+			if !same {
+				flush(a, &run_text, run_col, text_x, y, cw, step, run_fg, run_bg, run_bg_vis, run_ascii)
+				run_col = col
+				run_fg, run_bg, run_bg_vis = fg, bg, bg_vis
+				run_ascii = true
+			}
+			strings.write_rune(&run_text, ' ')
+			continue
+		}
+		ch := cell.ch if cell.ch != 0 else ' '
+		// Never paint C0/DEL — leaked ESC shows as tofu "001B" boxes in some fonts.
+		if ch < 0x20 || ch == 0x7f {
+			flush(a, &run_text, run_col, text_x, y, cw, step, run_fg, run_bg, run_bg_vis, run_ascii)
+			run_col = col + 1
+			run_fg, run_bg, run_bg_vis = fg, bg, bg_vis
+			run_ascii = true
+			if bg_vis {
+				shell.fill_rect(&a.shell, text_x + f32(col) * cw, y - 1, cw, step + 2, bg)
+			}
+			continue
+		}
+		if segs, is_box := box_drawing_segments(ch); is_box {
+			flush(a, &run_text, run_col, text_x, y, cw, step, run_fg, run_bg, run_bg_vis, run_ascii)
+			run_col = col + 1
+			run_fg, run_bg, run_bg_vis = fg, bg, bg_vis
+			run_ascii = true
+			if bg_vis {
+				shell.fill_rect(&a.shell, text_x + f32(col) * cw, y - 1, cw, step + 2, bg)
+			}
+			draw_box_drawing_cell(a, text_x + f32(col) * cw, y, cw, step, fg, segs)
+			continue
+		}
+		ascii_ch := ch >= 0x20 && ch < 0x7f
+		same :=
+			fg.r == run_fg.r &&
+			fg.g == run_fg.g &&
+			fg.b == run_fg.b &&
+			fg.a == run_fg.a &&
+			bg.r == run_bg.r &&
+			bg.g == run_bg.g &&
+			bg.b == run_bg.b &&
+			bg.a == run_bg.a &&
+			bg_vis == run_bg_vis &&
+			ascii_ch == run_ascii
+		if !same {
+			flush(a, &run_text, run_col, text_x, y, cw, step, run_fg, run_bg, run_bg_vis, run_ascii)
+			run_col = col
+			run_fg, run_bg, run_bg_vis = fg, bg, bg_vis
+			run_ascii = ascii_ch
+		}
+		strings.write_rune(&run_text, ch)
+	}
+	flush(a, &run_text, run_col, text_x, y, cw, step, run_fg, run_bg, run_bg_vis, run_ascii)
+}
+
+Box_Drawing_Segments :: struct {
+	up, down, left, right: bool,
+}
+
+@(private)
+box_drawing_segments :: proc(ch: rune) -> (Box_Drawing_Segments, bool) {
+	switch ch {
+	case '│', '┃', '║':
+		return {true, true, false, false}, true
+	case '─', '━', '═':
+		return {false, false, true, true}, true
+	case '┌', '┏', '╔', '╭':
+		return {false, true, false, true}, true
+	case '┐', '┓', '╗', '╮':
+		return {false, true, true, false}, true
+	case '└', '┗', '╚', '╰':
+		return {true, false, false, true}, true
+	case '┘', '┛', '╝', '╯':
+		return {true, false, true, false}, true
+	case '├', '┣', '╠':
+		return {true, true, false, true}, true
+	case '┤', '┫', '╣':
+		return {true, true, true, false}, true
+	case '┬', '┳', '╦':
+		return {false, true, true, true}, true
+	case '┴', '┻', '╩':
+		return {true, false, true, true}, true
+	case '┼', '╋', '╬':
+		return {true, true, true, true}, true
+	}
+	return {}, false
+}
+
+@(private)
+draw_box_drawing_cell :: proc(
+	a: ^App,
+	x, y, cell_w, line_h: f32,
+	color: shell.Color,
+	segs: Box_Drawing_Segments,
+) {
+	width := max(cell_w, f32(1))
+	height := max(line_h, f32(1))
+	thickness := (min(width, height) + 3) / 4
+	if thickness < 1 {
+		thickness = 1
+	} else if thickness > 2 {
+		thickness = 2
+	}
+	half := thickness / 2
+	cx := x + width / 2
+	cy := y + height / 2
+	if segs.up || segs.down {
+		start_y := y if segs.up else cy - half
+		end_y := y + height if segs.down else cy + thickness - half
+		h := end_y - start_y
+		if h < 1 {
+			h = 1
+		}
+		shell.fill_rect(&a.shell, cx - half, start_y, thickness, h, color)
+	}
+	if segs.left || segs.right {
+		start_x := x if segs.left else cx - half
+		end_x := x + width if segs.right else cx + thickness - half
+		w := end_x - start_x
+		if w < 1 {
+			w = 1
+		}
+		shell.fill_rect(&a.shell, start_x, cy - half, w, thickness, color)
+	}
+}
+
+// Resolves SGR colours. `bg_visible` is false for the default background (NamedColor::Background
+// in Rust) so the editor pane surface shows through; inverse always paints a background.
+@(private)
+terminal_cell_colors :: proc(
+	cell: pty.Cell,
+	default_fg, default_bg: shell.Color,
+) -> (
+	fg, bg: shell.Color,
+	bg_visible: bool,
+) {
+	fg = ansi_shell_color(cell.fg, default_fg)
+	bg = ansi_shell_color(cell.bg, default_bg)
+	bg_visible = cell.bg != pty.COLOR_DEFAULT
+	if .Bold in cell.attr && cell.fg < 8 {
+		fg = ansi_shell_color(cell.fg + 8, default_fg)
+	}
+	if .Inverse in cell.attr {
+		fg, bg = bg, fg
+		bg_visible = true
+	}
+	return
+}
+
+// xterm 16-color cube; COLOR_DEFAULT uses the theme fallback.
+@(private)
+ansi_shell_color :: proc(c: pty.Color, fallback: shell.Color) -> shell.Color {
+	if c == pty.COLOR_DEFAULT {
+		return fallback
+	}
+	if pty.is_rgb(c) {
+		return {u8(u32(c) >> 16), u8(u32(c) >> 8), u8(u32(c)), 0xff}
+	}
+	if c >= 16 && c <= 231 {
+		// xterm 6x6x6 cube.
+		LEVELS := [6]u8{0x00, 0x5f, 0x87, 0xaf, 0xd7, 0xff}
+		i := int(c) - 16
+		return {LEVELS[i / 36], LEVELS[(i / 6) % 6], LEVELS[i % 6], 0xff}
+	}
+	if c >= 232 && c <= 255 {
+		v := u8(8 + (int(c) - 232) * 10)
+		return {v, v, v, 0xff}
+	}
+	switch u8(c) {
+	case 0:
+		return {0x00, 0x00, 0x00, 0xff}
+	case 1:
+		return {0xcd, 0x00, 0x00, 0xff}
+	case 2:
+		return {0x00, 0xcd, 0x00, 0xff}
+	case 3:
+		return {0xcd, 0xcd, 0x00, 0xff}
+	case 4:
+		return {0x00, 0x00, 0xee, 0xff}
+	case 5:
+		return {0xcd, 0x00, 0xcd, 0xff}
+	case 6:
+		return {0x00, 0xcd, 0xcd, 0xff}
+	case 7:
+		return {0xe5, 0xe5, 0xe5, 0xff}
+	case 8:
+		return {0x7f, 0x7f, 0x7f, 0xff}
+	case 9:
+		return {0xff, 0x00, 0x00, 0xff}
+	case 10:
+		return {0x00, 0xff, 0x00, 0xff}
+	case 11:
+		return {0xff, 0xff, 0x00, 0xff}
+	case 12:
+		return {0x5c, 0x5c, 0xff, 0xff}
+	case 13:
+		return {0xff, 0x00, 0xff, 0xff}
+	case 14:
+		return {0x00, 0xff, 0xff, 0xff}
+	case 15:
+		return {0xff, 0xff, 0xff, 0xff}
+	}
+	return fallback
+}
+
+@(private)
+draw_focused_buffer_unwrapped :: proc(a: ^App, focused: ^model.Buffer) {
+	cursor_line, cursor_col, has_cursor := pane_cursor(a)
+	fg := theme_color(a, "ui.foreground", shell.DEFAULT_FOREGROUND)
+	current_line := theme_color(a, "ui.current-line", shell.DEFAULT_CURRENT_LINE)
+
+	width, height := shell.output_size(&a.shell)
+	status_h := line_step(a) + 4
+	limit_y := height - status_h
+	scroll := focused.scroll_line
+	page := visible_page_lines(a)
+	total_lines := buffer.line_count(&focused.text)
+	gutter := gutter_layout(a, scroll, page, total_lines, focused.kind)
+	text_x := gutter.text_x
+	show_gutter := focused.kind != .Terminal
+	diags := frame_diagnostics(a, focused)
+	paren := editor.show_paren_match(&a.editor) if a.drawing_focused_pane else {}
+	pretty := editor.markdown_pretty_paint_begin(&a.editor, focused, context.temp_allocator)
+	defer editor.markdown_pretty_paint_end(&pretty)
+
+	sel_color := theme_color(a, "ui.selection", shell.DEFAULT_PICKER_SEL)
+	flash := yank_flash_color(a, focused, sel_color)
+	oil := focused.kind == .Directory
+	y := MARGIN
+	for row in scroll ..< total_lines {
+		if y + line_step(a) > limit_y {
+			break
+		}
+		line, line_start, ok := visible_line_text(&focused.text, row)
+		if !ok {
+			break
+		}
+		paint_line, pretty_ok := editor.markdown_pretty_paint_line(pretty, row, line, context.temp_allocator)
+		if has_cursor && row == cursor_line {
+			shell.fill_rect(&a.shell, 0, y - 1, width, line_step(a) + 2, current_line)
+		}
+		if show_gutter {
+			draw_gutter_row(a, focused, gutter, row, cursor_line, has_cursor, y)
+		}
+		line_x := text_x
+		row_fg := oil_line_color(a, line, fg) if oil else fg
+		if oil {
+			line_x = draw_oil_icon(a, line, text_x, y, row_fg)
+		}
+		if sc, ec, sel_ok := editor.selection_display_cols(&a.editor, &focused.text, row, line); sel_ok {
+			draw_selection_highlight(a, line_x, y, sc, ec, sel_color)
+		}
+		if flash.a > 0 {
+			if fs, fe, flash_ok := editor.yank_flash_display_cols(&a.editor, &focused.text, row, line); flash_ok {
+				draw_selection_highlight(a, line_x, y, fs, fe, flash)
+			}
+		}
+		draw_paren_match(a, paren, line, line_start, 0, len(line), line_x, y)
+		if pretty_ok {
+			draw_plain_line(a, paint_line, line_x, y, row_fg)
+		} else if focused.highlight_active {
+			draw_highlighted_line(a, focused, line, line_start, line_x, y, row_fg)
+		} else {
+			draw_plain_line(a, line, line_x, y, row_fg)
+		}
+		draw_line_diagnostics(a, diags, row, line, 0, len(line), line_x, y, true)
+		y += line_step(a)
+	}
+
+	if has_cursor && cursor_line >= scroll && cursor_line < total_lines {
+		display_col := 0
+		caret_ch := " "
+		line_x := text_x
+		if line, _, ok := visible_line_text(&focused.text, cursor_line); ok {
+			display_col = byte_col_to_display(line, cursor_col)
+			caret_ch = display_char_at_byte(line, cursor_col, context.temp_allocator)
+			if oil {
+				line_x = text_x + 2 * glyph_w(a)
+			}
+		}
+		cx := line_x + f32(display_col) * glyph_w(a)
+		cy := MARGIN + f32(cursor_line - scroll) * line_step(a)
+		draw_caret(a, cx, cy, caret_ch)
 	}
 }
 
 @(private)
-line_at :: proc(contents: string, row: int) -> (string, bool) {
-	remaining := contents
-	i := 0
-	for line in strings.split_lines_iterator(&remaining) {
-		if i == row {
-			return line, true
+draw_focused_buffer_wrapped :: proc(a: ^App, focused: ^model.Buffer) {
+	cursor_line, cursor_col, has_cursor := pane_cursor(a)
+	fg := theme_color(a, "ui.foreground", shell.DEFAULT_FOREGROUND)
+	current_line := theme_color(a, "ui.current-line", shell.DEFAULT_CURRENT_LINE)
+
+	width, height := shell.output_size(&a.shell)
+	status_h := line_step(a) + 4
+	limit_y := height - status_h
+	scroll := focused.scroll_line
+	page := visible_page_lines(a)
+	total_lines := buffer.line_count(&focused.text)
+	gutter := gutter_layout(a, scroll, page, total_lines, focused.kind)
+	text_x := gutter.text_x
+	show_gutter := focused.kind != .Terminal
+	wrap_cols := editor.wrap_columns_for_width(width, glyph_w(a), text_x)
+	diags := frame_diagnostics(a, focused)
+	paren := editor.show_paren_match(&a.editor) if a.drawing_focused_pane else {}
+	pretty := editor.markdown_pretty_paint_begin(&a.editor, focused, context.temp_allocator)
+	defer editor.markdown_pretty_paint_end(&pretty)
+
+	segs: [dynamic]editor.Wrap_Segment
+	segs.allocator = context.temp_allocator
+
+	sel_color := theme_color(a, "ui.selection", shell.DEFAULT_PICKER_SEL)
+	flash := yank_flash_color(a, focused, sel_color)
+	oil := focused.kind == .Directory
+	y := MARGIN
+	visual_row := 0
+	cursor_visual := -1
+	cursor_display_col := 0
+	cursor_caret_ch := " "
+	cursor_line_x := text_x
+	for row in scroll ..< total_lines {
+		if y + line_step(a) > limit_y {
+			break
 		}
-		i += 1
+		line, line_start_byte, ok := visible_line_text(&focused.text, row)
+		if !ok {
+			break
+		}
+		paint_line, pretty_ok := editor.markdown_pretty_paint_line(pretty, row, line, context.temp_allocator)
+		wrap_src := paint_line if pretty_ok else line
+		clear(&segs)
+		editor.wrap_line_with_continuation(wrap_src, wrap_cols, &segs)
+		line_sel_start, line_sel_end, line_sel_ok :=
+			editor.selection_display_cols(&a.editor, &focused.text, row, line)
+		flash_start, flash_end, flash_ok := 0, 0, false
+		if flash.a > 0 {
+			flash_start, flash_end, flash_ok = editor.yank_flash_display_cols(&a.editor, &focused.text, row, line)
+		}
+		for seg, seg_i in segs {
+			if y + line_step(a) > limit_y {
+				break
+			}
+			if has_cursor && row == cursor_line {
+				shell.fill_rect(&a.shell, 0, y - 1, width, line_step(a) + 2, current_line)
+			}
+			if show_gutter && seg_i == 0 {
+				draw_gutter_row(a, focused, gutter, row, cursor_line, has_cursor, y)
+			}
+			line_x := text_x
+			row_fg := oil_line_color(a, line, fg) if oil else fg
+			if oil && seg_i == 0 {
+				line_x = draw_oil_icon(a, line, text_x, y, row_fg)
+			} else if oil {
+				line_x = text_x + 2 * glyph_w(a)
+			}
+			if !pretty_ok && line_sel_ok {
+				seg_abs_start := byte_col_to_display(line, seg.start_byte)
+				seg_abs_end := byte_col_to_display(line, seg.end_byte)
+				clip_start := max(line_sel_start, seg_abs_start)
+				clip_end := min(line_sel_end, seg_abs_end)
+				if clip_start < clip_end {
+					draw_selection_highlight(
+						a,
+						line_x,
+						y,
+						clip_start - seg_abs_start,
+						clip_end - seg_abs_start,
+						sel_color,
+					)
+				}
+			}
+			if !pretty_ok && flash_ok {
+				seg_abs_start := byte_col_to_display(line, seg.start_byte)
+				seg_abs_end := byte_col_to_display(line, seg.end_byte)
+				// The last segment owns the cell past the line end (a yanked newline).
+				if seg_i == len(segs) - 1 {
+					seg_abs_end = max(seg_abs_end, flash_end)
+				}
+				clip_start := max(flash_start, seg_abs_start)
+				clip_end := min(flash_end, seg_abs_end)
+				if clip_start < clip_end {
+					draw_selection_highlight(a, line_x, y, clip_start - seg_abs_start, clip_end - seg_abs_start, flash)
+				}
+			}
+			piece := wrap_src[seg.start_byte:seg.end_byte]
+			if !pretty_ok {
+				draw_paren_match(a, paren, line, line_start_byte, seg.start_byte, seg.end_byte, line_x, y)
+			}
+			if pretty_ok || !focused.highlight_active {
+				draw_plain_line(a, piece, line_x, y, row_fg)
+			} else {
+				draw_highlighted_line(a, focused, piece, line_start_byte + seg.start_byte, line_x, y, row_fg)
+			}
+			if !pretty_ok {
+				draw_line_diagnostics(
+					a,
+					diags,
+					row,
+					line,
+					seg.start_byte,
+					seg.end_byte,
+					line_x,
+					y,
+					seg_i == len(segs) - 1,
+				)
+			}
+			if has_cursor && row == cursor_line {
+				caret_src := wrap_src
+				rune_col := editor.rune_index_for_byte(caret_src, cursor_col if !pretty_ok else min(cursor_col, len(caret_src)))
+				if editor.segment_index_for_rune(segs[:], rune_col) == seg_i {
+					cursor_visual = visual_row
+					cursor_display_col = editor.segment_display_col_for_byte(caret_src, seg, cursor_col if !pretty_ok else min(cursor_col, len(caret_src)))
+					cursor_caret_ch = display_char_at_byte(caret_src, cursor_col if !pretty_ok else min(cursor_col, len(caret_src)), context.temp_allocator)
+					cursor_line_x = line_x
+				}
+			}
+			y += line_step(a)
+			visual_row += 1
+		}
 	}
-	return "", false
+
+	if has_cursor && cursor_visual >= 0 {
+		cx := cursor_line_x + f32(cursor_display_col) * glyph_w(a)
+		cy := MARGIN + f32(cursor_visual) * line_step(a)
+		draw_caret(a, cx, cy, cursor_caret_ch)
+	}
+}
+
+// Theme color for an oil listing line (icon + name share the oil.* token).
+@(private)
+oil_line_color :: proc(a: ^App, line: string, fallback: shell.Color) -> shell.Color {
+	is_dir := strings.has_suffix(line, "/")
+	name := strings.trim_right(line, "/")
+	token := editor.oil_entry_theme_token(name, is_dir)
+	return theme_color(a, token, fallback)
+}
+
+// Draw-time oil seti icon: one cell + gap before the listing name. Returns text origin.
+@(private)
+draw_oil_icon :: proc(a: ^App, line: string, text_x, y: f32, color: shell.Color) -> f32 {
+	cw := glyph_w(a)
+	is_dir := strings.has_suffix(line, "/")
+	name := strings.trim_right(line, "/")
+	icon: string
+	if is_dir {
+		icon = editor.oil_directory_icon(name)
+	} else {
+		icon = editor.oil_file_icon(name)
+	}
+	r, _ := utf8.decode_rune_in_string(icon)
+	shell.draw_cell_glyph(&a.shell, text_x, y, r, color)
+	return text_x + 2 * cw
+}
+
+// `ui.yank-flash` (else the selection colour) faded by how far the Yank Flash on `pane` has run;
+// alpha 0 when there is none.
+@(private)
+yank_flash_color :: proc(a: ^App, pane: ^model.Buffer, fallback: shell.Color) -> shell.Color {
+	strength := editor.yank_flash_strength(&a.editor, &pane.text)
+	if strength <= 0 {
+		return {}
+	}
+	c := theme_color(a, "ui.yank-flash", fallback)
+	c.a = u8(f32(c.a) * strength)
+	return c
+}
+
+// Paints Visual selection (char / line / block) as a `ui.selection` backdrop under the glyphs.
+@(private)
+draw_selection_highlight :: proc(
+	a: ^App,
+	text_x, y: f32,
+	start_col, end_col: int,
+	color: shell.Color,
+) {
+	if end_col <= start_col {
+		return
+	}
+	x := text_x + f32(start_col) * glyph_w(a)
+	w := f32(end_col - start_col) * glyph_w(a)
+	shell.fill_rect(&a.shell, x, y - 1, w, line_step(a) + 2, color)
+}
+
+// Normal/Visual draw a block over the cell (glyph inverted); Insert draws a bar and leaves the
+// glyph alone (Rust: bar is a quarter cell, at least 2px).
+Caret_Shape :: enum {
+	Block,
+	Bar,
+}
+
+caret_shape :: proc(a: ^App) -> Caret_Shape {
+	if editor.mode(&a.editor) == .Insert {
+		return .Bar
+	}
+	return .Block
+}
+
+// `ui.cursor.insert` / `ui.cursor.normal` fall back to `ui.cursor`.
+@(private)
+caret_color :: proc(a: ^App, shape: Caret_Shape) -> shell.Color {
+	base := theme_color(a, "ui.cursor", shell.DEFAULT_CURSOR)
+	if shape == .Bar {
+		return theme_color(a, "ui.cursor.insert", base)
+	}
+	return theme_color(a, "ui.cursor.normal", base)
+}
+
+@(private)
+caret_bar_width :: proc(a: ^App) -> f32 {
+	return max(f32(int(glyph_w(a)) / 4), 2)
+}
+
+@(private)
+draw_caret :: proc(a: ^App, cx, cy: f32, caret_ch: string) {
+	shape := caret_shape(a)
+	draw_caret_shape(a, cx, cy, caret_ch, shape, caret_color(a, shape))
+}
+
+@(private)
+draw_caret_shape :: proc(a: ^App, cx, cy: f32, caret_ch: string, shape: Caret_Shape, cursor_color: shell.Color) {
+	w := glyph_w(a) if shape == .Block else caret_bar_width(a)
+	shell.fill_rounded_rect(&a.shell, cx, cy, w, line_step(a), a.settings.cursor_roundness, cursor_color)
+	// Never draw control bytes (especially '\n') — SDL shows tofu; empty lines keep a blank block.
+	if shape == .Block && len(caret_ch) > 0 {
+		r, _ := utf8.decode_rune_in_string(caret_ch)
+		if r >= 0x20 && r != 0x7f && r != utf8.RUNE_ERROR {
+			shell.draw_text(
+				&a.shell,
+				cx,
+				cy,
+				caret_ch,
+				theme_color(a, "ui.background", shell.DEFAULT_BACKGROUND),
+			)
+		}
+	}
+}
+
+// Visible line `row` via line index + text_slice (temp allocator; no full-buffer copy).
+@(private)
+visible_line_text :: proc(b: ^buffer.Buffer, row: int) -> (line: string, start: int, ok: bool) {
+	start = buffer.offset_of_line(b, row)
+	if start < 0 {
+		return "", -1, false
+	}
+	end := buffer.line_end(b, start)
+	line, ok = buffer.text_slice(b, start, end, context.temp_allocator)
+	return line, start, ok
 }
 
 @(private)
@@ -195,7 +1067,7 @@ draw_picker :: proc(a: ^App, focused: ^model.Buffer) {
 	panel_x := PICKER_MARGIN
 	panel_y := PICKER_MARGIN
 	panel_w := width - 2 * PICKER_MARGIN
-	panel_h := height - 2 * PICKER_MARGIN - (shell.CELL_SIZE + 4)
+	panel_h := height - 2 * PICKER_MARGIN - (line_step(a) + 4)
 	if panel_w < 200 {
 		panel_w = width - 16
 		panel_x = 8
@@ -205,19 +1077,23 @@ draw_picker :: proc(a: ^App, focused: ^model.Buffer) {
 		panel_y = 24
 	}
 
-	shell.fill_rect(
+	shell.fill_rounded_rect(
 		&a.shell,
 		panel_x,
 		panel_y,
 		panel_w,
 		panel_h,
-		theme_color(a, "ui.picker.background", shell.DEFAULT_PICKER_BG),
+		a.settings.corner_radius,
+		shell.overlay_surface_color(
+			theme_color(a, "ui.picker.background", shell.DEFAULT_PICKER_BG),
+			a.settings,
+		),
 	)
 	shell.fill_rect(
 		&a.shell,
-		panel_x,
+		panel_x + f32(a.settings.corner_radius),
 		panel_y,
-		panel_w,
+		panel_w - 2 * f32(a.settings.corner_radius),
 		2,
 		theme_color(a, "ui.picker.border", shell.DEFAULT_PICKER_SEL),
 	)
@@ -229,61 +1105,442 @@ draw_picker :: proc(a: ^App, focused: ^model.Buffer) {
 	fg := theme_color(a, "ui.foreground", shell.DEFAULT_FOREGROUND)
 	shell.draw_text(&a.shell, panel_x + MARGIN, panel_y + MARGIN, title, fg)
 
-	contents := buffer.contents(&focused.text)
-	defer delete(contents)
+	query := editor.picker_query(&a.editor)
+	query_line := strings.concatenate({"> ", query}, context.temp_allocator)
+	shell.draw_text(
+		&a.shell,
+		panel_x + MARGIN,
+		panel_y + MARGIN + line_step(a),
+		query_line,
+		fg,
+	)
+
+	rows := editor.picker_rows(&a.editor)
 	selected := editor.picker_selected_index(&a.editor)
-	y := panel_y + MARGIN + line_step()
-	row := 0
-	remaining := contents
-	for line in strings.split_lines_iterator(&remaining) {
-		defer row += 1
-		if y + shell.CELL_SIZE > panel_y + panel_h - MARGIN {
+	scroll := editor.picker_scroll(&a.editor)
+	list_top := panel_y + MARGIN + 2 * line_step(a)
+	list_bottom := panel_y + panel_h - MARGIN
+	page := int((list_bottom - list_top) / line_step(a))
+	if page < 1 {
+		page = 1
+	}
+	editor.picker_set_page_size(&a.editor, page)
+
+	y := list_top
+	cw := glyph_w(a)
+	for row_i in scroll ..< len(rows) {
+		if y + line_step(a) > list_bottom {
 			break
 		}
-		if row == selected {
+		row := rows[row_i]
+		line := row.label
+		text_x := panel_x + MARGIN + 2 * cw
+		if row_i == selected {
 			shell.fill_rect(
 				&a.shell,
 				panel_x + 4,
 				y - 1,
 				panel_w - 8,
-				shell.CELL_SIZE + 2,
+				line_step(a) + 2,
 				theme_color(a, "ui.picker.selection", shell.DEFAULT_PICKER_SEL),
 			)
 			shell.draw_text(&a.shell, panel_x + MARGIN, y, ">", fg)
-			shell.draw_text(&a.shell, panel_x + MARGIN + 2 * shell.CELL_SIZE, y, line, fg)
-		} else {
-			shell.draw_text(&a.shell, panel_x + MARGIN + 2 * shell.CELL_SIZE, y, line, fg)
 		}
-		y += line_step()
+		icon_fg := fg
+		if len(row.icon) > 0 {
+			if len(row.path) > 0 {
+				icon_fg = theme_color(a, editor.oil_entry_theme_token(row.path, false), fg)
+			} else if len(row.label) > 0 {
+				icon_fg = theme_color(a, editor.oil_entry_theme_token(row.label, false), fg)
+			}
+			r, _ := utf8.decode_rune_in_string(row.icon)
+			shell.draw_cell_glyph(&a.shell, text_x, y, r, icon_fg)
+			text_x += 2 * cw
+		}
+		shell.draw_text(&a.shell, text_x, y, line, fg)
+		y += line_step(a)
 	}
 }
 
-// Draws `line` as runs of equal highlight color; unhighlighted bytes use the chrome foreground.
+// Left-edge layout of the text area: fringe, fixed line-number gutter, then text.
+// Matches Rust `buffer_text` / `wrap_columns_for_width_with_fringe`: left pad 12, one fringe
+// cell, then five cells for numbers (`{:>4}` plus slack). Width is constant so scrolling
+// past 99/100 (or any digit boundary) never shifts the text column.
+Gutter_Layout :: struct {
+	// Digits used to right-align the line number label (Rust `{:>4}`).
+	digits:   int,
+	gutter_x: f32,
+	gutter_w: f32,
+	fringe_x: f32,
+	fringe_w: f32,
+	text_x:   f32,
+}
+
+// Git fringe: thin bar drawn inside the fringe cell.
+FRINGE_BAR_W :: f32(3)
+FRINGE_GAP :: f32(3)
+
+// Rust parity: `rect.x() + 12`, `fringe` = 1 cell, `line_number_width` = 5 cells.
+GUTTER_LEFT_PAD :: f32(12)
+LINE_NUMBER_DIGITS :: 4
+LINE_NUMBER_CELLS :: 5
+
+// Fixed gutter geometry (Rust parity). `scroll` / `page` / `total_lines` are unused for width —
+// kept so call sites stay stable. Terminal buffers use no gutter — full width for the VT grid.
 @(private)
-draw_highlighted_line :: proc(a: ^App, b: ^model.Buffer, line: string, line_start: int, y: f32, fallback: shell.Color) {
-	run_start := 0
-	run_color, run_has_color := editor.highlight_color_at(&a.editor, b, line_start)
-	for i in 1 ..= len(line) {
-		color: u32
-		has_color: bool
-		if i < len(line) {
-			color, has_color = editor.highlight_color_at(&a.editor, b, line_start + i)
-			if color == run_color && has_color == run_has_color {
-				continue
+gutter_layout :: proc(
+	a: ^App,
+	scroll, page, total_lines: int,
+	kind: model.Buffer_Kind = .Scratch,
+) -> Gutter_Layout {
+	_ = scroll
+	_ = page
+	_ = total_lines
+	// Terminal VT grid: no line-number gutter. Oil/Directory keeps the normal gutter (Rust).
+	if kind == .Terminal {
+		return {
+			digits = 0,
+			gutter_x = GUTTER_LEFT_PAD,
+			gutter_w = 0,
+			fringe_x = GUTTER_LEFT_PAD,
+			fringe_w = 0,
+			text_x = GUTTER_LEFT_PAD,
+		}
+	}
+	cw := glyph_w(a)
+	fringe_w := cw
+	gutter_w := f32(LINE_NUMBER_CELLS) * cw
+	fringe_x := GUTTER_LEFT_PAD
+	gutter_x := fringe_x + fringe_w
+	return {
+		digits = LINE_NUMBER_DIGITS,
+		gutter_x = gutter_x,
+		gutter_w = gutter_w,
+		fringe_x = fringe_x,
+		fringe_w = fringe_w,
+		text_x = gutter_x + gutter_w,
+	}
+}
+
+// The line number shown for `row`: absolute normally; with `relative_line_numbers`, distance
+// from the cursor line, keeping the absolute number on the cursor line itself.
+@(private)
+gutter_number :: proc(row, cursor_line: int, has_cursor, relative: bool) -> int {
+	if relative && has_cursor && row != cursor_line {
+		return abs(row - cursor_line)
+	}
+	return row + 1
+}
+
+// Draws the line number and git fringe bar for buffer line `row` at screen `y`.
+@(private)
+draw_gutter_row :: proc(
+	a: ^App,
+	b: ^model.Buffer,
+	g: Gutter_Layout,
+	row, cursor_line: int,
+	has_cursor: bool,
+	y: f32,
+) {
+	step := line_step(a)
+	if gutter_bg, ok := optional_theme_color(a, "ui.gutter"); ok {
+		shell.fill_rect(&a.shell, 0, y - 1, g.text_x, step + 2, gutter_bg)
+	}
+	// Debugging: the line the program is stopped on, and breakpoints.
+	if breakpoint, stopped := editor.debug_line_marks(&a.editor, b, row); breakpoint || stopped {
+		if stopped {
+			shell.fill_rect(&a.shell, 0, y - 1, g.text_x, step + 2, theme_color(a, "ui.debug.stopped", shell.Color{0x5a, 0x4a, 0x10, 0xff}))
+		}
+		if breakpoint {
+			dot := step * 0.5
+			color := theme_color_first(a, {"ui.debug.breakpoint", "ui.diagnostic.error"}, shell.Color{0xe0, 0x6c, 0x75, 0xff})
+			shell.fill_rounded_rect(&a.shell, 2, y + (step - dot) / 2, dot, dot, int(dot / 2), color)
+		}
+	}
+	active := has_cursor && row == cursor_line
+	number_color: shell.Color
+	if active {
+		number_color = theme_color_first(
+			a,
+			{"ui.line-number.active", "ui.line-number.current"},
+			theme_color(a, "ui.foreground", shell.DEFAULT_FOREGROUND),
+		)
+	} else {
+		number_color = theme_color_first(
+			a,
+			{"ui.line-number", "ui.gutter.foreground"},
+			dim_color(
+				theme_color(a, "ui.foreground", shell.DEFAULT_FOREGROUND),
+				theme_color(a, "ui.background", shell.DEFAULT_BACKGROUND),
+			),
+		)
+	}
+	number := gutter_number(row, cursor_line, has_cursor, a.settings.relative_line_numbers)
+	label := fmt.aprintf("%d", number, allocator = context.temp_allocator)
+	pad := max(g.digits - len(label), 0)
+	shell.draw_text(&a.shell, g.gutter_x + f32(pad) * glyph_w(a), y, label, number_color)
+
+	draw_fringe_mark(a, g, editor.git_fringe_kind(b, row), y)
+}
+
+// One fringe mark: full-height bar for Added/Modified, a short stub for Removed.
+@(private)
+draw_fringe_mark :: proc(a: ^App, g: Gutter_Layout, kind: model.Git_Fringe_Kind, y: f32) {
+	step := line_step(a)
+	switch kind {
+	case .None:
+	case .Added:
+		color := theme_color(a, "git.fringe.added", shell.Color{0x98, 0xc3, 0x79, 0xff})
+		shell.fill_rect(&a.shell, g.fringe_x, y, FRINGE_BAR_W, step, color)
+	case .Modified:
+		color := theme_color(a, "git.fringe.modified", shell.Color{0xe5, 0xc0, 0x7b, 0xff})
+		shell.fill_rect(&a.shell, g.fringe_x, y, FRINGE_BAR_W, step, color)
+	case .Removed:
+		color := theme_color(a, "git.fringe.removed", shell.Color{0xe0, 0x6c, 0x75, 0xff})
+		shell.fill_rect(&a.shell, g.fringe_x, y, FRINGE_BAR_W, min(step, 4), color)
+	}
+}
+
+// Mixes `fg` halfway into `bg` so line numbers recede behind text when the theme has no token.
+@(private)
+dim_color :: proc(fg, bg: shell.Color) -> shell.Color {
+	return blend_color(bg, fg, 0.5)
+}
+
+// Linear blend: `base*(1-amount) + tint*amount`.
+@(private)
+blend_color :: proc(base, tint: shell.Color, amount: f32) -> shell.Color {
+	t := clamp(amount, 0, 1)
+	lerp :: proc(a, b: u8, t: f32) -> u8 {
+		return u8(f32(a) * (1 - t) + f32(b) * t)
+	}
+	return {lerp(base.r, tint.r, t), lerp(base.g, tint.g, t), lerp(base.b, tint.b, t), 0xff}
+}
+
+// Theme token that must exist (no fallback color).
+@(private)
+optional_theme_color :: proc(a: ^App, token: string) -> (shell.Color, bool) {
+	if c, ok := theme.color(&a.theme, token); ok {
+		return c, true
+	}
+	if rgba, ok := host.theme_color(&a.user, token); ok {
+		return shell.color_from_rgba(rgba), true
+	}
+	return {}, false
+}
+
+// First of `tokens` the theme defines, else `fallback`.
+@(private)
+theme_color_first :: proc(a: ^App, tokens: []string, fallback: shell.Color) -> shell.Color {
+	for token in tokens {
+		if c, ok := optional_theme_color(a, token); ok {
+			return c
+		}
+	}
+	return fallback
+}
+
+// Draws `line` with tabs expanded; unhighlighted bytes use the chrome foreground.
+@(private)
+draw_highlighted_line :: proc(
+	a: ^App,
+	b: ^model.Buffer,
+	line: string,
+	line_start: int,
+	text_x, y: f32,
+	fallback: shell.Color,
+) {
+	draw_line_expanded(a, line, line_start, text_x, y, fallback, b)
+}
+
+@(private)
+draw_plain_line :: proc(a: ^App, line: string, text_x, y: f32, color: shell.Color) {
+	draw_line_expanded(a, line, -1, text_x, y, color, nil)
+}
+
+// Expands tabs/controls, then draws one blit per same-color run (atlas-friendly; far fewer
+// RenderTexture calls than per-cell draws). Plain lines with no controls/tabs are a single blit.
+@(private)
+draw_line_expanded :: proc(
+	a: ^App,
+	line: string,
+	line_start: int,
+	text_x, y: f32,
+	fallback: shell.Color,
+	b: ^model.Buffer,
+) {
+	if len(line) == 0 {
+		return
+	}
+	// Fast path: no tabs/controls and no per-byte highlight → one atlas lookup for the whole line.
+	if b == nil && !line_needs_expand(line) {
+		shell.draw_text(&a.shell, text_x, y, line, fallback)
+		return
+	}
+
+	runs: [dynamic]syntax.Color_Run
+	runs.allocator = context.temp_allocator
+	if b != nil && line_start >= 0 {
+		editor.highlight_color_runs(&a.editor, b, line_start, line_start + len(line), &runs)
+	}
+	run_i := 0
+
+	builder := strings.builder_make(context.temp_allocator)
+	x := text_x
+	display_col := 0
+	run_x := text_x
+	run_color := fallback
+	run_started := false
+	i := 0
+
+	flush_run :: proc(a: ^App, b: ^strings.Builder, run_x, y: f32, color: shell.Color) {
+		if strings.builder_len(b^) == 0 {
+			return
+		}
+		shell.draw_text(&a.shell, run_x, y, strings.to_string(b^), color)
+		strings.builder_reset(b)
+	}
+
+	for i < len(line) {
+		r, size := utf8.decode_rune_in_string(line[i:])
+		if r == utf8.RUNE_ERROR && size == 1 {
+			size = 1
+		}
+		color := fallback
+		if len(runs) > 0 {
+			abs := line_start + i
+			for run_i + 1 < len(runs) && abs >= runs[run_i].end {
+				run_i += 1
+			}
+			if run_i < len(runs) &&
+			   runs[run_i].ok &&
+			   abs >= runs[run_i].start &&
+			   abs < runs[run_i].end {
+				color = shell.color_from_rgba(runs[run_i].rgba)
 			}
 		}
-		x := MARGIN + f32(run_start) * shell.CELL_SIZE
-		if run_has_color {
-			shell.draw_text_colored(&a.shell, x, y, line[run_start:i], run_color)
-		} else {
-			shell.draw_text(&a.shell, x, y, line[run_start:i], fallback)
+		if b != nil && line_start >= 0 && is_bracket(line[i]) && editor.rainbow_parens_enabled(&a.editor) {
+			if depth, ok := editor.paren_depth_at(b, line_start + i); ok {
+				color = rainbow_color(a, depth, color)
+			}
 		}
-		run_start = i
-		run_color, run_has_color = color, has_color
+		if !run_started {
+			run_color = color
+			run_x = x
+			run_started = true
+		} else if color.r != run_color.r ||
+		   color.g != run_color.g ||
+		   color.b != run_color.b ||
+		   color.a != run_color.a {
+			flush_run(a, &builder, run_x, y, run_color)
+			run_color = color
+			run_x = x
+		}
+
+		width: int
+		if r == '\t' {
+			width = TAB_WIDTH - (display_col % TAB_WIDTH)
+			strings.write_string(&builder, tab_spaces(width))
+		} else if r < 0x20 {
+			width = 2
+			strings.write_byte(&builder, '^')
+			strings.write_rune(&builder, rune(u32(r) + 0x40))
+		} else if r == 0x7f {
+			width = 2
+			strings.write_string(&builder, "^?")
+		} else {
+			width = 1
+			strings.write_string(&builder, line[i:i + size])
+		}
+		x += f32(width) * glyph_w(a)
+		display_col += width
+		i += size
 	}
+	flush_run(a, &builder, run_x, y, run_color)
 }
 
 @(private)
+line_needs_expand :: proc(line: string) -> bool {
+	for r in line {
+		if r == '\t' || r < 0x20 || r == 0x7f {
+			return true
+		}
+	}
+	return false
+}
+
+@(private)
+tab_spaces :: proc(width: int) -> string {
+	switch clamp(width, 0, TAB_WIDTH) {
+	case 1:
+		return " "
+	case 2:
+		return "  "
+	case 3:
+		return "   "
+	case 4:
+		return "    "
+	}
+	return ""
+}
+
+// Display column of the byte offset `byte_col` on `line` (tabs expand to TAB_WIDTH).
+@(private)
+byte_col_to_display :: proc(line: string, byte_col: int) -> int {
+	col := 0
+	i := 0
+	limit := clamp(byte_col, 0, len(line))
+	for i < limit {
+		r, size := utf8.decode_rune_in_string(line[i:])
+		if r == utf8.RUNE_ERROR && size == 1 {
+			size = 1
+		}
+		if i + size > limit {
+			break
+		}
+		if r == '\t' {
+			col += TAB_WIDTH - (col % TAB_WIDTH)
+		} else if r < 0x20 || r == 0x7f {
+			col += 2
+		} else {
+			col += 1
+		}
+		i += size
+	}
+	return col
+}
+
+// Single display cell under the caret at `byte_col` (space when the source byte is a tab).
+@(private)
+display_char_at_byte :: proc(line: string, byte_col: int, allocator := context.allocator) -> string {
+	if byte_col < 0 || byte_col >= len(line) {
+		return ""
+	}
+	r, size := utf8.decode_rune_in_string(line[byte_col:])
+	if r == '\t' {
+		return " "
+	}
+	if r < 0x20 {
+		return fmt.aprintf("^%c", rune(u32(r) + 0x40), allocator = allocator)
+	}
+	if r == 0x7f {
+		return "^?"
+	}
+	if r == utf8.RUNE_ERROR && size == 1 {
+		return " "
+	}
+	return strings.clone(line[byte_col:byte_col + size], allocator)
+}
+
+@(private)
+app_clipboard_get_image :: proc(allocator: runtime.Allocator) -> (editor.Clipboard_Image, bool) {
+	data, ok := shell.clipboard_get_image(allocator)
+	if !ok {
+		return {}, false
+	}
+	return editor.Clipboard_Image{name = data.name, mime_type = data.mime_type, data_b64 = data.data_b64}, true
+}
+
 sibling_path :: proc(name: string) -> string {
 	dir, err := os.get_executable_directory(context.allocator)
 	if err != nil {
@@ -294,8 +1551,11 @@ sibling_path :: proc(name: string) -> string {
 	return path
 }
 
-// A theme colour exported by the User Library, or `fallback` without one.
+// Prefers the active TOML theme, then User Library chrome tokens, then `fallback`.
 theme_color :: proc(a: ^App, token: string, fallback: shell.Color) -> shell.Color {
+	if c, ok := theme.color(&a.theme, token); ok {
+		return c
+	}
 	if rgba, ok := host.theme_color(&a.user, token); ok {
 		return shell.color_from_rgba(rgba)
 	}
@@ -310,6 +1570,9 @@ statusline_text :: proc(a: ^App, allocator := context.allocator) -> (left, right
 	for segment in sdk.chrome_statusline(a.user.chrome) {
 		text := segment_text(a, segment)
 		defer delete(text)
+		if len(text) == 0 {
+			continue
+		}
 		out := &left_builder if segment.align == .Left else &right_builder
 		if strings.builder_len(out^) > 0 {
 			strings.write_byte(out, ' ')
@@ -326,6 +1589,12 @@ segment_text :: proc(a: ^App, segment: sdk.Statusline_Segment) -> string {
 	case .Text:
 		return strings.clone(string(segment.text))
 	case .Mode:
+		if prompt, ok := editor.vim_pending_prompt(&a.editor); ok {
+			return strings.clone(prompt)
+		}
+		if reg, recording := editor.macro_recording(&a.editor); recording {
+			return fmt.aprintf("recording @%c", reg)
+		}
 		switch editor.mode(&a.editor) {
 		case .Normal:
 			return strings.clone("NORMAL")
@@ -336,23 +1605,87 @@ segment_text :: proc(a: ^App, segment: sdk.Statusline_Segment) -> string {
 		}
 	case .Buffer_Name:
 		if focused != nil {
+			if editor.buffer_modified(focused) {
+				return strings.concatenate({editor.COD_DIFF_MODIFIED, " ", focused.name})
+			}
 			return strings.clone(focused.name)
 		}
 	case .Cursor_Position:
 		if line, col, ok := editor.cursor(&a.editor); ok {
 			return fmt.aprintf("%d:%d", line + 1, col + 1)
 		}
+	case .Git_Branch:
+		if branch := editor.workspace_branch(&a.editor); len(branch) > 0 {
+			added, removed := editor.fringe_diff_counts(&a.editor)
+			return fmt.aprintf(
+				"%s %s %s %d %s %d",
+				editor.DEV_GIT_BRANCH,
+				branch,
+				editor.COD_ARROW_UP,
+				added,
+				editor.COD_ARROW_DOWN,
+				removed,
+			)
+		}
+	case .Diagnostics:
+		errors, warnings := editor.diagnostic_counts(&a.editor)
+		switch {
+		case errors > 0 && warnings > 0:
+			return fmt.aprintf(
+				"%s %d %s %d",
+				editor.COD_ERROR,
+				errors,
+				editor.COD_WARNING,
+				warnings,
+			)
+		case errors > 0:
+			return fmt.aprintf("%s %d", editor.COD_ERROR, errors)
+		case warnings > 0:
+			return fmt.aprintf("%s %d", editor.COD_WARNING, warnings)
+		}
+	case .Language:
+		if focused != nil && len(focused.language) > 0 {
+			// Rust modeline: filetype glyph alone (name lives in buffer segment).
+			icon := editor.language_icon(focused.language)
+			if len(icon) > 0 {
+				return strings.clone(icon)
+			}
+			return strings.clone(focused.language)
+		}
+	case .Language_Server:
+		if name, ready, ok := editor.focused_language_server(&a.editor); ok {
+			label := name if ready else strings.concatenate({name, "…"}, context.temp_allocator)
+			return strings.concatenate({editor.MD_LSP, " ", label})
+		}
 	}
 	return strings.clone("")
 }
 
+// Colour of a statusline segment: `ui.statusline.<id>` when the theme has it; diagnostics use
+// the diagnostic colours, the rest the statusline foreground.
+@(private)
+segment_color :: proc(a: ^App, segment: sdk.Statusline_Segment, fg: shell.Color) -> shell.Color {
+	if c, ok := optional_theme_color(a, fmt.tprintf("ui.statusline.%s", segment.id)); ok {
+		return c
+	}
+	#partial switch segment.kind {
+	case .Diagnostics:
+		errors, _ := editor.diagnostic_counts(&a.editor)
+		return diagnostic_color(a, .Error if errors > 0 else .Warning)
+	case .Git_Branch:
+		return theme_color(a, "ui.modeline.git.branch", fg)
+	case .Language:
+		return theme_color(a, "oil.file.code", fg)
+	case .Language_Server:
+		return theme_color(a, "ui.acp-dock.accent", fg)
+	}
+	return fg
+}
+
 @(private)
 draw_statusline :: proc(a: ^App) {
-	left, right := statusline_text(a)
-	defer delete(left)
-	defer delete(right)
 	width, height := shell.output_size(&a.shell)
-	bar_height := shell.CELL_SIZE + 4
+	bar_height := line_step(a) + 4
 	y := height - bar_height
 	shell.fill_rect(
 		&a.shell,
@@ -360,10 +1693,99 @@ draw_statusline :: proc(a: ^App) {
 		y,
 		width,
 		bar_height,
-		theme_color(a, "ui.statusline.background", shell.DEFAULT_BACKGROUND),
+		shell.window_surface_color(
+			theme_color(a, "ui.statusline.background", shell.DEFAULT_BACKGROUND),
+			a.settings,
+		),
 	)
+
+	x := MARGIN
+	mode_label := mode_chip_label(a)
+	chip_fg, chip_bg := mode_chip_colors(a)
+	chip_pad := f32(6)
+	chip_w := f32(len(mode_label)) * glyph_w(a) + 2 * chip_pad
+	chip_r := min(a.settings.corner_radius, int(bar_height / 2))
+	shell.fill_rounded_rect(&a.shell, x, y + 1, chip_w, bar_height - 2, chip_r, chip_bg)
+	shell.draw_text(&a.shell, x + chip_pad, y + 2, mode_label, chip_fg)
+	x += chip_w + glyph_w(a)
+
+	// The other segments, each in its own colour: left ones after the mode chip, right ones
+	// right-aligned in order.
 	fg := theme_color(a, "ui.statusline.foreground", shell.DEFAULT_FOREGROUND)
-	shell.draw_text(&a.shell, MARGIN, y + 2, left, fg)
-	right_x := width - MARGIN - f32(len(right)) * shell.CELL_SIZE
-	shell.draw_text(&a.shell, right_x, y + 2, right, fg)
+	gap := 2 * glyph_w(a)
+	Drawn :: struct {
+		text:  string,
+		color: shell.Color,
+	}
+	right_parts := make([dynamic]Drawn, context.temp_allocator)
+	right_w := f32(0)
+	for segment in sdk.chrome_statusline(a.user.chrome) {
+		if segment.kind == .Mode {
+			continue
+		}
+		text := segment_text(a, segment)
+		if len(text) == 0 {
+			delete(text)
+			continue
+		}
+		owned := strings.clone(text, context.temp_allocator)
+		delete(text)
+		color := segment_color(a, segment, fg)
+		if segment.align == .Left {
+			shell.draw_text(&a.shell, x, y + 2, owned, color)
+			x += text_width(a, owned) + gap
+		} else {
+			if len(right_parts) > 0 {
+				right_w += gap
+			}
+			right_w += text_width(a, owned)
+			append(&right_parts, Drawn{owned, color})
+		}
+	}
+	right_x := width - MARGIN - right_w
+	for part in right_parts {
+		shell.draw_text(&a.shell, right_x, y + 2, part.text, part.color)
+		right_x += text_width(a, part.text) + gap
+	}
+}
+
+// Width of `text` in cells of the monospace grid.
+@(private)
+text_width :: proc(a: ^App, text: string) -> f32 {
+	return f32(utf8.rune_count_in_string(text)) * glyph_w(a)
+}
+
+@(private)
+mode_chip_label :: proc(a: ^App) -> string {
+	if prompt, ok := editor.vim_pending_prompt(&a.editor); ok {
+		return prompt
+	}
+	switch editor.mode(&a.editor) {
+	case .Normal:
+		return "NORMAL"
+	case .Insert:
+		return "INSERT"
+	case .Visual:
+		return "VISUAL"
+	}
+	return "NORMAL"
+}
+
+@(private)
+mode_chip_colors :: proc(a: ^App) -> (fg, bg: shell.Color) {
+	fg_token, bg_token: string
+	switch editor.mode(&a.editor) {
+	case .Normal:
+		fg_token = "ui.modeline.mode.normal.foreground"
+		bg_token = "ui.modeline.mode.normal.background"
+	case .Insert:
+		fg_token = "ui.modeline.mode.insert.foreground"
+		bg_token = "ui.modeline.mode.insert.background"
+	case .Visual:
+		fg_token = "ui.modeline.mode.visual.foreground"
+		bg_token = "ui.modeline.mode.visual.background"
+	}
+	fg = theme_color(a, fg_token, shell.DEFAULT_BACKGROUND)
+	bg = theme_color(a, bg_token, theme_color(a, "ui.statusline.mode", shell.DEFAULT_CURSOR))
+	return
 }

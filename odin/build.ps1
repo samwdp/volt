@@ -1,4 +1,4 @@
-# Builds the Odin tree on Windows. Usage: ./build.ps1 [build|run|run-hidden|test|play]
+﻿# Builds the Odin tree on Windows. Usage: ./build.ps1 [build|run|run-hidden|test|play]
 param(
     [ValidateSet('build', 'run', 'run-hidden', 'test', 'play')]
     [string]$Task = 'build'
@@ -19,6 +19,8 @@ $Flags = @(
 
 New-Item -ItemType Directory -Force $Out | Out-Null
 Copy-Item (Join-Path $OdinRoot 'vendor\sdl3\SDL3.dll') $Out -Force
+Copy-Item (Join-Path $OdinRoot 'vendor\sdl3\ttf\SDL3_ttf.dll') $Out -Force
+Copy-Item (Join-Path $OdinRoot 'vendor\sdl3\image\SDL3_image.dll') $Out -Force
 
 function Invoke-Odin {
     & $Odin @args
@@ -42,9 +44,10 @@ function Build-Tree-Sitter {
     if ($LASTEXITCODE -ne 0) { exit $LASTEXITCODE }
 }
 
-# Config, themes, and assets must sit next to (or above) the exe so `./build.ps1 run` is self-contained.
+# Config, themes, assets, and the editable User Source Tree must sit next to the exe so a
+# release install can rebuild plugins (`user/build.ps1` → `user.dll`) and hot-reload them.
 function Copy-Runtime-Tree {
-    foreach ($name in @('config', 'themes', 'assets', 'grammars')) {
+    foreach ($name in @('config', 'themes', 'assets', 'grammars', 'snippets', 'user')) {
         $src = Join-Path $Root $name
         if (Test-Path $src) {
             $dst = Join-Path $Out $name
@@ -52,12 +55,26 @@ function Copy-Runtime-Tree {
             Copy-Item -Recurse $src $dst
         }
     }
-    # Also keep a copy one level up from build/ so settings.odin_root finds odin/config when walking up.
+}
+
+# Windows GUI packaging: no console window, embed assets/logo.ico as the exe icon.
+function Build-Volt-Exe {
+    $Ico = Join-Path $Root 'assets\logo.ico'
+    if (-not (Test-Path $Ico)) {
+        Write-Error "missing Windows icon: $Ico"
+    }
+    # Absolute forward-slash path so windres resolves the ICO regardless of cwd.
+    $IcoPosix = ($Ico -replace '\\', '/')
+    $Rc = Join-Path $Out 'volt-icon.rc'
+    Set-Content -Path $Rc -Value "32512 ICON `"$IcoPosix`"" -Encoding ascii
+    Invoke-Odin build "$Root\volt" "-out:$Out\volt.exe" @Flags `
+        '-subsystem:windows' `
+        "-resource:$Rc"
 }
 
 function Build-All {
     Build-Tree-Sitter
-    Invoke-Odin build "$Root\volt" "-out:$Out\volt.exe" @Flags
+    Build-Volt-Exe
     Build-User-Libraries
     Copy-Runtime-Tree
 }
@@ -69,11 +86,13 @@ switch ($Task) {
     'test' {
         Invoke-Odin test "$Root\libs\buffer" "-out:$Out\buffer_test.exe" @Flags
         Invoke-Odin test "$Root\libs\host" "-out:$Out\host_test.exe" @Flags
+        Invoke-Odin test "$Root\libs\calculator" "-out:$Out\calculator_test.exe" @Flags
     }
     # SDL video state is process-global, so Plays run on one thread.
     'play' {
         Build-Tree-Sitter
         Build-User-Libraries
+        Copy-Runtime-Tree
         Invoke-Odin test "$Root\plays" "-out:$Out\plays.exe" '-define:ODIN_TEST_THREADS=1' @Flags
     }
 }

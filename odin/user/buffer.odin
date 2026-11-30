@@ -18,25 +18,40 @@ buffer_specs := [?]Command_Spec {
 	{"buffer.save", "Write the focused File Buffer to disk", "save"},
 	{"buffer.undo", "Undo the last edit", "undo"},
 	{"buffer.backspace", "Delete the character before the cursor", "insert_backspace"},
+	{"buffer.delete-forward", "Delete the character under the cursor", "insert_delete"},
 	{"buffer.newline", "Insert a line break", "insert_newline"},
 	{"buffer.tab", "Insert a tab", "insert_tab"},
 	{"buffer.cursor-left", "Move the cursor left", "move_left"},
 	{"buffer.cursor-right", "Move the cursor right", "move_right"},
 	{"buffer.cursor-up", "Move the cursor up", "move_up"},
 	{"buffer.cursor-down", "Move the cursor down", "move_down"},
+	{"buffer.page-down", "Move the cursor down one page", "scroll_page_down"},
+	{"buffer.page-up", "Move the cursor up one page", "scroll_page_up"},
+	{"buffer.close", "Close the focused Buffer", "buffer_close"},
+	{"buffer.close-picker", "Pick a Buffer to close", "buffer_close_picker"},
+	{"buffer.toggle_line_wrap", "Toggle soft line wrap on the focused Buffer", "toggle_line_wrap"},
+	{"syntax.install-grammar", "Install (clone and compile) the tree-sitter grammar of this buffer's language", "syntax_install_grammar"},
+	{"syntax.grammars", "Pick a tree-sitter grammar to install or update", "syntax_grammars"},
+	{"syntax.update-grammars", "Fetch and rebuild every installed tree-sitter grammar", "syntax_update_grammars"},
 }
 
 @(private)
 buffer_key_bindings := [?]sdk.Key_Binding {
 	{chord = "ctrl+s", command = "buffer.save", scope = .Workspace, vim_mode = .Any},
-	{chord = "u", command = "buffer.undo", scope = .Workspace, vim_mode = .Normal},
 	{chord = "backspace", command = "buffer.backspace", scope = .Workspace, vim_mode = .Insert},
+	{chord = "delete", command = "buffer.delete-forward", scope = .Workspace, vim_mode = .Insert},
 	{chord = "enter", command = "buffer.newline", scope = .Workspace, vim_mode = .Insert},
 	{chord = "tab", command = "buffer.tab", scope = .Workspace, vim_mode = .Insert},
 	{chord = "left", command = "buffer.cursor-left", scope = .Workspace, vim_mode = .Any},
 	{chord = "right", command = "buffer.cursor-right", scope = .Workspace, vim_mode = .Any},
 	{chord = "up", command = "buffer.cursor-up", scope = .Workspace, vim_mode = .Any},
 	{chord = "down", command = "buffer.cursor-down", scope = .Workspace, vim_mode = .Any},
+	// PageDown/PageUp move one page in every mode, like ctrl+f/ctrl+b. Rust scrolls the view
+	// and leaves the cursor behind; moving the cursor (the view follows through scrolloff)
+	// keeps the two together, so the next key edits what is on screen. The picker and the
+	// Terminal Buffer catch these keys before the keymap, so they keep their own paging.
+	{chord = "pagedown", command = "buffer.page-down", scope = .Workspace, vim_mode = .Any},
+	{chord = "pageup", command = "buffer.page-up", scope = .Workspace, vim_mode = .Any},
 }
 
 @(private)

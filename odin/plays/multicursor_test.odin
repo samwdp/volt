@@ -1,6 +1,7 @@
 package plays
 
 import "core:testing"
+import "libs:editor"
 import "libs:play"
 
 // Types `text` in Insert mode, returns to Normal mode and moves to the top of the Buffer.
@@ -150,4 +151,47 @@ play_multicursor_needs_a_word_under_cursor :: proc(t: ^testing.T) {
 	seed(&p, "  ")
 	play.keys(&p, "gn")
 	play.assert_multicursor_inactive(t, &p)
+}
+
+// Edits at the primary cursor are mirrored at every linked match, as one undo step: change a
+// word with `ciw`, append in Insert, delete with `x`; Escape in Normal leaves the mode.
+@(test)
+play_multicursor_mirrors_edits :: proc(t: ^testing.T) {
+	p, ok := play.open()
+	testing.expect(t, ok, "Play should open the editor")
+	if !ok {
+		return
+	}
+	defer play.close(&p)
+	play.keys(&p, "i")
+	play.type_text(&p, "foo bar\nfoo baz\nxfoo foo")
+	play.chord(&p, "escape")
+	play.keys(&p, "gg")
+	play.flush_keys(&p)
+	play.keys(&p, "0")
+
+	// Seed on `foo`, add every whole-word match (`xfoo` is not one).
+	play.keys(&p, "gN")
+	testing.expect_value(t, editor.multicursor_count(&p.app.editor), 3)
+
+	play.keys(&p, "ciw")
+	play.type_text(&p, "qux")
+	play.chord(&p, "escape")
+	play.assert_buffer_text(t, &p, "qux bar\nqux baz\nxfoo qux")
+	testing.expect_value(t, editor.multicursor_count(&p.app.editor), 3)
+
+	// Append after the word on every cursor, then delete one character on every cursor.
+	play.keys(&p, "a")
+	play.type_text(&p, "!")
+	play.chord(&p, "escape")
+	play.assert_buffer_text(t, &p, "qux! bar\nqux! baz\nxfoo qux!")
+	play.keys(&p, "x")
+	play.assert_buffer_text(t, &p, "qux bar\nqux baz\nxfoo qux")
+
+	// One undo reverts the mirrored `x` everywhere.
+	play.keys(&p, "u")
+	play.assert_buffer_text(t, &p, "qux! bar\nqux! baz\nxfoo qux!")
+
+	play.chord(&p, "escape")
+	testing.expect_value(t, editor.multicursor_count(&p.app.editor), 0)
 }

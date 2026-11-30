@@ -56,6 +56,12 @@ Keymap_Scope :: enum u32 {
 	Snippet,
 	// Active while linked multicursors exist; other chords fall through to Workspace bindings.
 	Multicursor,
+	// Active while the autocomplete overlay is open (Insert only); other chords fall through.
+	Autocomplete,
+	// Active while the hover overlay is open; other chords fall through to Workspace bindings.
+	Hover,
+	// Active while an oil listing (Directory Buffer) is focused; other chords fall through.
+	Oil,
 }
 
 Vim_Mode :: enum u32 {
@@ -110,6 +116,14 @@ Statusline_Kind :: enum u32 {
 	Buffer_Name,
 	// One-based `line:column` of the cursor in the focused Buffer.
 	Cursor_Position,
+	// Git branch of the active Workspace (empty outside a repository).
+	Git_Branch,
+	// Error and warning counts of the focused Buffer (empty when clean).
+	Diagnostics,
+	// Language of the focused Buffer.
+	Language,
+	// The focused Buffer's Language Server, with "…" while it starts.
+	Language_Server,
 }
 
 Statusline_Align :: enum u32 {

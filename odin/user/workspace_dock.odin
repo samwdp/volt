@@ -21,6 +21,7 @@ workspace_dock_key_bindings := [?]sdk.Key_Binding {
 	{chord = "k", command = "workspace.dock.previous", scope = .Workspace_Dock, vim_mode = .Any},
 	{chord = "escape", command = "workspace.dock.leave", scope = .Workspace_Dock, vim_mode = .Any},
 	{chord = "ctrl+l", command = "workspace.dock.leave", scope = .Workspace_Dock, vim_mode = .Any},
+	{chord = "ctrl+d", command = "workspace.delete", scope = .Workspace_Dock, vim_mode = .Any},
 }
 
 @(private)

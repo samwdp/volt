@@ -1,6 +1,7 @@
 package plays
 
 import "core:testing"
+import "libs:editor"
 import "libs:play"
 
 @(test)
@@ -11,6 +12,16 @@ play_scratch_focus :: proc(t: ^testing.T) {
 
 	play.assert_focus_scratch(t, &p)
 	play.assert_buffer_text(t, &p, "")
+}
+
+@(test)
+play_scratch_welcome_matches_rust :: proc(t: ^testing.T) {
+	p, ok := play.open()
+	testing.expect(t, ok, "Play should open the editor")
+	defer play.close(&p)
+
+	editor.seed_scratch_welcome(&p.app.editor)
+	play.assert_buffer_text(t, &p, editor.SCRATCH_WELCOME)
 }
 
 @(test)

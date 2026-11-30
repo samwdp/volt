@@ -6,11 +6,11 @@ import "libs:editor"
 import "libs:model"
 
 // Play helpers for the remaining Builtin Plugins: snippets, multicursor, pane, help, compile,
-// rainbow_parens, show_paren and undotree.
+// rainbow_parens, show_paren, markdown_pretty and undotree.
 
 // Accepts the offered Snippet at `index` and runs one frame. False when it is not offered.
 accept_snippet :: proc(p: ^Play, index: int) -> bool {
-	return editor.accept_snippet(&p.app.editor, index) && app.frame(&p.app)
+	return editor.accept_snippet(&p.app.editor, index) && app.frame(p.app)
 }
 
 assert_snippet_offered :: proc(t: ^testing.T, p: ^Play, index: int, name: string, loc := #caller_location) {
@@ -121,4 +121,9 @@ assert_paren_match :: proc(t: ^testing.T, p: ^Play, at, partner: int, loc := #ca
 assert_paren_state :: proc(t: ^testing.T, p: ^Play, expected: editor.Paren_Match_State, loc := #caller_location) {
 	actual := editor.show_paren_match(&p.app.editor).state
 	testing.expectf(t, actual == expected, "show_paren state: expected %v, got %v", expected, actual, loc = loc)
+}
+
+assert_markdown_pretty :: proc(t: ^testing.T, p: ^Play, enabled: bool, loc := #caller_location) {
+	actual := editor.markdown_pretty_enabled(&p.app.editor)
+	testing.expectf(t, actual == enabled, "markdown_pretty enabled: expected %v, got %v", enabled, actual, loc = loc)
 }

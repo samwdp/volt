@@ -10,6 +10,7 @@ pane_specs := [?]Command_Spec {
 	{"pane.split-vertical", "Split the active Pane vertically", "pane_split_vertical"},
 	{"pane.close", "Close the focused Pane", "pane_close"},
 	{"pane.switch-split", "Swap the focused Pane with the next one", "pane_switch"},
+	{"pane.focus-next", "Focus the next Pane", "pane_focus_next"},
 }
 
 @(private)

@@ -9,7 +9,7 @@ import "user:sdk"
 MAX_HOOK_DEPTH :: 8
 
 // Runs the Plugin command `name`: each of its actions in order. False if no activated package
-// registers it.
+// registers it. `workspace.reload-user-library` also invokes the host reload callback.
 run_command :: proc(e: ^Editor, name: string) -> bool {
 	cmd: host.Registered_Command
 	found := false
@@ -23,14 +23,32 @@ run_command :: proc(e: ^Editor, name: string) -> bool {
 	if !found {
 		return false
 	}
+	e.last_command = cmd.name
 	for action in cmd.actions {
 		run_action(e, action)
+	}
+	if name == "workspace.reload-user-library" && e.reload_user_library != nil {
+		_ = e.reload_user_library(e.reload_user_library_ctx)
 	}
 	return true
 }
 
+set_reload_user_library :: proc(e: ^Editor, cb: proc(data: rawptr) -> bool, ctx: rawptr) {
+	e.reload_user_library = cb
+	e.reload_user_library_ctx = ctx
+}
+
+set_hot_reload_after_compile :: proc(
+	e: ^Editor,
+	cb: proc(data: rawptr, workspace_root: string) -> bool,
+	ctx: rawptr,
+) {
+	e.hot_reload_after_compile = cb
+	e.hot_reload_after_compile_ctx = ctx
+}
+
 // Fires the hook `name` with an optional `detail`: runs every bound command whose detail filter
-// matches.
+// matches. `plugin.reload-user-library` is host-owned and invokes the reload callback.
 emit_hook :: proc(e: ^Editor, name: string, detail: string = "") {
 	if e.hook_depth >= MAX_HOOK_DEPTH {
 		log_message(e, "hook chain too deep, dropped")
@@ -47,6 +65,12 @@ emit_hook :: proc(e: ^Editor, name: string, detail: string = "") {
 		}
 		run_command(e, binding.command_name)
 	}
+	if name == "plugin.reload-user-library" && e.reload_user_library != nil {
+		// Avoid a double reload when run_command already handled workspace.reload-user-library.
+		if e.last_command != "workspace.reload-user-library" {
+			_ = e.reload_user_library(e.reload_user_library_ctx)
+		}
+	}
 }
 
 // Diagnostic messages written by `Log_Message` actions, oldest first.
@@ -54,7 +78,7 @@ messages :: proc(e: ^Editor) -> []string {
 	return e.messages[:]
 }
 
-@(private)
+// Appends a diagnostic line (plugin Log_Message actions and host reload/compile status).
 log_message :: proc(e: ^Editor, message: string) {
 	append(&e.messages, strings.clone(message))
 }
@@ -69,9 +93,16 @@ run_action :: proc(e: ^Editor, action: sdk.Action) {
 	case .Emit_Hook:
 		emit_hook(e, string(action.target), string(action.detail))
 	case .Editor_Action:
+		if git_run_named(e, string(action.target)) {
+			return
+		}
 		editor_action, known := action_from_name(string(action.target))
+		if !known {
+			log_message(e, strings.concatenate({"unknown editor action: ", string(action.target)}, context.temp_allocator))
+			return
+		}
 		focused := model.focused_buffer(&e.model)
-		if !known || focused == nil {
+		if focused == nil {
 			return
 		}
 		apply(e, &focused.text, editor_action)

@@ -2,6 +2,8 @@ package plays
 
 import "core:testing"
 import "libs:play"
+import "libs:settings"
+import "libs:theme"
 
 @(test)
 play_builtin_plugins_load :: proc(t: ^testing.T) {
@@ -89,4 +91,39 @@ play_theme_export :: proc(t: ^testing.T) {
 	play.assert_theme_token(t, &p, "ui.statusline.foreground", 0xd7dde8ff)
 	play.assert_theme_token(t, &p, "ui.cursor", 0x6eaaffff)
 	play.assert_theme_token(t, &p, "ui.current-line", 0x22262eff)
+}
+
+@(test)
+play_font_and_toml_theme_load :: proc(t: ^testing.T) {
+	p, ok := play.open()
+	testing.expect(t, ok, "Play should open through the User Library")
+	defer play.close(&p)
+
+	testing.expect(t, len(p.app.shell.font_path) > 0, "UI font should load from settings")
+	testing.expect(t, p.app.theme.id == "gruvbox-dark", "default TOML theme is gruvbox-dark")
+	testing.expect(t, len(p.app.theme.tokens) > 0, "TOML theme should parse tokens")
+	bg, bg_ok := theme.color(&p.app.theme, "ui.background")
+	testing.expect(t, bg_ok, "ui.background from TOML")
+	// gruvbox-dark pallet.background = #101010
+	testing.expect_value(t, bg.r, u8(0x10))
+	testing.expect_value(t, bg.g, u8(0x10))
+	testing.expect_value(t, bg.b, u8(0x10))
+}
+
+@(test)
+play_global_toml_options_parsed :: proc(t: ^testing.T) {
+	p, ok := play.open()
+	testing.expect(t, ok, "Play should open through the User Library")
+	defer play.close(&p)
+
+	s := p.app.settings
+	testing.expect(t, s.loaded_from != "", "global.toml should be found")
+	testing.expect_value(t, s.font_size, 20)
+	testing.expect_value(t, s.cursor_roundness, 3)
+	testing.expect_value(t, s.corner_radius, 6)
+	testing.expect_value(t, s.window_transparency, settings.Transparency.Mica_Tabbed)
+	testing.expect(t, s.window_opacity > 0 && s.window_opacity <= 1, "opacity in 0..1")
+	testing.expect_value(t, s.scrolloff, 5)
+	testing.expect(t, s.relative_line_numbers, "relative line numbers flag")
+	testing.expect(t, s.acp_chat_rounded, "acp.chat.rounded flag")
 }

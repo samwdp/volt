@@ -6,7 +6,7 @@ import "libs:editor"
 
 // Application Quit: one global teardown of the Process Registry. True once it is empty.
 application_quit :: proc(p: ^Play) -> bool {
-	app.quit(&p.app)
+	app.quit(p.app)
 	return editor.process_count(&p.app.editor) == 0
 }
 
@@ -21,7 +21,7 @@ launch_shared_process :: proc(
 	ok: bool,
 ) {
 	id = editor.launch_shared_process(&p.app.editor, share_key, program, args) or_return
-	ok = app.frame(&p.app)
+	ok = app.frame(p.app)
 	return
 }
 

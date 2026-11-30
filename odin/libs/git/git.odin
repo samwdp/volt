@@ -1,7 +1,8 @@
 // Package git runs git porcelain and turns status/fringe into editor observables.
 package git
 
-import "core:fmt"
+import "core:os"
+import "core:strconv"
 import "core:strings"
 import "libs:model"
 import "libs:process"
@@ -18,69 +19,196 @@ command :: proc(root: string, args: []string, allocator := context.allocator) ->
 	return captured, exit_code == 0
 }
 
+// Like `command`, but returns git's exit code instead of judging it (`diff --no-index` exits 1
+// when files differ). `ran` is false when git could not be started.
+command_code :: proc(root: string, args: []string, allocator := context.allocator) -> (text: string, code: int, ran: bool) {
+	argv := make([dynamic]string, 0, 3 + len(args), context.temp_allocator)
+	if len(root) > 0 {
+		append(&argv, "-C", root)
+	}
+	append(&argv, "--no-pager")
+	append(&argv, ..args)
+	return process.capture("git", argv[:], allocator = allocator)
+}
+
 run :: proc(root: string, args: []string) -> bool {
 	_, ok := command(root, args, context.temp_allocator)
 	return ok
 }
 
-Status :: struct {
+// One changed path from `git status`: its index (staged) and worktree (unstaged) codes.
+Status_Entry :: struct {
+	path:     string,
+	index:    u8,
+	worktree: u8,
+}
+
+// Parsed `git status --porcelain=v1 --branch -z`.
+Repo_Status :: struct {
+	// Current branch; empty when HEAD is detached.
 	branch:    string,
-	unstaged:  [dynamic]string,
+	// Tracking branch from the `## a...b` header; empty when none.
+	upstream:  string,
+	ahead:     int,
+	behind:    int,
+	staged:    [dynamic]Status_Entry,
+	unstaged:  [dynamic]Status_Entry,
 	untracked: [dynamic]string,
 }
 
-parse_status :: proc(text: string, allocator := context.allocator) -> Status {
-	status: Status
+// Parses NUL-separated porcelain v1 output. Strings view `text`.
+parse_status :: proc(text: string, allocator := context.allocator) -> Repo_Status {
+	status: Repo_Status
+	status.staged.allocator = allocator
 	status.unstaged.allocator = allocator
 	status.untracked.allocator = allocator
-	remaining := text
-	for line in strings.split_lines_iterator(&remaining) {
-		if len(line) == 0 {
+	records := strings.split(text, "\x00", context.temp_allocator)
+	for i := 0; i < len(records); i += 1 {
+		record := strings.trim_right(records[i], "\r\n")
+		if strings.has_prefix(record, "## ") {
+			parse_branch_header(&status, record[3:])
 			continue
 		}
-		if strings.has_prefix(line, "## ") {
-			header := line[3:]
-			branch, _, _ := strings.partition(header, "...")
-			status.branch = strings.clone(strings.trim_space(branch), allocator)
+		if len(record) < 4 {
 			continue
 		}
-		if strings.has_prefix(line, "?? ") {
-			append(&status.untracked, strings.clone(line[3:], allocator))
+		x, y, path := record[0], record[1], record[3:]
+		if x == 'R' || x == 'C' {
+			// The rename source follows as its own record.
+			i += 1
+		}
+		if x == '?' {
+			append(&status.untracked, path)
 			continue
 		}
-		if len(line) < 3 {
+		if x == '!' {
 			continue
 		}
-		worktree := line[1]
-		if worktree != ' ' {
-			path := line[3:]
-			append(&status.unstaged, fmt.aprintf("%s %s", status_word(worktree), path, allocator = allocator))
+		if x != ' ' {
+			append(&status.staged, Status_Entry{path, x, y})
+		}
+		if y != ' ' {
+			append(&status.unstaged, Status_Entry{path, x, y})
 		}
 	}
 	return status
 }
 
-format_status :: proc(status: Status, allocator := context.allocator) -> string {
-	b := strings.builder_make(allocator)
-	if len(status.branch) > 0 {
-		fmt.sbprintf(&b, "Head: %s\n", status.branch)
-	}
-	if len(status.unstaged) > 0 {
-		fmt.sbprintf(&b, "Unstaged changes (%d)\n", len(status.unstaged))
-		for entry in status.unstaged {
-			fmt.sbprintf(&b, "%s\n", entry)
+// `main...origin/main [ahead 1, behind 2]`, `No commits yet on main`, `HEAD (no branch)`.
+@(private)
+parse_branch_header :: proc(status: ^Repo_Status, header: string) {
+	h := header
+	for prefix in ([]string{"No commits yet on ", "Initial commit on "}) {
+		if strings.has_prefix(h, prefix) {
+			status.branch = strings.trim_space(h[len(prefix):])
+			return
 		}
 	}
-	if len(status.untracked) > 0 {
-		fmt.sbprintf(&b, "Untracked files (%d)\n", len(status.untracked))
-		for entry in status.untracked {
-			fmt.sbprintf(&b, "untracked %s\n", entry)
+	if strings.has_prefix(h, "HEAD (no branch)") {
+		return
+	}
+	tracking := ""
+	if open := strings.index(h, " ["); open >= 0 {
+		tracking = strings.trim_right(h[open + 2:], "]")
+		h = h[:open]
+	}
+	if dots := strings.index(h, "..."); dots >= 0 {
+		status.upstream = strings.trim_space(h[dots + 3:])
+		h = h[:dots]
+	}
+	status.branch = strings.trim_space(h)
+	for part in strings.split(tracking, ",", context.temp_allocator) {
+		word, _, number := strings.partition(strings.trim_space(part), " ")
+		n, _ := strconv.parse_int(number)
+		switch word {
+		case "ahead":
+			status.ahead = n
+		case "behind":
+			status.behind = n
 		}
 	}
-	if strings.builder_len(b) == 0 {
-		strings.write_string(&b, "Git status clean.\n")
+}
+
+// A commit as `git log --oneline` prints it.
+Log_Entry :: struct {
+	hash:    string,
+	summary: string,
+}
+
+// Parses `git log --oneline`. Strings view `text`.
+parse_log_oneline :: proc(text: string, allocator := context.allocator) -> [dynamic]Log_Entry {
+	entries := make([dynamic]Log_Entry, allocator)
+	for line in strings.split_lines(text, context.temp_allocator) {
+		l := strings.trim_space(line)
+		if len(l) == 0 {
+			continue
+		}
+		hash, _, summary := strings.partition(l, " ")
+		append(&entries, Log_Entry{hash, summary})
 	}
-	return strings.to_string(b)
+	return entries
+}
+
+// A stash as `git stash list` prints it: `stash@{0}` and the rest of the line.
+Stash_Entry :: struct {
+	name:    string,
+	summary: string,
+}
+
+// Parses `git stash list`. Strings view `text`.
+parse_stash_list :: proc(text: string, allocator := context.allocator) -> [dynamic]Stash_Entry {
+	entries := make([dynamic]Stash_Entry, allocator)
+	for line in strings.split_lines(text, context.temp_allocator) {
+		l := strings.trim_space(line)
+		if len(l) == 0 {
+			continue
+		}
+		name, _, summary := strings.partition(l, ": ")
+		append(&entries, Stash_Entry{name, summary})
+	}
+	return entries
+}
+
+// Operations git has stopped in the middle of, judged from marker files in `git_dir`.
+in_progress :: proc(git_dir: string, allocator := context.allocator) -> [dynamic]string {
+	entries := make([dynamic]string, allocator)
+	Marker :: struct {
+		name:  string,
+		dir:   bool,
+		label: string,
+	}
+	markers := [?]Marker {
+		{"MERGE_HEAD", false, "Merge in progress"},
+		{"CHERRY_PICK_HEAD", false, "Cherry-pick in progress"},
+		{"REVERT_HEAD", false, "Revert in progress"},
+		{"rebase-apply", true, "Rebase in progress"},
+		{"rebase-merge", true, "Rebase in progress"},
+		{"BISECT_LOG", false, "Bisect in progress"},
+		{"sequencer", true, "Sequencer in progress"},
+	}
+	for m in markers {
+		path := strings.concatenate({git_dir, "/", m.name}, context.temp_allocator)
+		if (os.is_dir(path) if m.dir else os.is_file(path)) {
+			if len(entries) > 0 && entries[len(entries) - 1] == m.label {
+				continue
+			}
+			append(&entries, m.label)
+		}
+	}
+	return entries
+}
+
+// True for a 7..40 character hex string (an abbreviated or full commit id).
+is_hash :: proc(text: string) -> bool {
+	if len(text) < 7 || len(text) > 40 {
+		return false
+	}
+	for c in text {
+		if !(c >= '0' && c <= '9' || c >= 'a' && c <= 'f' || c >= 'A' && c <= 'F') {
+			return false
+		}
+	}
+	return true
 }
 
 relative_path :: proc(root, path: string, allocator := context.allocator) -> string {
@@ -116,25 +244,6 @@ fringe_from_texts :: proc(
 		apply_hunk(&fringe, line_count, hunk.old_count, hunk.new_start, hunk.new_count)
 	}
 	return fringe
-}
-
-@(private)
-status_word :: proc(code: u8) -> string {
-	switch code {
-	case 'M':
-		return "modified"
-	case 'A':
-		return "added"
-	case 'D':
-		return "deleted"
-	case 'R':
-		return "renamed"
-	case 'C':
-		return "copied"
-	case 'U':
-		return "updated"
-	}
-	return "changed"
 }
 
 @(private)
@@ -199,8 +308,48 @@ line_diff_hunks :: proc(old_lines, new_lines: []string, allocator := context.all
 	return hunks_from_ops(ops, allocator)
 }
 
+// Middle sections bigger than this many LCS cells are reported as one replaced block instead of
+// building the quadratic table (a 10k-line rewrite would otherwise need ~400 MB).
+LCS_MAX_CELLS :: 4_000_000
+
+// Line diff as Equal/Delete/Insert ops in order. Common leading and trailing lines are matched
+// first, so a typical edit runs the LCS only over the few lines that changed.
 @(private)
 lcs_ops :: proc(old_lines, new_lines: []string, allocator := context.allocator) -> []Diff_Op {
+	n := len(old_lines)
+	m := len(new_lines)
+	prefix := 0
+	for prefix < min(n, m) && old_lines[prefix] == new_lines[prefix] {
+		prefix += 1
+	}
+	suffix := 0
+	for suffix < min(n, m) - prefix && old_lines[n - 1 - suffix] == new_lines[m - 1 - suffix] {
+		suffix += 1
+	}
+	mid_old := old_lines[prefix:n - suffix]
+	mid_new := new_lines[prefix:m - suffix]
+	ops := make([dynamic]Diff_Op, 0, n + m, allocator)
+	for _ in 0 ..< prefix {
+		append(&ops, Diff_Op.Equal)
+	}
+	if len(mid_old) * len(mid_new) > LCS_MAX_CELLS {
+		for _ in mid_old {
+			append(&ops, Diff_Op.Delete)
+		}
+		for _ in mid_new {
+			append(&ops, Diff_Op.Insert)
+		}
+	} else {
+		append(&ops, ..lcs_table_ops(mid_old, mid_new, context.temp_allocator))
+	}
+	for _ in 0 ..< suffix {
+		append(&ops, Diff_Op.Equal)
+	}
+	return ops[:]
+}
+
+@(private)
+lcs_table_ops :: proc(old_lines, new_lines: []string, allocator := context.allocator) -> []Diff_Op {
 	n := len(old_lines)
 	m := len(new_lines)
 	dp := make([][]u32, n + 1, context.temp_allocator)

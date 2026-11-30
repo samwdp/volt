@@ -17,11 +17,6 @@ Snippet_State :: struct {
 	current: int,
 }
 
-// Registers the User Library's Snippet Definitions (views into User Library memory).
-set_snippets :: proc(e: ^Editor, snippets: []sdk.Snippet) {
-	e.snippets = snippets
-}
-
 snippet_mode_active :: proc(e: ^Editor) -> bool {
 	focused := model.focused_buffer(&e.model)
 	return focused != nil && snippet_mode_valid(e, focused)
@@ -66,7 +61,7 @@ accept_snippet :: proc(e: ^Editor, index: int) -> bool {
 	if focused == nil || index < 0 || index >= len(matches) {
 		return false
 	}
-	text, points := expand_snippet_body(string(matches[index].body), context.temp_allocator)
+	text, points := expand_snippet_body(snippet_body_at_cursor(e, focused, matches[index]), context.temp_allocator)
 	b := &focused.text
 	start := snippet_prefix_start(b)
 	buffer.delete_range(b, start, b.cursor) or_return

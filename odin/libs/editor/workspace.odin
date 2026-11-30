@@ -1,7 +1,6 @@
 package editor
 
 import "core:os"
-import "core:slice"
 import "core:strings"
 import "libs:buffer"
 import "libs:model"
@@ -81,26 +80,6 @@ open_directory :: proc(e: ^Editor, path: string) -> bool {
 	if err != nil {
 		return false
 	}
-	slice.sort_by(infos, proc(a, b: os.File_Info) -> bool {
-		if (a.type == .Directory) != (b.type == .Directory) {
-			return a.type == .Directory
-		}
-		return strings.compare(a.name, b.name) < 0
-	})
-	listing := strings.builder_make(context.temp_allocator)
-	for info in infos {
-		if strings.has_prefix(info.name, ".") {
-			continue
-		}
-		if strings.builder_len(listing) > 0 {
-			strings.write_byte(&listing, '\n')
-		}
-		strings.write_string(&listing, info.name)
-		if info.type == .Directory {
-			strings.write_byte(&listing, '/')
-		}
-	}
-
 	target: ^model.Buffer
 	for &b in workspace.buffers {
 		if b.kind == .Directory && b.path == normalized {
@@ -113,9 +92,15 @@ open_directory :: proc(e: ^Editor, path: string) -> bool {
 		id := model.create_buffer(&e.model, workspace, name, .Directory)
 		target = model.find_buffer(workspace, id)
 		target.path = strings.clone(normalized, e.model.allocator)
+		target.oil_hidden = e.oil.show_hidden
+		target.oil_sort = e.oil.sort
 	}
-	buffer.load(&target.text, strings.to_string(listing))
+	listing := oil_listing(infos, target.oil_hidden, target.oil_sort)
+	buffer.load(&target.text, listing)
 	buffer.set_cursor(&target.text, 0)
+	delete(target.listing, e.model.allocator)
+	target.listing = strings.clone(listing, e.model.allocator)
+	target.saved_gen = target.text.edit_gen
 	return model.focus_buffer(workspace, target.id)
 }
 
@@ -138,6 +123,7 @@ oil_open_entry :: proc(e: ^Editor) -> bool {
 	if !ok || entry == "" {
 		return false
 	}
+	entry = oil_strip_icon(entry)
 	if strings.has_suffix(entry, "/") {
 		return open_directory(e, join_path(dir, entry[:len(entry) - 1]))
 	}
@@ -165,6 +151,7 @@ oil_open_workspace :: proc(e: ^Editor) -> bool {
 	if !ok {
 		return false
 	}
+	entry = oil_strip_icon(entry)
 	root := dir
 	if strings.has_suffix(entry, "/") {
 		root = join_path(dir, entry[:len(entry) - 1])
@@ -214,4 +201,30 @@ parent_path :: proc(path: string) -> (string, bool) {
 		return path[:3], len(path) > 3
 	}
 	return path[:i], true
+}
+
+// Lists the directory holding `file` and puts the cursor on the file's row.
+oil_open_file_directory :: proc(e: ^Editor, file: string) -> bool {
+	current := model.normalize_path(file, context.temp_allocator)
+	dir, has_parent := parent_path(current)
+	if !has_parent || !open_directory(e, dir) {
+		return false
+	}
+	focused := model.focused_buffer(&e.model)
+	if focused == nil {
+		return true
+	}
+	name := path_base(current)
+	text := buffer.contents(&focused.text, context.temp_allocator)
+	at := 0
+	for line in strings.split_lines(text, context.temp_allocator) {
+		entry := oil_strip_icon(line)
+		entry = strings.trim_right(entry, "/")
+		if entry == name {
+			buffer.set_cursor(&focused.text, at)
+			break
+		}
+		at += len(line) + 1
+	}
+	return true
 }

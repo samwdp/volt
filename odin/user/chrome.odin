@@ -9,6 +9,10 @@ import "user:sdk"
 statusline_segments := [?]sdk.Statusline_Segment {
 	{id = "mode", kind = .Mode, align = .Left},
 	{id = "buffer", kind = .Buffer_Name, align = .Left},
+	{id = "diagnostics", kind = .Diagnostics, align = .Left},
+	{id = "branch", kind = .Git_Branch, align = .Right},
+	{id = "lsp", kind = .Language_Server, align = .Right},
+	{id = "language", kind = .Language, align = .Right},
 	{id = "cursor", kind = .Cursor_Position, align = .Right},
 }
 

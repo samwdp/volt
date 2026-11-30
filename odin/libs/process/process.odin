@@ -2,6 +2,8 @@
 package process
 
 import "base:runtime"
+import "core:os"
+import "core:path/filepath"
 import "core:strings"
 import "core:time"
 import win32 "core:sys/windows"
@@ -161,6 +163,18 @@ launch_terminal :: proc(
 	}
 }
 
+// Resizes a live terminal's ConPTY. No-op / false when the process is not a PTY.
+resize_terminal :: proc(r: ^Process_Registry, id: Owned_Process_Id, cols, rows: int) -> bool {
+	if r == nil {
+		return false
+	}
+	when ODIN_OS != .Windows {
+		return false
+	} else {
+		return resize_pty_windows(r, id, cols, rows)
+	}
+}
+
 // Runs `program` to completion and returns combined stdout/stderr. Not an Owned Process.
 capture :: proc(
 	program: string,
@@ -264,11 +278,12 @@ write :: proc(r: ^Process_Registry, id: Owned_Process_Id, text: string) -> bool 
 }
 
 // Reads protocol stdout without mixing stderr into the byte stream.
-// Stderr is drained and discarded so a noisy child cannot block.
+// Stderr is drained so a noisy child cannot block: appended to `stderr_sink`, else discarded.
 drain_stdout :: proc(
 	r: ^Process_Registry,
 	id: Owned_Process_Id,
 	allocator := context.allocator,
+	stderr_sink: ^[dynamic]u8 = nil,
 ) -> (
 	text: string,
 	ok: bool,
@@ -282,14 +297,15 @@ drain_stdout :: proc(
 	discard: [dynamic]u8
 	discard.allocator = context.temp_allocator
 	defer delete(discard)
+	errors := stderr_sink if stderr_sink != nil else &discard
 	when ODIN_OS == .Windows {
 		read_pipe(entry.stdout, &chunk)
-		read_pipe(entry.stderr, &discard)
+		read_pipe(entry.stderr, errors)
 		if !entry.exited {
 			observe_exit(entry)
 			if entry.exited {
 				read_pipe(entry.stdout, &chunk)
-				read_pipe(entry.stderr, &discard)
+				read_pipe(entry.stderr, errors)
 				close_pipes(entry)
 			}
 		}
@@ -599,14 +615,109 @@ observe_exit :: proc(entry: ^Owned_Process) {
 	}
 }
 
+// Resolves a bare program name on PATH (PATHEXT) plus well-known ACP shims.
+// Caller owns the result when `ok` (temp allocator when called from launch).
+resolve_program :: proc(program: string, allocator := context.allocator) -> (resolved: string, ok: bool) {
+	when ODIN_OS != .Windows {
+		return program, len(program) > 0
+	} else {
+		if len(program) == 0 {
+			return "", false
+		}
+		// Absolute / relative path with separators: use as-is when the file exists.
+		if strings.contains_any(program, "/\\") || (len(program) >= 2 && program[1] == ':') {
+			native, _ := strings.replace_all(program, "/", "\\", context.temp_allocator)
+			if os.exists(native) {
+				return strings.clone(native, allocator), true
+			}
+			return "", false
+		}
+		if found := search_path_program(program, allocator); found != "" {
+			return found, true
+		}
+		// Well-known Cursor Agent shim (GUI apps often miss the user PATH entry).
+		if program == "agent" {
+			if local, found := os.lookup_env("LOCALAPPDATA", context.temp_allocator); found && local != "" {
+				candidate, _ := filepath.join({local, "cursor-agent", "agent.cmd"}, context.temp_allocator)
+				if os.exists(candidate) {
+					return strings.clone(candidate, allocator), true
+				}
+			}
+		}
+		return "", false
+	}
+}
+
+@(private)
+search_path_program :: proc(program: string, allocator := context.allocator) -> string {
+	when ODIN_OS != .Windows {
+		return ""
+	} else {
+		path_env, ok := os.lookup_env("PATH", context.temp_allocator)
+		if !ok || path_env == "" {
+			return ""
+		}
+		pathext, ext_ok := os.lookup_env("PATHEXT", context.temp_allocator)
+		if !ext_ok || pathext == "" {
+			pathext = ".COM;.EXE;.BAT;.CMD"
+		}
+		exts: [dynamic]string
+		exts.allocator = context.temp_allocator
+		// Prefer exact name first, then each PATHEXT suffix.
+		append(&exts, "")
+		for part in strings.split(pathext, ";", context.temp_allocator) {
+			e := strings.trim_space(part)
+			if len(e) == 0 {
+				continue
+			}
+			if e[0] != '.' {
+				e = strings.concatenate({".", e}, context.temp_allocator)
+			}
+			append(&exts, strings.to_upper(e, context.temp_allocator))
+		}
+		for dir in strings.split(path_env, ";", context.temp_allocator) {
+			d := strings.trim_space(dir)
+			if len(d) == 0 {
+				continue
+			}
+			for ext in exts {
+				name := program if ext == "" else strings.concatenate({program, ext}, context.temp_allocator)
+				candidate, _ := filepath.join({d, name}, context.temp_allocator)
+				if os.exists(candidate) {
+					return strings.clone(candidate, allocator)
+				}
+			}
+		}
+		return ""
+	}
+}
+
 @(private)
 launch_windows :: proc(r: ^Process_Registry, spec: Process_Launch) -> (id: Owned_Process_Id, ok: bool) {
 	when ODIN_OS != .Windows {
 		return 0, false
 	} else {
-		argv := make([dynamic]string, 0, 1 + len(spec.args), context.temp_allocator)
-		append(&argv, spec.program)
-		append(&argv, ..spec.args)
+		resolved, resolved_ok := resolve_program(spec.program, context.temp_allocator)
+		if !resolved_ok {
+			return 0, false
+		}
+		program := resolved
+		args := spec.args
+		// Batch files need cmd.exe when stdin/stdout are redirected pipes.
+		lower := strings.to_lower(program, context.temp_allocator)
+		if strings.has_suffix(lower, ".cmd") || strings.has_suffix(lower, ".bat") {
+			wrapped := make([]string, 2 + len(spec.args), context.temp_allocator)
+			wrapped[0] = "/c"
+			wrapped[1] = program
+			for a, i in spec.args {
+				wrapped[2 + i] = a
+			}
+			program = "cmd.exe"
+			args = wrapped
+		}
+		argv := make([dynamic]string, 0, 1 + len(args), context.temp_allocator)
+		append(&argv, program)
+		append(&argv, ..args)
 		line := quote_command(argv[:])
 		defer delete(line)
 

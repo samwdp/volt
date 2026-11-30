@@ -15,6 +15,11 @@ Multicursor_State :: struct {
 	ranges:  [dynamic]int,
 	// Index into `ranges` of the primary cursor.
 	primary: int,
+	// Current length of each linked region (the needle, plus edits made through it).
+	span:    int,
+	// Text and edit generation before the input event being handled (temp memory).
+	snapshot:     string,
+	snapshot_gen: u64,
 	// Column of the primary cursor inside its match.
 	col:     int,
 }
@@ -80,6 +85,7 @@ multicursor_clear :: proc(e: ^Editor) {
 	e.multicursor.needle = ""
 	clear(&e.multicursor.ranges)
 	e.multicursor.primary = 0
+	e.multicursor.span = 0
 }
 
 // Multicursor Mode only lives while its Buffer is focused.
@@ -117,6 +123,7 @@ multicursor_seed :: proc(e: ^Editor, b: ^buffer.Buffer) -> (active, seeded: bool
 	append(&state.ranges, start)
 	state.primary = 0
 	state.col = b.cursor - start
+	state.span = end - start
 	return true, true
 }
 
@@ -190,7 +197,135 @@ word_at :: proc(b: ^buffer.Buffer, offset: int) -> (start, end: int, found: bool
 	return start, end, true
 }
 
-@(private)
 is_word_byte :: proc(c: u8) -> bool {
 	return c == '_' || c >= 'a' && c <= 'z' || c >= 'A' && c <= 'Z' || c >= '0' && c <= '9' || c >= 0x80
+}
+
+// --- Editing ------------------------------------------------------------------------------------
+// Every input event while Multicursor Mode is active is diffed against the text before it. When
+// the single edit it made lies inside the primary cursor's match, the same edit (same relative
+// position, same removed and inserted text) is replayed at every other match, last to first so
+// offsets stay valid, as part of the same undo step. This covers typing, Backspace, `x`, `cw`, …
+// without per-command code. An edit outside the match ends Multicursor Mode.
+
+@(private)
+multicursor_before :: proc(e: ^Editor) {
+	state := &e.multicursor
+	state.snapshot = ""
+	focused := model.focused_buffer(&e.model)
+	if focused == nil || !multicursor_valid(e, focused) {
+		return
+	}
+	state.snapshot = buffer.contents(&focused.text, context.temp_allocator)
+	state.snapshot_gen = focused.text.edit_gen
+	if state.span == 0 {
+		state.span = len(state.needle)
+	}
+}
+
+@(private)
+multicursor_after :: proc(e: ^Editor) {
+	state := &e.multicursor
+	before := state.snapshot
+	state.snapshot = ""
+	focused := model.focused_buffer(&e.model)
+	if len(before) == 0 && state.snapshot_gen == 0 || focused == nil || !multicursor_valid(e, focused) {
+		return
+	}
+	b := &focused.text
+	if b.edit_gen == state.snapshot_gen {
+		return
+	}
+	after := buffer.contents(b, context.temp_allocator)
+	prefix := 0
+	for prefix < len(before) && prefix < len(after) && before[prefix] == after[prefix] {
+		prefix += 1
+	}
+	suffix := 0
+	for suffix < len(before) - prefix && suffix < len(after) - prefix &&
+	    before[len(before) - 1 - suffix] == after[len(after) - 1 - suffix] {
+		suffix += 1
+	}
+	removed := before[prefix:len(before) - suffix]
+	inserted := after[prefix:len(after) - suffix]
+	delta := len(inserted) - len(removed)
+
+	primary_start := state.ranges[state.primary]
+	// Typing at the very end of the match (`a`, `A`) still belongs to it.
+	if prefix < primary_start || prefix + len(removed) > primary_start + state.span {
+		multicursor_clear(e)
+		return
+	}
+	rel := prefix - primary_start
+
+	// Mirror at the other matches, highest offset first. Offsets are pre-edit; those after the
+	// primary edit move by `delta` first.
+	starts := make([]int, len(state.ranges), context.temp_allocator)
+	for start, i in state.ranges {
+		starts[i] = start
+	}
+	sorted := make([dynamic]int, context.temp_allocator)
+	for i in 0 ..< len(starts) {
+		append(&sorted, i)
+	}
+	// Indices by start, descending.
+	for i in 1 ..< len(sorted) {
+		for j := i; j > 0 && starts[sorted[j]] > starts[sorted[j - 1]]; j -= 1 {
+			sorted[j], sorted[j - 1] = sorted[j - 1], sorted[j]
+		}
+	}
+	was_grouping := b.grouping
+	b.grouping = true // join the primary edit's undo group
+	cursor := b.cursor
+	applied := make([]bool, len(starts), context.temp_allocator)
+	applied[state.primary] = true
+	for i in sorted {
+		if i == state.primary {
+			continue
+		}
+		at := starts[i] + rel
+		if starts[i] > primary_start {
+			at += delta
+		}
+		if at < 0 || at + len(removed) > buffer.length(b) {
+			continue
+		}
+		if len(removed) > 0 {
+			existing, _ := buffer.text_slice(b, at, at + len(removed), context.temp_allocator)
+			if existing != removed {
+				continue
+			}
+			buffer.delete_range(b, at, at + len(removed))
+		}
+		if len(inserted) > 0 {
+			buffer.insert(b, at, inserted)
+		}
+		applied[i] = true
+		if at < cursor {
+			cursor += delta
+		}
+	}
+	b.grouping = was_grouping
+	buffer.set_cursor(b, cursor)
+	// New starts: each match moves by `delta` for every applied edit before it.
+	for start, i in starts {
+		shift := 0
+		for other, j in starts {
+			if applied[j] && other < start {
+				shift += delta
+			}
+		}
+		state.ranges[i] = start + shift
+	}
+	state.span += delta
+	state.snapshot_gen = b.edit_gen
+}
+
+// Start offsets of the linked cursors' matches (for drawing secondary carets) and the primary
+// cursor's column inside its match.
+multicursor_carets :: proc(e: ^Editor) -> (starts: []int, primary: int, ok: bool) {
+	if !multicursor_active(e) {
+		return nil, 0, false
+	}
+	return e.multicursor.ranges[:], e.multicursor.primary, true
 }

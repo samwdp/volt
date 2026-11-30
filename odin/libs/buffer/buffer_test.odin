@@ -10,6 +10,18 @@ expect_contents :: proc(t: ^testing.T, b: ^Buffer, expected: string, loc := #cal
 }
 
 @(test)
+load_and_insert_strip_crlf_so_caret_m_never_lands_in_text :: proc(t: ^testing.T) {
+	b: Buffer
+	init(&b)
+	defer destroy(&b)
+
+	load(&b, "alpha\r\n\r\nbeta\r")
+	expect_contents(t, &b, "alpha\n\nbeta\n")
+	testing.expect(t, insert(&b, length(&b), "\r\ngamma"))
+	expect_contents(t, &b, "alpha\n\nbeta\ngamma")
+}
+
+@(test)
 insert_in_middle_moves_gap :: proc(t: ^testing.T) {
 	b: Buffer
 	init(&b)
@@ -119,6 +131,59 @@ line_queries :: proc(t: ^testing.T) {
 }
 
 @(test)
+line_index_tracks_insert_delete_undo :: proc(t: ^testing.T) {
+	b: Buffer
+	init(&b)
+	defer destroy(&b)
+
+	testing.expect_value(t, line_count(&b), 1)
+	testing.expect_value(t, b.edit_gen, 0)
+
+	type_text(&b, "a\nb\nc")
+	testing.expect_value(t, line_count(&b), 3)
+	testing.expect(t, b.edit_gen > 0)
+	testing.expect_value(t, offset_of_line(&b, 1), 2)
+	testing.expect_value(t, offset_of_line(&b, 2), 4)
+
+	testing.expect(t, insert(&b, 2, "X\n"))
+	testing.expect_value(t, line_count(&b), 4)
+	expect_contents(t, &b, "a\nX\nb\nc")
+	testing.expect_value(t, offset_of_line(&b, 1), 2)
+	testing.expect_value(t, offset_of_line(&b, 2), 4)
+	testing.expect_value(t, offset_of_line(&b, 3), 6)
+
+	// Delete "\nX\nb" → "a\nc"
+	testing.expect(t, delete_range(&b, 1, 5))
+	expect_contents(t, &b, "a\nc")
+	testing.expect_value(t, line_count(&b), 2)
+	testing.expect_value(t, offset_of_line(&b, 1), 2)
+
+	testing.expect(t, undo(&b))
+	expect_contents(t, &b, "a\nX\nb\nc")
+	testing.expect_value(t, line_count(&b), 4)
+}
+
+@(test)
+line_index_scales_to_many_lines :: proc(t: ^testing.T) {
+	b: Buffer
+	init(&b)
+	defer destroy(&b)
+
+	N :: 10_000
+	for i in 0 ..< N {
+		testing.expect(t, type_text(&b, "x\n"))
+		_ = i
+	}
+	testing.expect_value(t, line_count(&b), N + 1)
+	testing.expect_value(t, offset_of_line(&b, 0), 0)
+	testing.expect_value(t, offset_of_line(&b, N - 1), 2 * (N - 1))
+	testing.expect_value(t, offset_of_line(&b, N), 2 * N)
+	line, col := line_col(&b, 2 * N)
+	testing.expect_value(t, line, N)
+	testing.expect_value(t, col, 0)
+}
+
+@(test)
 char_steps_skip_utf8_continuations :: proc(t: ^testing.T) {
 	b: Buffer
 	init(&b)
@@ -128,4 +193,50 @@ char_steps_skip_utf8_continuations :: proc(t: ^testing.T) {
 	testing.expect_value(t, next_char(&b, 1), 3)
 	testing.expect_value(t, prev_char(&b, 3), 1)
 	testing.expect_value(t, next_char(&b, 3), 4)
+}
+
+@(test)
+redo_reapplies_undone_groups :: proc(t: ^testing.T) {
+	b: Buffer
+	init(&b)
+	defer destroy(&b)
+
+	testing.expect(t, !redo(&b), "nothing to redo yet")
+	type_text(&b, "hello")
+	begin_group(&b)
+	type_text(&b, " big")
+	type_text(&b, " world")
+	end_group(&b)
+	delete_range(&b, 0, 6)
+	expect_contents(t, &b, "big world")
+
+	undo(&b)
+	undo(&b)
+	expect_contents(t, &b, "hello")
+
+	testing.expect(t, redo(&b))
+	expect_contents(t, &b, "hello big world")
+	testing.expect_value(t, b.cursor, 15)
+	testing.expect(t, redo(&b))
+	expect_contents(t, &b, "big world")
+	testing.expect_value(t, b.cursor, 9)
+	testing.expect(t, !redo(&b), "redo stack is empty")
+
+	// Redone edits are undoable again.
+	testing.expect(t, undo(&b))
+	expect_contents(t, &b, "hello big world")
+}
+
+@(test)
+new_edit_clears_redo :: proc(t: ^testing.T) {
+	b: Buffer
+	init(&b)
+	defer destroy(&b)
+
+	type_text(&b, "a")
+	type_text(&b, "b")
+	undo(&b)
+	type_text(&b, "c")
+	testing.expect(t, !redo(&b), "a new edit discards the redo stack")
+	expect_contents(t, &b, "ac")
 }

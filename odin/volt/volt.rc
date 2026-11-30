@@ -1,0 +1,3 @@
+// Windows PE resources for volt.exe (icon ID 32512 = IDI_APPLICATION).
+// Path is relative to this file; build.ps1 may regenerate an absolute-path copy under build/.
+32512 ICON "..\\assets\\logo.ico"

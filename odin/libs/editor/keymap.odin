@@ -14,6 +14,9 @@ Action :: enum {
 	Move_Up,
 	Move_Down,
 	Line_Start,
+	// `^`: the first non-blank of the line. A separate action (not a flag on Line_Start) so
+	// `0` and `^` stay distinct commands that keymaps and operators (`d^`, `c^`) name directly.
+	Line_First_Non_Blank,
 	Line_End,
 	Word_Next,
 	Word_Prev,
@@ -31,6 +34,7 @@ Action :: enum {
 	Normal_Enter,
 	Visual_Delete,
 	Insert_Backspace,
+	Insert_Delete,
 	Insert_Newline,
 	Insert_Tab,
 	Save,
@@ -40,10 +44,22 @@ Action :: enum {
 	Picker_Prev,
 	Picker_Select,
 	Picker_Close,
+	// Popup Minor Mode: cycle hosted Popup buffers (picker rows when a picker is open).
+	Popup_Next,
+	Popup_Previous,
 	Oil_Open_Directory,
 	Oil_Open_Entry,
 	Oil_Open_Parent,
 	Oil_Open_Workspace,
+	Oil_Toggle_Hidden,
+	Oil_Cycle_Sort,
+	Oil_Toggle_Trash,
+	Oil_Open_External,
+	Oil_Preview,
+	Oil_Open_Vertical_Split,
+	Oil_Open_Horizontal_Split,
+	Oil_Refresh,
+	Oil_Show_Help,
 	Workspace_Next,
 	Workspace_Previous,
 	Workspace_Switch,
@@ -60,6 +76,7 @@ Action :: enum {
 	Acp_Dock_Previous,
 	Acp_Subagent_Next,
 	Acp_Subagent_Previous,
+	Acp_Subagent_Toggle,
 	Snippet_Accept,
 	Snippet_Next,
 	Snippet_Previous,
@@ -72,12 +89,199 @@ Action :: enum {
 	Pane_Split_Vertical,
 	Pane_Close,
 	Pane_Switch,
+	Pane_Focus_Next,
 	Help_Open,
 	Compile_Run,
 	Compile_Rerun,
 	Rainbow_Parens_Toggle,
 	Show_Paren_Toggle,
+	Markdown_Pretty_Toggle,
 	Undo_Tree_Open,
+	// Vim editing (handled in vim_ops.odin).
+	Vim_Noop,
+	Open_Above,
+	Redo,
+	Delete_Char_Before,
+	Delete_Line_End,
+	Change_Line_End,
+	Substitute_Char,
+	Substitute_Line,
+	Yank_Line,
+	Put_After,
+	Put_Before,
+	Enter_Visual_Line,
+	Enter_Visual_Block,
+	Enter_Replace_Mode,
+	Replace_Char,
+	Toggle_Case,
+	Big_Word_Next,
+	Big_Word_Prev,
+	Big_Word_End,
+	Paragraph_Forward,
+	Paragraph_Backward,
+	Sentence_Forward,
+	Sentence_Backward,
+	Match_Pair,
+	Scroll_Page_Down,
+	Scroll_Page_Up,
+	Scroll_Half_Down,
+	Scroll_Half_Up,
+	Scroll_Line_Up,
+	Screen_Top,
+	Screen_Middle,
+	Screen_Bottom,
+	Start_Find_Forward,
+	Start_Find_Backward,
+	Start_Till_Forward,
+	Start_Till_Backward,
+	Repeat_Find_Next,
+	Repeat_Find_Previous,
+	Set_Mark,
+	Goto_Mark,
+	Goto_Mark_Line,
+	Start_Search_Forward,
+	Start_Search_Backward,
+	Search_Word_Forward,
+	Search_Word_Backward,
+	Repeat_Search_Next,
+	Repeat_Search_Previous,
+	Start_Delete_Operator,
+	Start_Change_Operator,
+	Start_Yank_Operator,
+	Start_Format_Operator,
+	Start_Lowercase_Operator,
+	Start_Uppercase_Operator,
+	Start_Toggle_Case_Operator,
+	Word_End_Backward,
+	Word_End_Backward_Big,
+	Visual_Reselect,
+	Quit,
+	Picker_Keybindings,
+	Visual_Yank,
+	Visual_Change,
+	Visual_Put_After,
+	Visual_Put_Before,
+	Visual_Swap_Anchor,
+	Visual_Indent,
+	Visual_Outdent,
+	Visual_Lowercase,
+	Visual_Uppercase,
+	Visual_Toggle_Case,
+	Visual_Join,
+	Visual_Format,
+	Visual_Replace_Char,
+	Visual_Block_Insert,
+	Visual_Block_Append,
+	Visual_Move_Down,
+	Visual_Move_Up,
+	Visual_Toggle_Comment,
+	Start_Inner_Object,
+	Start_Around_Object,
+	Macro_Record,
+	Repeat_Change,
+	Select_Register,
+	Paste_Clipboard,
+	Acp_Send,
+	Toggle_Line_Comment,
+	Lsp_Rename,
+	Lsp_Format,
+	Lsp_Code_Actions,
+	Lsp_Document_Symbols,
+	Lsp_Workspace_Symbols,
+	Lsp_Stop,
+	Syntax_Install_Grammar,
+	Syntax_Grammars,
+	Syntax_Update_Grammars,
+	Debug_Continue,
+	Debug_Stop,
+	Debug_Toggle_Breakpoint,
+	Debug_Step_Over,
+	Debug_Step_In,
+	Debug_Step_Out,
+	Debug_View,
+	Debug_Pause,
+	Debug_Restart,
+	Lsp_Restart,
+	Lsp_Log,
+	Acp_Cancel,
+	Macro_Playback,
+	Center_Current_Line,
+	Current_Line_Top,
+	Current_Line_Bottom,
+	Command_Line,
+	// Commands that used to be vim package stubs (handled in commands.odin).
+	Acp_Dock_Toggle,
+	Acp_New_Session,
+	Acp_Pick_Client,
+	Acp_Pick_Session,
+	Browser_Open,
+	Browser_Open_Buffer,
+	Browser_Url,
+	Browser_Navigate,
+	Browser_Back,
+	Browser_Forward,
+	Browser_Reload,
+	Browser_Focus,
+	Browser_Bookmark_Add,
+	Buffer_Close,
+	Buffer_Close_Picker,
+	Toggle_Line_Wrap,
+	Hover_Toggle,
+	Hover_Focus,
+	Hover_Next,
+	Hover_Previous,
+	Lsp_Definition,
+	Lsp_Diagnostics,
+	Lsp_Implementation,
+	Lsp_References,
+	Lsp_Start,
+	Lsp_Install_Server,
+	Lsp_Install_Picker,
+	Picker_Open_Icon_Fonts,
+	Picker_Open_Themes,
+	Theme_Reload,
+	Picker_Toggle_Popup_Window,
+	Quickfix_Next,
+	Quickfix_Open,
+	Quickfix_Previous,
+	Quickfix_Toggle_Mark,
+	Workspace_Dashboard,
+	Workspace_Delete,
+	Workspace_Mark,
+	Workspace_Marked_1,
+	Workspace_Marked_2,
+	Workspace_Marked_3,
+	Workspace_Marked_4,
+	Workspace_Marks,
+	Workspace_New,
+	Workspace_Save,
+	Workspace_Search,
+	Workspace_Unmark,
+	Workspace_Window_Down,
+	Workspace_Window_Left,
+	Workspace_Window_Right,
+	Workspace_Window_Up,
+	// Overlay and plugin commands (handled in overlays.odin / calculator.odin / acp.odin).
+	Autocomplete_Trigger,
+	Autocomplete_Next,
+	Autocomplete_Previous,
+	Autocomplete_Accept,
+	Autocomplete_Cancel,
+	Autocomplete_Docs,
+	Calculator_Open,
+	Calculator_Evaluate,
+	Calculator_Switch_Pane,
+	Acp_Disconnect,
+	Acp_Focus_Input,
+	Acp_Subagent_Toggle_Overlay,
+	Acp_Section_Next,
+	Acp_Section_Previous,
+	Acp_Permission_Approve,
+	Acp_Permission_Deny,
+	Acp_Cycle_Mode,
+	Acp_Pick_Mode,
+	Acp_Pick_Model,
+	Acp_Complete_Slash,
 }
 
 Modes :: bit_set[Mode]
@@ -177,6 +381,7 @@ Minor_Mode :: enum {
 	// Fallthrough Minor Modes: their own scope wins, other chords reach the Workspace bindings.
 	Snippet,
 	Multicursor,
+	Oil,
 }
 
 // True when a binding of `scope` applies under the active Minor Mode.
@@ -186,7 +391,13 @@ scope_active :: proc(scope: sdk.Keymap_Scope, minor: Minor_Mode) -> bool {
 	case .Global:
 		return true
 	case .Workspace:
-		return minor == .None || minor == .Snippet || minor == .Multicursor
+		// Popup overlays prefer their own chords (Escape, ctrl+n) but Workspace vim still runs
+		// underneath — Rust stacks Popup + Workspace scopes the same way.
+		return minor == .None ||
+			minor == .Snippet ||
+			minor == .Multicursor ||
+			minor == .Oil ||
+			minor == .Popup
 	case .Popup:
 		return minor == .Popup
 	case .Workspace_Dock:
@@ -197,6 +408,14 @@ scope_active :: proc(scope: sdk.Keymap_Scope, minor: Minor_Mode) -> bool {
 		return minor == .Snippet
 	case .Multicursor:
 		return minor == .Multicursor
+	case .Oil:
+		return minor == .Oil
+	case .Autocomplete:
+		// Resolved by `autocomplete_binding` while the overlay is open, never by the minor-mode lookup.
+		return false
+	case .Hover:
+		// Resolved by `hover_binding` while the overlay is open, never by the minor-mode lookup.
+		return false
 	}
 	return false
 }
@@ -224,7 +443,9 @@ sequence_matches :: proc(binding: Binding, seq: []input.Chord) -> bool {
 	return true
 }
 
-// Exact command for the full sequence, preferring fallthrough Minor Mode scopes first.
+// Exact command for the full sequence.
+// Prefer the active Minor Mode's own scope (Popup/Dock/…) over Global, so e.g. Escape
+// closes a picker instead of running a Global `vim.enter-normal` binding.
 lookup_sequence :: proc(
 	keymap: []Binding,
 	mode: Mode,
@@ -244,6 +465,16 @@ lookup_sequence :: proc(
 			}
 		}
 	}
+	if preferred, ok := preferred_scope(minor); ok {
+		for binding in keymap {
+			if binding.scope == preferred &&
+			   mode in binding.modes &&
+			   binding.n == len(seq) &&
+			   sequence_matches(binding, seq) {
+				return binding.command, true
+			}
+		}
+	}
 	for binding in keymap {
 		if binding_active(binding, mode, minor) &&
 		   binding.n == len(seq) &&
@@ -252,6 +483,19 @@ lookup_sequence :: proc(
 		}
 	}
 	return "", false
+}
+
+@(private)
+preferred_scope :: proc(minor: Minor_Mode) -> (sdk.Keymap_Scope, bool) {
+	#partial switch minor {
+	case .Popup:
+		return .Popup, true
+	case .Workspace_Dock:
+		return .Workspace_Dock, true
+	case .Acp_Dock:
+		return .Acp_Dock, true
+	}
+	return {}, false
 }
 
 // True when some active binding continues past `seq` (longer match still possible).
@@ -278,6 +522,8 @@ fallthrough_scope :: proc(minor: Minor_Mode) -> (sdk.Keymap_Scope, bool) {
 		return .Snippet, true
 	case .Multicursor:
 		return .Multicursor, true
+	case .Oil:
+		return .Oil, true
 	}
 	return {}, false
 }
@@ -294,4 +540,23 @@ normalize_chord :: proc(chord: input.Chord) -> input.Chord {
 	}
 	c.mods -= {.Shift}
 	return c
+}
+
+// Picker rows for every key binding: chord, command and where it applies (F7).
+@(private)
+fill_keybinding_rows :: proc(e: ^Editor) {
+	for &b in e.keymap {
+		modes := "any"
+		switch {
+		case b.modes == {.Normal}:
+			modes = "normal"
+		case b.modes == {.Insert}:
+			modes = "insert"
+		case b.modes == {.Visual}:
+			modes = "visual"
+		}
+		scope := strings.to_lower(reflect.enum_string(b.scope), context.temp_allocator)
+		label := picker_own_printf(e, "%-16s %-36s %s, %s", chord_sequence_prompt(b.keys[:b.n]), b.command, modes, scope)
+		append(&e.picker.items, Picker_Row{label = label, command = b.command})
+	}
 }

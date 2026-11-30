@@ -23,7 +23,7 @@ volt_user_chrome :: proc "c" () -> ^sdk.Chrome {
 }
 
 @(private)
-packages: [21]sdk.Package
+packages: [25]sdk.Package
 
 @(private)
 core_actions := [?]sdk.Action{{kind = .Log_Message, target = "Volt User Library loaded"}}
@@ -44,22 +44,10 @@ core_hook_bindings := [?]sdk.Hook_Binding {
 	{hook_name = "user.loaded", subscriber = "user.hello-on-load", command_name = "user.hello"},
 }
 
-@(private)
-lsp_commands: [1]sdk.Command
-
-@(private)
-autocomplete_commands: [1]sdk.Command
-
-@(private)
-hover_commands: [1]sdk.Command
-
 // Pointer fields need runtime addresses, so records are filled on each call (idempotent).
 @(private)
 build_packages :: proc "contextless" () {
 	core_commands[0] = sdk.command("user.hello", "Log a greeting from the User Library", core_actions[:])
-	lsp_commands[0] = sdk.command("lsp.start", "Start the configured Language Server Session", nil)
-	autocomplete_commands[0] = sdk.command("autocomplete.trigger", "Request LSP completions", nil)
-	hover_commands[0] = sdk.command("hover.show", "Request LSP hover information", nil)
 	packages[0] = sdk.make_package(
 		"user-core",
 		"Core User Library package",
@@ -75,14 +63,9 @@ build_packages :: proc "contextless" () {
 	packages[4] = build_oil_package()
 	packages[5] = build_workspace_package()
 	packages[6] = build_workspace_dock_package()
-	packages[7] = sdk.make_package("lsp", "Language Server Session integration", true, lsp_commands[:])
-	packages[8] = sdk.make_package(
-		"autocomplete",
-		"LSP completion integration",
-		true,
-		autocomplete_commands[:],
-	)
-	packages[9] = sdk.make_package("hover", "LSP hover integration", true, hover_commands[:])
+	packages[7] = build_lsp_package()
+	packages[8] = build_autocomplete_package()
+	packages[9] = build_hover_package()
 	packages[10] = build_terminal_package()
 	packages[11] = build_acp_package()
 	packages[12] = build_git_package()
@@ -93,5 +76,9 @@ build_packages :: proc "contextless" () {
 	packages[17] = build_compile_package()
 	packages[18] = build_rainbow_parens_package()
 	packages[19] = build_show_paren_package()
-	packages[20] = build_undotree_package()
+	packages[20] = build_markdown_pretty_package()
+	packages[21] = build_undotree_package()
+	packages[22] = build_browser_package()
+	packages[23] = build_quickfix_package()
+	packages[24] = build_calculator_package()
 }

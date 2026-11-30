@@ -1,5 +1,8 @@
 package host
 
+import "core:os"
+import "core:path/filepath"
+import "core:strings"
 import "core:testing"
 import "user:sdk"
 
@@ -78,4 +81,30 @@ load_missing_library_fails :: proc(t: ^testing.T) {
 	_, is_not_found := err.(Library_Not_Found)
 	testing.expect(t, is_not_found, "missing library should report Library_Not_Found")
 	testing.expect_value(t, len(lib.packages), 0)
+}
+
+@(test)
+stage_user_library_copies_to_unique_paths :: proc(t: ^testing.T) {
+	dir, err := os.make_directory_temp("", "volt-stage-", context.allocator)
+	testing.expect_value(t, err, nil)
+	if err != nil {
+		return
+	}
+	defer os.remove_all(dir)
+
+	src, _ := filepath.join({dir, "user.dll"}, context.allocator)
+	defer delete(src)
+	testing.expect_value(t, os.write_entire_file(src, "dll-bytes"), nil)
+
+	first, ok1 := stage_user_library(src)
+	testing.expect(t, ok1, "first stage should succeed")
+	defer delete(first)
+	second, ok2 := stage_user_library(src)
+	testing.expect(t, ok2, "second stage should succeed")
+	defer delete(second)
+
+	testing.expect(t, first != second, "staged paths must be unique")
+	testing.expect(t, strings.contains(first, STAGE_DIR_NAME), "stage lives under volt-user-hot")
+	testing.expect(t, os.exists(first) && os.exists(second), "both staged copies exist")
+	testing.expect(t, os.exists(src), "build artifact remains")
 }

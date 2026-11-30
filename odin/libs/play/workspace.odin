@@ -53,7 +53,7 @@ fixture_path :: proc(root, rel: string, allocator := context.allocator) -> strin
 
 // Shows the oil listing of `path` in the active Workspace, then runs one frame.
 open_directory :: proc(p: ^Play, path: string) -> bool {
-	return editor.open_directory(&p.app.editor, path) && app.frame(&p.app)
+	return editor.open_directory(&p.app.editor, path) && app.frame(p.app)
 }
 
 assert_focus_directory :: proc(t: ^testing.T, p: ^Play, path: string, loc := #caller_location) {

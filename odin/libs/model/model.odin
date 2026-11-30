@@ -24,6 +24,12 @@ Buffer_Kind :: enum {
 	Acp,
 	// The read-only help text shown in the Popup by the help command.
 	Help,
+	// Calculator Input section: expressions evaluated into the Calculator_Output Buffer.
+	Calculator,
+	// Calculator Output section: results written by `calculator.evaluate`.
+	Calculator_Output,
+	// A web page: its header (URL, title) is text; the page itself is a WebView over the Pane.
+	Browser,
 }
 
 Git_Fringe_Kind :: enum {
@@ -52,10 +58,49 @@ Buffer :: struct {
 	// True once the language grammar parsed this Buffer and `highlights` reflects its text.
 	highlight_active: bool,
 	highlights:       [dynamic]Highlight_Span,
-	// Hash of the text `highlights` was computed from.
-	highlight_hash:   u64,
+	// `text.edit_gen` when `highlights` was last built.
+	highlight_gen:    u64,
 	// Per-line git fringe vs HEAD; empty when the Buffer is not a Project Workspace File.
 	fringe:           [dynamic]Git_Fringe_Kind,
+	// `text.edit_gen` when `fringe` was last built.
+	fringe_gen:       u64,
+	// The file's text at git HEAD (owned), fetched once and reused for every fringe rebuild;
+	// `git_head_known` false means not fetched yet, `git_head_tracked` false means not in HEAD.
+	git_head:         string,
+	git_head_known:   bool,
+	git_head_tracked: bool,
+	// Bracket nesting for rainbow parens: (offset, depth) of every bracket outside strings and
+	// comments, sorted by offset; rebuilt when `text.edit_gen` passes `paren_gen`.
+	paren_depths:     [dynamic][2]int,
+	paren_gen:        u64,
+	paren_valid:      bool,
+	// First visible buffer line; kept within `scrolloff` of the cursor by the editor viewport.
+	scroll_line:      int,
+	// Soft wrap for Scratch/File/Help by default; Picker/Terminal/Directory stay false.
+	line_wrap:        bool,
+	// File Buffer read from a CRLF file: text holds `\n`, saving writes `\r\n` back.
+	crlf:             bool,
+	// `text.edit_gen` when the File Buffer last matched its file (load or save).
+	saved_gen:        u64,
+	// Directory Buffer: the listing as loaded (owned); saving applies the edit against it.
+	listing:          string,
+	// Directory Buffer: dot entries are listed, and the row order.
+	oil_hidden:       bool,
+	oil_sort:         Oil_Sort,
+}
+
+// Row order of an oil listing; directories always come first.
+Oil_Sort :: enum u8 {
+	Name,
+	Name_Desc,
+	// Most recently modified first: what you just touched is at the top.
+	Recent,
+}
+
+// A File Buffer with edits not yet written to its file, or a Directory Buffer with edits not yet
+// applied.
+buffer_dirty :: proc(b: ^Buffer) -> bool {
+	return b != nil && (b.kind == .File || b.kind == .Directory) && b.text.edit_gen != b.saved_gen
 }
 
 Pane :: struct {
@@ -80,12 +125,15 @@ Popup_Kind :: enum {
 }
 
 // Overlay above the Panes. Focused while a Command Stream, picker or terminal is showing.
+// `buffers` holds hosted Buffers (Rust Popup::buffers); `buffer` is the active one.
+// Picker overlays set `buffer` to the picker without clearing `buffers`.
 Popup :: struct {
 	open:    bool,
 	kind:    Popup_Kind,
 	focused: bool,
 	title:   string,
 	buffer:  Buffer_Id,
+	buffers: [dynamic]Buffer_Id,
 }
 
 Workspace :: struct {
@@ -151,13 +199,44 @@ close_workspace :: proc(m: ^EditorModel, index: int) -> bool {
 }
 
 @(private)
+destroy_buffer :: proc(m: ^EditorModel, b: ^Buffer) {
+	buffer.destroy(&b.text)
+	delete(b.name, m.allocator)
+	delete(b.path, m.allocator)
+	delete(b.highlights)
+	delete(b.fringe)
+	delete(b.git_head, m.allocator)
+	delete(b.paren_depths)
+	delete(b.listing, m.allocator)
+}
+
+// Removes Buffer `id` from `w` and frees it. Panes showing it switch to `fallback`; a Popup showing
+// it closes. Pointers into `w.buffers` are invalid afterwards. False for an unknown id.
+remove_buffer :: proc(m: ^EditorModel, w: ^Workspace, id: Buffer_Id, fallback: Buffer_Id) -> bool {
+	if w == nil {
+		return false
+	}
+	for &b, i in w.buffers {
+		if b.id != id {
+			continue
+		}
+		destroy_buffer(m, &b)
+		ordered_remove(&w.buffers, i)
+		for &pane in w.panes {
+			if pane.buffer == id {
+				pane.buffer = fallback
+			}
+		}
+		popup_remove_buffer(w, id)
+		return true
+	}
+	return false
+}
+
+@(private)
 destroy_workspace :: proc(m: ^EditorModel, workspace: ^Workspace) {
 	for &b in workspace.buffers {
-		buffer.destroy(&b.text)
-		delete(b.name, m.allocator)
-		delete(b.path, m.allocator)
-		delete(b.highlights)
-		delete(b.fringe)
+		destroy_buffer(m, &b)
 	}
 	delete(workspace.buffers)
 	delete(workspace.panes)
@@ -166,6 +245,7 @@ destroy_workspace :: proc(m: ^EditorModel, workspace: ^Workspace) {
 	if len(workspace.popup.title) > 0 {
 		delete(workspace.popup.title, m.allocator)
 	}
+	delete(workspace.popup.buffers)
 }
 
 active_workspace :: proc(m: ^EditorModel) -> ^Workspace {
@@ -190,14 +270,24 @@ create_buffer :: proc(
 ) -> Buffer_Id {
 	w.next_buffer += 1
 	b := Buffer {
-		id   = w.next_buffer,
-		name = strings.clone(name, m.allocator),
-		kind = kind,
+		id        = w.next_buffer,
+		name      = strings.clone(name, m.allocator),
+		kind      = kind,
+		line_wrap = default_line_wrap(kind),
 	}
 	buffer.init(&b.text, m.allocator)
 	b.fringe.allocator = m.allocator
 	append(&w.buffers, b)
 	return b.id
+}
+
+@(private)
+default_line_wrap :: proc(kind: Buffer_Kind) -> bool {
+	#partial switch kind {
+	case .Scratch, .File, .Help:
+		return true
+	}
+	return false
 }
 
 // Finds the File Buffer backed by `path`, or nil.
@@ -210,7 +300,8 @@ find_file_buffer :: proc(w: ^Workspace, path: string) -> ^Buffer {
 	return nil
 }
 
-// Opens `id` in the Popup and focuses it. The Pane underneath stays as it was.
+// Opens `id` in the Popup and focuses it. Non-picker kinds append to the hosted list
+// (Rust `open_popup_buffer`); Picker only claims focus/active without wiping hosts.
 open_popup :: proc(
 	m: ^EditorModel,
 	w: ^Workspace,
@@ -221,15 +312,17 @@ open_popup :: proc(
 	if w == nil || find_buffer(w, id) == nil {
 		return false
 	}
+	ensure_popup_buffers(w, m.allocator)
 	if len(w.popup.title) > 0 {
 		delete(w.popup.title, m.allocator)
 	}
-	w.popup = {
-		open    = true,
-		kind    = kind,
-		focused = true,
-		title   = strings.clone(title, m.allocator),
-		buffer  = id,
+	w.popup.open = true
+	w.popup.kind = kind
+	w.popup.focused = true
+	w.popup.title = strings.clone(title, m.allocator)
+	w.popup.buffer = id
+	if kind != .Picker {
+		popup_add_buffer(w, id)
 	}
 	return true
 }
@@ -238,13 +331,92 @@ popup_focused :: proc(w: ^Workspace) -> bool {
 	return w != nil && w.popup.open && w.popup.focused
 }
 
-// Closes the Popup; focus returns to the active Pane. The Popup's Buffer stays in the Workspace.
+// Closes the Popup overlay; hosted Buffers stay in the list for toggle-restore.
 close_popup :: proc(w: ^Workspace) {
 	if w == nil {
 		return
 	}
 	w.popup.open = false
 	w.popup.focused = false
+}
+
+// Cycles the active Popup Buffer. False when the Popup is closed or has no hosts.
+cycle_popup_buffer :: proc(w: ^Workspace, forward: bool) -> bool {
+	if w == nil || !w.popup.open || len(w.popup.buffers) == 0 {
+		return false
+	}
+	n := len(w.popup.buffers)
+	cur := 0
+	for id, i in w.popup.buffers {
+		if id == w.popup.buffer {
+			cur = i
+			break
+		}
+	}
+	next := (cur + 1) % n if forward else (cur + n - 1) % n
+	w.popup.buffer = w.popup.buffers[next]
+	if b := find_buffer(w, w.popup.buffer); b != nil {
+		w.popup.kind = popup_kind_for_buffer(b.kind)
+	}
+	return true
+}
+
+@(private)
+ensure_popup_buffers :: proc(w: ^Workspace, allocator: runtime.Allocator) {
+	if w.popup.buffers.allocator.procedure == nil {
+		w.popup.buffers.allocator = allocator
+	}
+}
+
+@(private)
+popup_add_buffer :: proc(w: ^Workspace, id: Buffer_Id) {
+	for existing in w.popup.buffers {
+		if existing == id {
+			return
+		}
+	}
+	append(&w.popup.buffers, id)
+}
+
+@(private)
+popup_remove_buffer :: proc(w: ^Workspace, id: Buffer_Id) {
+	for existing, i in w.popup.buffers {
+		if existing != id {
+			continue
+		}
+		ordered_remove(&w.popup.buffers, i)
+		if w.popup.buffer == id {
+			if len(w.popup.buffers) == 0 {
+				w.popup.open = false
+				w.popup.focused = false
+				w.popup.buffer = NO_BUFFER
+			} else {
+				idx := min(i, len(w.popup.buffers) - 1)
+				w.popup.buffer = w.popup.buffers[idx]
+				if b := find_buffer(w, w.popup.buffer); b != nil {
+					w.popup.kind = popup_kind_for_buffer(b.kind)
+				}
+			}
+		}
+		return
+	}
+	if w.popup.buffer == id {
+		w.popup.open = false
+		w.popup.focused = false
+		w.popup.buffer = NO_BUFFER
+	}
+}
+
+popup_kind_for_buffer :: proc(kind: Buffer_Kind) -> Popup_Kind {
+	#partial switch kind {
+	case .Terminal:
+		return .Terminal
+	case .Help:
+		return .Help
+	case .Picker:
+		return .Picker
+	}
+	return .Command_Stream
 }
 
 // Shows the buffer in the workspace's active Pane.
@@ -293,6 +465,7 @@ make_workspace :: proc(m: ^EditorModel, name: string, is_default: bool) -> Works
 	m.next_workspace += 1
 	w.buffers.allocator = m.allocator
 	w.panes.allocator = m.allocator
+	w.popup.buffers.allocator = m.allocator
 	append(&w.panes, Pane{})
 	return w
 }

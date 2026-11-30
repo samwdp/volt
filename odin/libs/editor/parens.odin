@@ -1,5 +1,6 @@
 package editor
 
+import "core:strings"
 import "libs:buffer"
 import "libs:model"
 
@@ -45,29 +46,78 @@ rainbow_depth :: proc(e: ^Editor, offset: int) -> (depth: int, ok: bool) {
 	if focused == nil || e.rainbow_parens_off {
 		return 0, false
 	}
-	b := &focused.text
-	if offset < 0 || offset >= buffer.length(b) || !is_delimiter(buffer.byte_at(b, offset)) {
-		return 0, false
-	}
-	stack := make([dynamic]u8, context.temp_allocator)
-	for i in 0 ..< buffer.length(b) {
-		c := buffer.byte_at(b, i)
-		switch {
-		case is_opener(c):
-			if i == offset {
-				return len(stack), true
-			}
-			append(&stack, c)
-		case is_delimiter(c):
-			if len(stack) > 0 && pair_of(stack[len(stack) - 1]) == c {
-				pop(&stack)
-			}
-			if i == offset {
-				return len(stack), true
-			}
+	return paren_depth_at(focused, offset)
+}
+
+// Depth of the bracket at `offset` in `b` from its cached scan (no rainbow toggle check).
+paren_depth_at :: proc(b: ^model.Buffer, offset: int) -> (depth: int, ok: bool) {
+	ensure_paren_depths(b)
+	items := b.paren_depths[:]
+	lo, hi := 0, len(items)
+	for lo < hi {
+		mid := (lo + hi) / 2
+		if items[mid][0] < offset {
+			lo = mid + 1
+		} else {
+			hi = mid
 		}
 	}
+	if lo < len(items) && items[lo][0] == offset {
+		return items[lo][1], true
+	}
 	return 0, false
+}
+
+// One pass over the text per edit: brackets inside string or comment highlight spans are skipped,
+// so `"("` in a string does not shift every colour after it.
+@(private)
+ensure_paren_depths :: proc(b: ^model.Buffer) {
+	if b.paren_valid && b.paren_gen == b.text.edit_gen {
+		return
+	}
+	b.paren_valid = true
+	b.paren_gen = b.text.edit_gen
+	if b.paren_depths.allocator.procedure == nil {
+		b.paren_depths.allocator = b.text.allocator
+	}
+	clear(&b.paren_depths)
+	text := buffer.contents(&b.text, context.temp_allocator)
+	spans := b.highlights[:] if b.highlight_active else nil
+	span_i := 0
+	stack := make([dynamic]u8, context.temp_allocator)
+	for i in 0 ..< len(text) {
+		c := text[i]
+		if !is_delimiter(c) {
+			continue
+		}
+		for span_i < len(spans) && spans[span_i].end <= i {
+			span_i += 1
+		}
+		if in_string_or_comment(spans, span_i, i) {
+			continue
+		}
+		switch {
+		case is_opener(c):
+			append(&b.paren_depths, [2]int{i, len(stack)})
+			append(&stack, c)
+		case len(stack) > 0 && pair_of(stack[len(stack) - 1]) == c:
+			pop(&stack)
+			append(&b.paren_depths, [2]int{i, len(stack)})
+		}
+	}
+}
+
+// Whether a string/comment span starting at or after index `from` (spans sorted by start) covers `at`.
+@(private)
+in_string_or_comment :: proc(spans: []model.Highlight_Span, from, at: int) -> bool {
+	for j := from; j < len(spans) && spans[j].start <= at; j += 1 {
+		span := spans[j]
+		if at >= span.start && at < span.end &&
+		   (strings.has_prefix(span.token, "syntax.string") || strings.has_prefix(span.token, "syntax.comment")) {
+			return true
+		}
+	}
+	return false
 }
 
 // The delimiter at the cursor (else the one just before it) and its partner. State is `.None`

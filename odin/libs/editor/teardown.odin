@@ -1,9 +1,8 @@
 package editor
 
-import "clients:acp_client"
-import "clients:lsp_client"
 import "libs:model"
 import "libs:process"
+import "libs:pty"
 
 // Process Launch of an Owned Process under a Share Key, tagged to the active Workspace.
 // A live Owned Process with the same Share Key is joined instead of started again; it dies
@@ -43,34 +42,33 @@ close_workspace :: proc(e: ^Editor, index: int) -> bool {
 	tag := process.Workspace_Tag(int(id))
 	was_active := index == e.model.window.active_workspace
 
-	lsp_tagged := process.tagged(&e.processes, e.lsp.process_id, tag)
 	terminal_tagged := e.terminal.open && process.tagged(&e.processes, e.terminal.process, tag)
 	stream_tagged := e.stream.open && process.tagged(&e.processes, e.stream.process, tag)
 
 	process.close_workspace(&e.processes, tag)
 
-	if lsp_tagged {
-		// A Share Key survivor keeps running for its other Workspaces: free the session only.
-		if owned_process_running(e, e.lsp.process_id) {
-			e.lsp.process_id = 0
-		}
-		lsp_client.destroy(&e.lsp)
-	}
+	lsp_stop_workspace(e, id)
 	if terminal_tagged {
-		e.terminal = {}
+		pty.destroy_terminal(&e.terminal)
 	}
 	if stream_tagged {
 		e.stream = {}
 	}
 	if e.picker.open {
+		clear(&e.picker.items)
 		clear(&e.picker.rows)
+		delete(e.picker.query)
+		e.picker.query = ""
 		e.picker.open = false
 	}
+	delete(e.picker.restore_title)
+	e.picker.restore_title = ""
+	e.picker.restore_active = false
 	for i := len(e.acp_sessions) - 1; i >= 0; i -= 1 {
 		if e.acp_sessions[i].workspace != id {
 			continue
 		}
-		acp_client.destroy(&e.acp_sessions[i].client)
+		acp_session_release(e, &e.acp_sessions[i])
 		ordered_remove(&e.acp_sessions, i)
 		if i < e.acp_dock.active {
 			e.acp_dock.active -= 1
@@ -83,8 +81,10 @@ close_workspace :: proc(e: ^Editor, index: int) -> bool {
 
 	if was_active {
 		e.vim.mode = .Normal
-		e.vim.pending = {}
-		e.vim.pending_count = 0
+		e.vim.replace_mode = false
+		e.vim.visual_linewise = false
+		e.vim.visual_block = false
+		reset_vim_pending(e)
 	}
 	return model.close_workspace(&e.model, index)
 }
@@ -92,13 +92,13 @@ close_workspace :: proc(e: ^Editor, index: int) -> bool {
 // Application Quit: one global teardown of the Process Registry (not a loop of Workspace Closes),
 // then drops every session that referenced those processes. Safe to run more than once.
 quit :: proc(e: ^Editor) {
+	lsp_stop_workspace(e, 0, all = true)
 	process.quit(&e.processes)
-	lsp_client.destroy(&e.lsp)
 	for &session in e.acp_sessions {
-		acp_client.destroy(&session.client)
+		acp_session_release(e, &session)
 	}
 	clear(&e.acp_sessions)
 	e.acp_dock = {}
-	e.terminal = {}
+	pty.destroy_terminal(&e.terminal)
 	e.stream = {}
 }

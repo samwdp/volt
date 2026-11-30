@@ -12,7 +12,17 @@ play_remaining_must_plugins_load_from_user_library :: proc(t: ^testing.T) {
 	testing.expect(t, ok, "Play should open through the User Library")
 	defer play.close(&p)
 
-	for name in ([?]string{"snippets", "multicursor", "pane", "help", "compile", "rainbow_parens", "show_paren", "undotree"}) {
+	for name in ([?]string {
+			"snippets",
+			"multicursor",
+			"pane",
+			"help",
+			"compile",
+			"rainbow_parens",
+			"show_paren",
+			"markdown_pretty",
+			"undotree",
+		}) {
 		play.assert_package_active(t, &p, name)
 	}
 	for command in ([?]string {
@@ -26,6 +36,7 @@ play_remaining_must_plugins_load_from_user_library :: proc(t: ^testing.T) {
 			"workspace.reload-user-library",
 			"rainbow.parens.toggle",
 			"show-paren.toggle",
+			"markdown.pretty.toggle",
 			"undo-tree.open",
 		}) {
 		play.assert_command_registered(t, &p, command)
@@ -55,7 +66,7 @@ play_pane_split_close_and_switch :: proc(t: ^testing.T) {
 	play.assert_pane_buffer(t, &p, 1, "pane_split.txt")
 
 	// Show another Buffer in the new Pane through the Buffer picker.
-	play.chord(&p, "ctrl+b")
+	play.chord(&p, "f4")
 	testing.expect(t, play.picker_select_label(&p, "*scratch*"), "scratch row should be reachable")
 	play.chord(&p, "enter")
 	play.assert_pane_buffer(t, &p, 0, "pane_split.txt")
@@ -68,9 +79,9 @@ play_pane_split_close_and_switch :: proc(t: ^testing.T) {
 	play.assert_pane_layout(t, &p, 2, 0, .Vertical)
 	play.assert_focus_scratch(t, &p)
 
+	// Two Panes at most (as in Rust): another split changes nothing.
 	play.run_command(&p, "pane.split-horizontal")
-	play.assert_pane_layout(t, &p, 3, 2, .Horizontal)
-	play.run_command(&p, "pane.close")
+	play.assert_pane_layout(t, &p, 2, 0, .Vertical)
 	play.run_command(&p, "pane.close")
 	play.assert_pane_layout(t, &p, 1, 0, .None)
 }
@@ -246,6 +257,8 @@ play_compile_without_build_marker_reports_and_does_not_open_popup :: proc(t: ^te
 	play.open_project_workspace(&p, root)
 	play.run_command(&p, "workspace.compile")
 	play.assert_popup_closed(t, &p)
-	// The reload command only emits a hook nothing subscribes to.
+	before := strings.clone(p.app.last_staged_user_library)
+	defer delete(before)
 	testing.expect(t, play.run_command(&p, "workspace.reload-user-library"), "reload command should run")
+	testing.expect(t, p.app.last_staged_user_library != before, "reload should stage a fresh User Library copy")
 }

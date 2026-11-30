@@ -30,14 +30,14 @@ start_fixture_acp_agent :: proc(p: ^Play, label: string) -> (id: editor.Owned_Pr
 		[]string{"-NoProfile", "-ExecutionPolicy", "Bypass", "-File", script},
 		cwd,
 	) or_return
-	ok = app.frame(&p.app)
+	ok = app.frame(p.app)
 	return
 }
 
 wait_for_acp_text :: proc(p: ^Play, text: string, timeout: time.Duration) -> bool {
 	start := time.now()
 	for time.since(start) < timeout {
-		if !app.frame(&p.app) {
+		if !app.frame(p.app) {
 			return false
 		}
 		focused := editor.focused_buffer(&p.app.editor)

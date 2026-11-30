@@ -1,0 +1,1084 @@
+rust=333 odin_bindings=96 odin_cmds=80 status={'missing': 240, 'wrong_target': 33, 'exact': 35, 'partial': 25}
+
+=== LEADER Space (43) ===
+  missing       'Space W'                workspace.save                             Workspace/Normal @user/vim.rs:1009 CMD_GAP
+  missing       'Space a a'              acp.pick-client                            Workspace/Normal @user/vim.rs:1015 CMD_GAP
+  missing       'Space a d'              acp.dock.toggle                            Workspace/Normal @user/vim.rs:1018 CMD_GAP
+  missing       'Space a n'              acp.new-session                            Workspace/Normal @user/vim.rs:1016 CMD_GAP
+  missing       'Space a p'              acp.pick-session                           Workspace/Normal @user/vim.rs:1017 CMD_GAP
+  partial       'Space b b'              picker.open-buffers                        Workspace/Normal @user/vim.rs:1020 | odin picker.buffers@odin/user/vim.odin:71 (renamed->picker.buffers)
+  missing       'Space b k'              buffer.close-picker                        Workspace/Normal @user/vim.rs:1023 CMD_GAP
+  missing       'Space d b'              buffer.close                               Workspace/Normal @user/vim.rs:1022 CMD_GAP
+  missing       'Space d w'              pane.close                                 Workspace/Normal @user/vim.rs:1021
+  missing       'Space f n'              picker.open-icon-fonts                     Workspace/Normal @user/vim.rs:1026 CMD_GAP
+  missing       'Space f w'              browser.open-buffer                        Workspace/Normal @user/vim.rs:1052 CMD_GAP
+  partial       'Space g s'              git.status-open                            Workspace/Normal @user/vim.rs:1025 | odin git.status@odin/user/vim.odin:70 (renamed->git.status)
+  missing       'Space i b'              issues.open-board                          Workspace/Normal @user/issues.rs:101 CMD_GAP
+  missing       'Space i c'              issues.create                              Workspace/Normal @user/issues.rs:107 CMD_GAP
+  missing       'Space i f'              issues.open-from-ref                       Workspace/Normal @user/issues.rs:117 CMD_GAP
+  missing       'Space i j'              issues.jump-refs                           Workspace/Normal @user/issues.rs:123 CMD_GAP
+  missing       'Space i o'              issues.activate-line                       Workspace/Normal @user/issues.rs:111 CMD_GAP
+  missing       'Space i p'              issues.place                               Workspace/Normal @user/issues.rs:129 CMD_GAP
+  missing       'Space i s'              issues.scan                                Workspace/Normal @user/issues.rs:109 CMD_GAP
+  missing       'Space m p'              markdown.pretty.toggle                     Workspace/Normal @user/lang/markdown.rs:57 CMD_GAP
+  missing       'Space o T'              terminal.popup                             Workspace/Normal @user/vim.rs:1050
+  missing       'Space o b'              browser.open                               Workspace/Normal @user/vim.rs:1048 CMD_GAP
+  missing       'Space o p'              picker.toggle-popup-window                 Workspace/Normal @user/vim.rs:1043 CMD_GAP
+  partial       'Space o t'              terminal.open                              Workspace/Normal @user/vim.rs:1049 | odin terminal.popup@odin/user/vim.odin:74 (renamed->terminal.popup)
+  missing       'Space o u'              browser.url                                Workspace/Normal @user/vim.rs:1051 CMD_GAP
+  missing       'Space p d'              workspace.dashboard                        Workspace/Normal @user/vim.rs:1040 CMD_GAP
+  missing       'Space p k'              workspace.delete                           Workspace/Normal @user/vim.rs:1041 CMD_GAP
+  missing       'Space p n'              workspace.new                              Workspace/Normal @user/vim.rs:1038 CMD_GAP
+  exact         'Space p s'              workspace.switch                           Workspace/Normal @user/vim.rs:1039 | odin workspace.switch@odin/user/vim.odin:72
+  missing       'Space q m'              quickfix.toggle-mark                       Popup/Normal @user/vim.rs:1053 CMD_GAP
+  missing       'Space q o'              quickfix.open                              Workspace/Normal @user/vim.rs:1036 CMD_GAP
+  exact         'Space r p'              rainbow.parens.toggle                      Workspace/Normal @user/rainbow_parens.rs:38 | odin rainbow.parens.toggle@odin/user/vim.odin:75
+  missing       'Space s d'              lsp.diagnostics                            Workspace/Normal @user/vim.rs:1031 CMD_GAP
+  missing       'Space s g'              workspace.search                           Workspace/Normal @user/vim.rs:1032 CMD_GAP
+  exact         'Space s p'              show-paren.toggle                          Workspace/Normal @user/show_paren.rs:38 | odin show-paren.toggle@odin/user/vim.odin:76
+  missing       'Space t b'              dap.toggle-breakpoint                      Workspace/Any @user/dap.rs:350 CMD_GAP
+  exact         'Space t d'              workspace.dock.toggle                      Workspace/Normal @user/vim.rs:1008 | odin workspace.dock.toggle@odin/user/vim.odin:73
+  exact         'Space w'                buffer.save                                Workspace/Normal @user/vim.rs:1002 | odin buffer.save@odin/user/vim.odin:69
+  missing       'Space w +'              workspace.mark                             Workspace/Normal @user/vim.rs:1005 CMD_GAP
+  missing       'Space w -'              workspace.unmark                           Workspace/Normal @user/vim.rs:1006 CMD_GAP
+  missing       'Space w m'              workspace.marks                            Workspace/Normal @user/vim.rs:1007 CMD_GAP
+  missing       'Space w n'              workspace.next                             Workspace/Normal @user/vim.rs:1003
+  missing       'Space w p'              workspace.previous                         Workspace/Normal @user/vim.rs:1004
+
+=== Ctrl+ (66) ===
+  missing       'Ctrl+-'                 image.zoom-out                             Workspace/Any @user/image.rs:47 CMD_GAP
+  partial       'Ctrl+.'                 workspace.list-files                       Global/Normal @user/vim.rs:812 | odin workspace.list-files@odin/user/workspace.odin:23 (mode differ Odin Any vs Rust Normal)
+  missing       'Ctrl+0'                 image.zoom-reset                           Workspace/Any @user/image.rs:52 CMD_GAP
+  missing       'Ctrl+='                 image.zoom-in                              Workspace/Any @user/image.rs:46 CMD_GAP
+  missing       'Ctrl+Enter'             browser.navigate                           Workspace/Insert @user/browser.rs:165 CMD_GAP
+  missing       'Ctrl+Enter'             db.submit-connect                          Popup/Insert @user/db.rs:289 CMD_GAP
+  missing       'Ctrl+Enter'             interactive.input-submit                   Workspace/Insert @user/interactive.rs:41 CMD_GAP
+  missing       'Ctrl+Space'             autocomplete.trigger                       Global/Insert @user/autocomplete.rs:181
+  missing       'Ctrl+Space'             lsp.code-actions                           Workspace/Normal @user/lsp.rs:446 CMD_GAP
+  missing       'Ctrl+Tab'               acp.switch-pane                            Workspace/Any @user/acp.rs:235 CMD_GAP
+  missing       'Ctrl+Tab'               calculator.switch-pane                     Workspace/Any @user/calculator.rs:73 CMD_GAP
+  missing       'Ctrl+Tab'               db.switch-pane                             Workspace/Any @user/db.rs:324 CMD_GAP
+  missing       'Ctrl+\\\\'              oil.open-vertical-split                    OilBuffer/Normal @user/sdk/src/lib.rs:3051 CMD_GAP
+  missing       'Ctrl+`'                 terminal.open                              Global/Any @user/terminal.rs:62
+  wrong_target  'Ctrl+b'                 vim.scroll-page-up                         Workspace/Normal @user/vim.rs:746 | odin picker.buffers@odin/user/picker.odin:21 CMD_GAP (same chord+scope Odin->picker.buffers mode=Any)
+  wrong_target  'Ctrl+b'                 vim.scroll-page-up                         Workspace/Visual @user/vim.rs:932 | odin picker.buffers@odin/user/picker.odin:21 CMD_GAP (same chord+scope Odin->picker.buffers mode=Any)
+  missing       'Ctrl+c'                 oil.close                                  OilBuffer/Normal @user/sdk/src/lib.rs:3051 CMD_GAP
+  missing       'Ctrl+c Ctrl+c'          calculator.evaluate                        Workspace/Any @user/calculator.rs:68 CMD_GAP
+  missing       'Ctrl+c Ctrl+c'          db.execute-sql                             Workspace/Any @user/db.rs:293 CMD_GAP
+  missing       'Ctrl+c Ctrl+c'          image.toggle-mode                          Workspace/Any @user/image.rs:57 CMD_GAP
+  missing       'Ctrl+d'                 browser.dock.close                         BrowserDock/Any @user/browser.rs:176 CMD_GAP
+  missing       'Ctrl+d'                 vim.center-current-line                    Workspace/Normal @user/vim.rs:730 CMD_GAP
+  missing       'Ctrl+d'                 vim.center-current-line                    Workspace/Visual @user/vim.rs:917 CMD_GAP
+  missing       'Ctrl+d'                 vim.scroll-half-page-down                  Workspace/Normal @user/vim.rs:730 CMD_GAP
+  missing       'Ctrl+d'                 vim.scroll-half-page-down                  Workspace/Visual @user/vim.rs:917 CMD_GAP
+  missing       'Ctrl+d'                 workspace.delete                           WorkspaceDock/Any @user/workspace_dock.rs:54 CMD_GAP
+  missing       'Ctrl+e'                 workspace.marked-2                         Workspace/Any @user/vim.rs:1011 CMD_GAP
+  missing       'Ctrl+f'                 vim.scroll-page-down                       Workspace/Normal @user/vim.rs:741 CMD_GAP
+  missing       'Ctrl+f'                 vim.scroll-page-down                       Workspace/Visual @user/vim.rs:927 CMD_GAP
+  missing       'Ctrl+h'                 workspace.window-left                      Popup/Normal @user/vim.rs:796 CMD_GAP
+  wrong_target  'Ctrl+h'                 workspace.window-left                      Workspace/Normal @user/vim.rs:775 | odin workspace.dock.focus@odin/user/workspace_dock.odin:19 CMD_GAP (Odin->workspace.dock.focus)
+  missing       'Ctrl+i'                 workspace.marked-4                         Workspace/Any @user/vim.rs:1013 CMD_GAP
+  missing       'Ctrl+j'                 workspace.window-down                      Popup/Normal @user/vim.rs:797 CMD_GAP
+  missing       'Ctrl+j'                 workspace.window-down                      Workspace/Normal @user/vim.rs:780 CMD_GAP
+  missing       'Ctrl+k'                 workspace.window-up                        Popup/Normal @user/vim.rs:798 CMD_GAP
+  missing       'Ctrl+k'                 workspace.window-up                        Workspace/Normal @user/vim.rs:785 CMD_GAP
+  wrong_target  'Ctrl+l'                 interactive.input-clear                    Workspace/Insert @user/interactive.rs:47 | odin acp.dock.focus@odin/user/acp.odin:18 CMD_GAP (same chord+scope Odin->acp.dock.focus mode=Normal)
+  missing       'Ctrl+l'                 oil.refresh                                OilBuffer/Normal @user/sdk/src/lib.rs:3051 CMD_GAP
+  missing       'Ctrl+l'                 workspace.window-right                     Popup/Normal @user/vim.rs:799 CMD_GAP
+  wrong_target  'Ctrl+l'                 workspace.window-right                     Workspace/Normal @user/vim.rs:790 | odin acp.dock.focus@odin/user/acp.odin:18 CMD_GAP (Odin->acp.dock.focus)
+  missing       'Ctrl+m'                 acp.pick-model                             Workspace/Normal @user/acp.rs:236 CMD_GAP
+  missing       'Ctrl+n'                 autocomplete.next                          Autocomplete/Insert @user/autocomplete.rs:187 CMD_GAP
+  missing       'Ctrl+n'                 hover.next                                 Hover/Normal @user/hover.rs:104 CMD_GAP
+  partial       'Ctrl+n'                 popup.next                                 Popup/Any @user/picker.rs:202 | odin picker.next@odin/user/picker.odin:23 (renamed->picker.next)
+  missing       'Ctrl+n'                 workspace.marked-1                         Workspace/Any @user/vim.rs:1010 CMD_GAP
+  missing       'Ctrl+o'                 workspace.marked-3                         Workspace/Any @user/vim.rs:1012 CMD_GAP
+  missing       'Ctrl+p'                 autocomplete.previous                      Autocomplete/Insert @user/autocomplete.rs:193 CMD_GAP
+  missing       'Ctrl+p'                 hover.previous                             Hover/Normal @user/hover.rs:106 CMD_GAP
+  missing       'Ctrl+p'                 oil.preview-entry                          OilBuffer/Normal @user/sdk/src/lib.rs:3051 CMD_GAP
+  partial       'Ctrl+p'                 popup.previous                             Popup/Any @user/picker.rs:203 | odin picker.prev@odin/user/picker.odin:26 (renamed->picker.prev)
+  missing       'Ctrl+r'                 pdf.rotate-clockwise                       Workspace/Any @user/pdf.rs:60 CMD_GAP
+  missing       'Ctrl+r'                 vim.redo                                   Workspace/Normal @user/vim.rs:735 CMD_GAP
+  wrong_target  'Ctrl+s'                 acp.pick-session                           Workspace/Normal @user/acp.rs:238 | odin buffer.save@odin/user/buffer.odin:31 CMD_GAP (same chord+scope Odin->buffer.save mode=Any)
+  wrong_target  'Ctrl+s'                 db.save-snippet                            Workspace/Any @user/db.rs:298 | odin buffer.save@odin/user/buffer.odin:31 CMD_GAP (Odin->buffer.save)
+  missing       'Ctrl+t'                 oil.open-new-pane                          OilBuffer/Normal @user/sdk/src/lib.rs:3051 CMD_GAP
+  missing       'Ctrl+u'                 vim.center-current-line                    Workspace/Normal @user/vim.rs:736 CMD_GAP
+  missing       'Ctrl+u'                 vim.center-current-line                    Workspace/Visual @user/vim.rs:922 CMD_GAP
+  missing       'Ctrl+u'                 vim.scroll-half-page-up                    Workspace/Normal @user/vim.rs:736 CMD_GAP
+  missing       'Ctrl+u'                 vim.scroll-half-page-up                    Workspace/Visual @user/vim.rs:922 CMD_GAP
+  missing       'Ctrl+v'                 vim.enter-visual-block-mode                Workspace/Normal @user/vim.rs:723 CMD_GAP
+  missing       'Ctrl+v'                 vim.enter-visual-block-mode                Workspace/Visual @user/vim.rs:820 CMD_GAP
+  missing       'Ctrl+x'                 acp.cancel                                 Workspace/Any @user/acp.rs:240 CMD_GAP
+  missing       'Ctrl+y'                 autocomplete.accept                        Autocomplete/Insert @user/autocomplete.rs:199 CMD_GAP
+  wrong_target  'Ctrl+y'                 vim.scroll-line-up                         Workspace/Normal @user/vim.rs:747 | odin snippet.accept@odin/user/snippets.odin:35 CMD_GAP (same chord+scope Odin->snippet.accept mode=Insert)
+  wrong_target  'Ctrl+y'                 vim.scroll-line-up                         Workspace/Visual @user/vim.rs:933 | odin snippet.accept@odin/user/snippets.odin:35 CMD_GAP (same chord+scope Odin->snippet.accept mode=Insert)
+  missing       'Ctrl+|'                 oil.open-horizontal-split                  OilBuffer/Normal @user/sdk/src/lib.rs:3051 CMD_GAP
+
+=== oil (21) ===
+  wrong_target  '-'                      oil.open-directory                         Workspace/Normal @user/vim.rs:652 | odin oil.open-parent@odin/user/oil.odin:19 (Odin->oil.open-parent)
+  missing       '-'                      oil.open-parent                            OilBuffer/Normal @user/sdk/src/lib.rs:3051
+  missing       'Ctrl+\\\\'              oil.open-vertical-split                    OilBuffer/Normal @user/sdk/src/lib.rs:3051 CMD_GAP
+  missing       'Ctrl+c'                 oil.close                                  OilBuffer/Normal @user/sdk/src/lib.rs:3051 CMD_GAP
+  missing       'Ctrl+l'                 oil.refresh                                OilBuffer/Normal @user/sdk/src/lib.rs:3051 CMD_GAP
+  missing       'Ctrl+p'                 oil.preview-entry                          OilBuffer/Normal @user/sdk/src/lib.rs:3051 CMD_GAP
+  missing       'Ctrl+t'                 oil.open-new-pane                          OilBuffer/Normal @user/sdk/src/lib.rs:3051 CMD_GAP
+  missing       'Ctrl+|'                 oil.open-horizontal-split                  OilBuffer/Normal @user/sdk/src/lib.rs:3051 CMD_GAP
+  missing       'Enter'                  oil.open-entry                             OilBuffer/Normal @user/sdk/src/lib.rs:3051
+  missing       '_'                      oil.open-parent                            Workspace/Normal @user/vim.rs:653
+  missing       '_'                      oil.open-workspace-root                    OilBuffer/Normal @user/sdk/src/lib.rs:3051 CMD_GAP
+  missing       '`'                      oil.set-root                               OilBuffer/Normal @user/sdk/src/lib.rs:3051 CMD_GAP
+  missing       'g'                      oil.prefix                                 OilBuffer/Normal @user/sdk/src/lib.rs:3051 CMD_GAP
+  missing       'g .'                    oil.toggle-hidden                          OilBuffer/Normal @user/sdk/src/lib.rs:3051 CMD_GAP
+  missing       'g ?'                    oil.show-help                              OilBuffer/Normal @user/sdk/src/lib.rs:3051 CMD_GAP
+  missing       'g \\\\'                 oil.toggle-trash                           OilBuffer/Normal @user/sdk/src/lib.rs:3051 CMD_GAP
+  missing       'g s'                    oil.cycle-sort                             OilBuffer/Normal @user/sdk/src/lib.rs:3051 CMD_GAP
+  missing       'g w n'                  oil.git-worktree                           Workspace/Normal @user/oil.rs:309 CMD_GAP
+  missing       'g wn'                   oil.create-git-worktree                    OilBuffer/Normal @user/sdk/src/lib.rs:3051 CMD_GAP
+  missing       'g x'                    oil.open-external                          OilBuffer/Normal @user/sdk/src/lib.rs:3051 CMD_GAP
+  missing       'g ~'                    oil.set-tab-local-root                     OilBuffer/Normal @user/sdk/src/lib.rs:3051 CMD_GAP
+
+=== git (3) ===
+  partial       'Space g s'              git.status-open                            Workspace/Normal @user/vim.rs:1025 | odin git.status@odin/user/vim.odin:70 (renamed->git.status)
+  missing       'g w n'                  oil.git-worktree                           Workspace/Normal @user/oil.rs:309 CMD_GAP
+  missing       'g wn'                   oil.create-git-worktree                    OilBuffer/Normal @user/sdk/src/lib.rs:3051 CMD_GAP
+
+=== workspace (30) ===
+  partial       'Ctrl+.'                 workspace.list-files                       Global/Normal @user/vim.rs:812 | odin workspace.list-files@odin/user/workspace.odin:23 (mode differ Odin Any vs Rust Normal)
+  missing       'Ctrl+d'                 workspace.delete                           WorkspaceDock/Any @user/workspace_dock.rs:54 CMD_GAP
+  missing       'Ctrl+e'                 workspace.marked-2                         Workspace/Any @user/vim.rs:1011 CMD_GAP
+  missing       'Ctrl+h'                 workspace.window-left                      Popup/Normal @user/vim.rs:796 CMD_GAP
+  wrong_target  'Ctrl+h'                 workspace.window-left                      Workspace/Normal @user/vim.rs:775 | odin workspace.dock.focus@odin/user/workspace_dock.odin:19 CMD_GAP (Odin->workspace.dock.focus)
+  missing       'Ctrl+i'                 workspace.marked-4                         Workspace/Any @user/vim.rs:1013 CMD_GAP
+  missing       'Ctrl+j'                 workspace.window-down                      Popup/Normal @user/vim.rs:797 CMD_GAP
+  missing       'Ctrl+j'                 workspace.window-down                      Workspace/Normal @user/vim.rs:780 CMD_GAP
+  missing       'Ctrl+k'                 workspace.window-up                        Popup/Normal @user/vim.rs:798 CMD_GAP
+  missing       'Ctrl+k'                 workspace.window-up                        Workspace/Normal @user/vim.rs:785 CMD_GAP
+  missing       'Ctrl+l'                 workspace.window-right                     Popup/Normal @user/vim.rs:799 CMD_GAP
+  wrong_target  'Ctrl+l'                 workspace.window-right                     Workspace/Normal @user/vim.rs:790 | odin acp.dock.focus@odin/user/acp.odin:18 CMD_GAP (Odin->acp.dock.focus)
+  missing       'Ctrl+n'                 workspace.marked-1                         Workspace/Any @user/vim.rs:1010 CMD_GAP
+  missing       'Ctrl+o'                 workspace.marked-3                         Workspace/Any @user/vim.rs:1012 CMD_GAP
+  missing       'Shift+F5'               workspace.recompile                        Global/Any @user/compile.rs:62
+  missing       'Space W'                workspace.save                             Workspace/Normal @user/vim.rs:1009 CMD_GAP
+  missing       'Space p d'              workspace.dashboard                        Workspace/Normal @user/vim.rs:1040 CMD_GAP
+  missing       'Space p k'              workspace.delete                           Workspace/Normal @user/vim.rs:1041 CMD_GAP
+  missing       'Space p n'              workspace.new                              Workspace/Normal @user/vim.rs:1038 CMD_GAP
+  exact         'Space p s'              workspace.switch                           Workspace/Normal @user/vim.rs:1039 | odin workspace.switch@odin/user/vim.odin:72
+  missing       'Space s g'              workspace.search                           Workspace/Normal @user/vim.rs:1032 CMD_GAP
+  exact         'Space t d'              workspace.dock.toggle                      Workspace/Normal @user/vim.rs:1008 | odin workspace.dock.toggle@odin/user/vim.odin:73
+  missing       'Space w +'              workspace.mark                             Workspace/Normal @user/vim.rs:1005 CMD_GAP
+  missing       'Space w -'              workspace.unmark                           Workspace/Normal @user/vim.rs:1006 CMD_GAP
+  missing       'Space w m'              workspace.marks                            Workspace/Normal @user/vim.rs:1007 CMD_GAP
+  missing       'Space w n'              workspace.next                             Workspace/Normal @user/vim.rs:1003
+  missing       'Space w p'              workspace.previous                         Workspace/Normal @user/vim.rs:1004
+  missing       '_'                      oil.open-workspace-root                    OilBuffer/Normal @user/sdk/src/lib.rs:3051 CMD_GAP
+  exact         'j'                      workspace.dock.next                        WorkspaceDock/Any @user/workspace_dock.rs:48 | odin workspace.dock.next@odin/user/workspace_dock.odin:20
+  exact         'k'                      workspace.dock.previous                    WorkspaceDock/Any @user/workspace_dock.rs:49 | odin workspace.dock.previous@odin/user/workspace_dock.odin:21
+
+=== browser (9) ===
+  missing       'Ctrl+Enter'             browser.navigate                           Workspace/Insert @user/browser.rs:165 CMD_GAP
+  missing       'Ctrl+d'                 browser.dock.close                         BrowserDock/Any @user/browser.rs:176 CMD_GAP
+  wrong_target  'Enter'                  browser.navigate                           Workspace/Insert @user/browser.rs:163 | odin buffer.newline@odin/user/buffer.odin:34 CMD_GAP (Odin->buffer.newline)
+  wrong_target  'I'                      browser.focus-input                        Workspace/Normal @user/browser.rs:161 | odin vim.insert-line-start@odin/user/vim.odin:58 CMD_GAP (Odin->vim.insert-line-start)
+  missing       'Space f w'              browser.open-buffer                        Workspace/Normal @user/vim.rs:1052 CMD_GAP
+  missing       'Space o b'              browser.open                               Workspace/Normal @user/vim.rs:1048 CMD_GAP
+  missing       'Space o u'              browser.url                                Workspace/Normal @user/vim.rs:1051 CMD_GAP
+  missing       'j'                      browser.dock.next                          BrowserDock/Any @user/browser.rs:174 CMD_GAP
+  missing       'k'                      browser.dock.previous                      BrowserDock/Any @user/browser.rs:175 CMD_GAP
+
+=== terminal (3) ===
+  missing       'Ctrl+`'                 terminal.open                              Global/Any @user/terminal.rs:62
+  missing       'Space o T'              terminal.popup                             Workspace/Normal @user/vim.rs:1050
+  partial       'Space o t'              terminal.open                              Workspace/Normal @user/vim.rs:1049 | odin terminal.popup@odin/user/vim.odin:74 (renamed->terminal.popup)
+
+=== picker (13) ===
+  missing       'Alt+x'                  picker.open-commands                       Workspace/Normal @user/vim.rs:807
+  partial       'Ctrl+n'                 popup.next                                 Popup/Any @user/picker.rs:202 | odin picker.next@odin/user/picker.odin:23 (renamed->picker.next)
+  partial       'Ctrl+p'                 popup.previous                             Popup/Any @user/picker.rs:203 | odin picker.prev@odin/user/picker.odin:26 (renamed->picker.prev)
+  partial       'Enter'                  picker.submit                              Popup/Any @user/picker.rs:204 | odin picker.select@odin/user/picker.odin:28 (renamed->picker.select)
+  partial       'Escape'                 picker.cancel                              Popup/Any @user/picker.rs:205 | odin picker.close@odin/user/picker.odin:29 (renamed->picker.close)
+  missing       'F3'                     picker.open-commands                       Global/Any @user/picker.rs:196
+  missing       'F4'                     picker.open-buffers                        Global/Any @user/picker.rs:197
+  missing       'F6'                     picker.open-themes                         Global/Any @user/picker.rs:199 CMD_GAP
+  missing       'F7'                     picker.open-keybindings                    Global/Any @user/picker.rs:198 CMD_GAP
+  partial       'Space b b'              picker.open-buffers                        Workspace/Normal @user/vim.rs:1020 | odin picker.buffers@odin/user/vim.odin:71 (renamed->picker.buffers)
+  missing       'Space b k'              buffer.close-picker                        Workspace/Normal @user/vim.rs:1023 CMD_GAP
+  missing       'Space f n'              picker.open-icon-fonts                     Workspace/Normal @user/vim.rs:1026 CMD_GAP
+  missing       'Space o p'              picker.toggle-popup-window                 Workspace/Normal @user/vim.rs:1043 CMD_GAP
+
+=== pane (7) ===
+  missing       'Ctrl+Tab'               acp.switch-pane                            Workspace/Any @user/acp.rs:235 CMD_GAP
+  missing       'Ctrl+Tab'               calculator.switch-pane                     Workspace/Any @user/calculator.rs:73 CMD_GAP
+  missing       'Ctrl+Tab'               db.switch-pane                             Workspace/Any @user/db.rs:324 CMD_GAP
+  missing       'Ctrl+t'                 oil.open-new-pane                          OilBuffer/Normal @user/sdk/src/lib.rs:3051 CMD_GAP
+  missing       'Space d w'              pane.close                                 Workspace/Normal @user/vim.rs:1021
+  missing       '\\\\'                   pane.split-vertical                        Workspace/Normal @user/vim.rs:650
+  missing       '|'                      pane.split-horizontal                      Workspace/Normal @user/vim.rs:651
+
+=== help (2) ===
+  exact         'F1'                     help                                       Global/Any @user/help.rs:31 | odin help@odin/user/help.odin:13
+  missing       'g ?'                    oil.show-help                              OilBuffer/Normal @user/sdk/src/lib.rs:3051 CMD_GAP
+
+=== compile (1) ===
+  missing       'Shift+F5'               workspace.recompile                        Global/Any @user/compile.rs:62
+
+=== snippet (4) ===
+  wrong_target  'Ctrl+s'                 db.save-snippet                            Workspace/Any @user/db.rs:298 | odin buffer.save@odin/user/buffer.odin:31 CMD_GAP (Odin->buffer.save)
+  exact         'Escape'                 snippet.cancel                             Snippet/Insert @user/snippets.rs:56 | odin snippet.cancel@odin/user/snippets.odin:38
+  missing       'Shift+Tab'              snippet.previous                           Snippet/Insert @user/snippets.rs:50
+  exact         'Tab'                    snippet.next                               Snippet/Insert @user/snippets.rs:48 | odin snippet.next@odin/user/snippets.odin:36
+
+=== multicursor (8) ===
+  exact         'g N'                    multicursor.select-all-matches             Workspace/Normal @user/multicursor.rs:52 | odin multicursor.select-all-matches@odin/user/multicursor.odin:21
+  exact         'g N'                    multicursor.select-all-matches             Workspace/Visual @user/multicursor.rs:58 | odin multicursor.select-all-matches@odin/user/multicursor.odin:22
+  exact         'g n'                    multicursor.add-next-match                 Workspace/Normal @user/multicursor.rs:40 | odin multicursor.add-next-match@odin/user/multicursor.odin:19
+  exact         'g n'                    multicursor.add-next-match                 Workspace/Visual @user/multicursor.rs:46 | odin multicursor.add-next-match@odin/user/multicursor.odin:20
+  exact         'n'                      multicursor.add-next-match                 Multicursor/Normal @user/multicursor.rs:66 | odin multicursor.add-next-match@odin/user/multicursor.odin:23
+  exact         'n'                      multicursor.add-next-match                 Multicursor/Visual @user/multicursor.rs:72 | odin multicursor.add-next-match@odin/user/multicursor.odin:24
+  exact         'p'                      multicursor.add-previous-match             Multicursor/Normal @user/multicursor.rs:78 | odin multicursor.add-previous-match@odin/user/multicursor.odin:25
+  exact         'p'                      multicursor.add-previous-match             Multicursor/Visual @user/multicursor.rs:84 | odin multicursor.add-previous-match@odin/user/multicursor.odin:26
+
+=== acp (15) ===
+  missing       'Ctrl+Tab'               acp.switch-pane                            Workspace/Any @user/acp.rs:235 CMD_GAP
+  missing       'Ctrl+m'                 acp.pick-model                             Workspace/Normal @user/acp.rs:236 CMD_GAP
+  wrong_target  'Ctrl+s'                 acp.pick-session                           Workspace/Normal @user/acp.rs:238 | odin buffer.save@odin/user/buffer.odin:31 CMD_GAP (same chord+scope Odin->buffer.save mode=Any)
+  missing       'Ctrl+x'                 acp.cancel                                 Workspace/Any @user/acp.rs:240 CMD_GAP
+  wrong_target  'I'                      acp.focus-input                            Workspace/Normal @user/acp.rs:250 | odin vim.insert-line-start@odin/user/vim.odin:58 CMD_GAP (Odin->vim.insert-line-start)
+  missing       'Shift+Tab'              acp.cycle-mode                             Global/Insert @user/acp.rs:233 CMD_GAP
+  missing       'Space a a'              acp.pick-client                            Workspace/Normal @user/vim.rs:1015 CMD_GAP
+  missing       'Space a d'              acp.dock.toggle                            Workspace/Normal @user/vim.rs:1018 CMD_GAP
+  missing       'Space a n'              acp.new-session                            Workspace/Normal @user/vim.rs:1016 CMD_GAP
+  missing       'Space a p'              acp.pick-session                           Workspace/Normal @user/vim.rs:1017 CMD_GAP
+  exact         '['                      acp.subagent.previous                      Workspace/Normal @user/acp.rs:254 | odin acp.subagent.previous@odin/user/acp.odin:24
+  exact         ']'                      acp.subagent.next                          Workspace/Normal @user/acp.rs:252 | odin acp.subagent.next@odin/user/acp.odin:23
+  exact         'j'                      acp.dock.next                              AcpDock/Any @user/acp.rs:241 | odin acp.dock.next@odin/user/acp.odin:21
+  exact         'k'                      acp.dock.previous                          AcpDock/Any @user/acp.rs:242 | odin acp.dock.previous@odin/user/acp.odin:22
+  missing       'za'                     acp.subagent.toggle-fold                   Workspace/Normal @user/acp.rs:256 CMD_GAP
+
+=== rainbow (1) ===
+  exact         'Space r p'              rainbow.parens.toggle                      Workspace/Normal @user/rainbow_parens.rs:38 | odin rainbow.parens.toggle@odin/user/vim.odin:75
+
+=== show-paren (1) ===
+  exact         'Space s p'              show-paren.toggle                          Workspace/Normal @user/show_paren.rs:38 | odin show-paren.toggle@odin/user/vim.odin:76
+
+=== quickfix (4) ===
+  missing       'Space q m'              quickfix.toggle-mark                       Popup/Normal @user/vim.rs:1053 CMD_GAP
+  missing       'Space q o'              quickfix.open                              Workspace/Normal @user/vim.rs:1036 CMD_GAP
+  missing       '[ q'                    quickfix.previous                          Workspace/Normal @user/vim.rs:1034 CMD_GAP
+  missing       '] q'                    quickfix.next                              Workspace/Normal @user/vim.rs:1035 CMD_GAP
+
+=== buffer (7) ===
+  missing       'F4'                     picker.open-buffers                        Global/Any @user/picker.rs:197
+  missing       'S'                      buffer.save                                Workspace/Any @user/pdf.rs:66
+  partial       'Space b b'              picker.open-buffers                        Workspace/Normal @user/vim.rs:1020 | odin picker.buffers@odin/user/vim.odin:71 (renamed->picker.buffers)
+  missing       'Space b k'              buffer.close-picker                        Workspace/Normal @user/vim.rs:1023 CMD_GAP
+  missing       'Space d b'              buffer.close                               Workspace/Normal @user/vim.rs:1022 CMD_GAP
+  missing       'Space f w'              browser.open-buffer                        Workspace/Normal @user/vim.rs:1052 CMD_GAP
+  exact         'Space w'                buffer.save                                Workspace/Normal @user/vim.rs:1002 | odin buffer.save@odin/user/vim.odin:69
+
+=== lsp (6) ===
+  missing       'Ctrl+Space'             lsp.code-actions                           Workspace/Normal @user/lsp.rs:446 CMD_GAP
+  missing       'Space s d'              lsp.diagnostics                            Workspace/Normal @user/vim.rs:1031 CMD_GAP
+  missing       'g d'                    lsp.definition                             Workspace/Normal @user/vim.rs:614 CMD_GAP
+  missing       'g i'                    lsp.implementation                         Workspace/Normal @user/vim.rs:617 CMD_GAP
+  missing       'g r'                    lsp.references                             Workspace/Normal @user/vim.rs:615 CMD_GAP
+  missing       'g r r'                  lsp.references                             Workspace/Normal @user/vim.rs:616 CMD_GAP
+
+=== image (4) ===
+  missing       'Ctrl+-'                 image.zoom-out                             Workspace/Any @user/image.rs:47 CMD_GAP
+  missing       'Ctrl+0'                 image.zoom-reset                           Workspace/Any @user/image.rs:52 CMD_GAP
+  missing       'Ctrl+='                 image.zoom-in                              Workspace/Any @user/image.rs:46 CMD_GAP
+  missing       'Ctrl+c Ctrl+c'          image.toggle-mode                          Workspace/Any @user/image.rs:57 CMD_GAP
+
+=== hover (2) ===
+  missing       'Ctrl+n'                 hover.next                                 Hover/Normal @user/hover.rs:104 CMD_GAP
+  missing       'Ctrl+p'                 hover.previous                             Hover/Normal @user/hover.rs:106 CMD_GAP
+
+=== interactive (2) ===
+  missing       'Ctrl+Enter'             interactive.input-submit                   Workspace/Insert @user/interactive.rs:41 CMD_GAP
+  wrong_target  'Ctrl+l'                 interactive.input-clear                    Workspace/Insert @user/interactive.rs:47 | odin acp.dock.focus@odin/user/acp.odin:18 CMD_GAP (same chord+scope Odin->acp.dock.focus mode=Normal)
+
+=== dotnet (9) ===
+  wrong_target  'Enter'                  dotnet.activate                            Workspace/Normal @user/dotnet.rs:149 | odin oil.open-entry@odin/user/oil.odin:18 CMD_GAP (Odin->oil.open-entry)
+  missing       'Return'                 dotnet.activate                            Workspace/Normal @user/dotnet.rs:151 CMD_GAP
+  wrong_target  'a'                      dotnet.add                                 Workspace/Normal @user/dotnet.rs:130 | odin vim.append@odin/user/vim.odin:57 CMD_GAP (Odin->vim.append)
+  wrong_target  'd'                      dotnet.delete                              Workspace/Normal @user/dotnet.rs:134 | odin vim.visual-delete@odin/user/vim.odin:66 CMD_GAP (same chord+scope Odin->vim.visual-delete mode=Visual)
+  missing       'g r'                    dotnet.refresh                             Workspace/Normal @user/dotnet.rs:136 CMD_GAP
+  wrong_target  'h'                      dotnet.prev-item                           Workspace/Normal @user/dotnet.rs:124 | odin vim.move-left@odin/user/vim.odin:34 CMD_GAP (Odin->vim.move-left)
+  wrong_target  'j'                      dotnet.next-item                           Workspace/Normal @user/dotnet.rs:126 | odin vim.move-down@odin/user/vim.odin:40 CMD_GAP (Odin->vim.move-down)
+  missing       's'                      dotnet.search                              Workspace/Normal @user/dotnet.rs:128 CMD_GAP
+  wrong_target  'u'                      dotnet.update                              Workspace/Normal @user/dotnet.rs:132 | odin buffer.undo@odin/user/buffer.odin:32 CMD_GAP (Odin->buffer.undo)
+
+=== db (7) ===
+  missing       'Ctrl+Enter'             db.submit-connect                          Popup/Insert @user/db.rs:289 CMD_GAP
+  missing       'Ctrl+Tab'               db.switch-pane                             Workspace/Any @user/db.rs:324 CMD_GAP
+  missing       'Ctrl+c Ctrl+c'          db.execute-sql                             Workspace/Any @user/db.rs:293 CMD_GAP
+  wrong_target  'Ctrl+s'                 db.save-snippet                            Workspace/Any @user/db.rs:298 | odin buffer.save@odin/user/buffer.odin:31 CMD_GAP (Odin->buffer.save)
+  wrong_target  'Enter'                  db.activate-line                           Workspace/Normal @user/db.rs:336 | odin oil.open-entry@odin/user/oil.odin:18 CMD_GAP (Odin->oil.open-entry)
+  wrong_target  'Enter'                  db.submit-connect                          Popup/Insert @user/db.rs:287 | odin picker.select@odin/user/picker.odin:28 CMD_GAP (same chord+scope Odin->picker.select mode=Any)
+  missing       'r'                      db.refresh-schema                          Workspace/Normal @user/db.rs:341 CMD_GAP
+
+=== dap (8) ===
+  wrong_target  'Enter'                  dap.goto-breakpoint                        Workspace/Normal @user/dap.rs:336 | odin oil.open-entry@odin/user/oil.odin:18 CMD_GAP (Odin->oil.open-entry)
+  wrong_target  'Enter'                  dap.toggle-variable                        Workspace/Normal @user/dap.rs:342 | odin oil.open-entry@odin/user/oil.odin:18 CMD_GAP (Odin->oil.open-entry)
+  missing       'F10'                    dap.step                                   Dap/Any @user/dap.rs:357 CMD_GAP
+  missing       'F11'                    dap.step-into                              Dap/Any @user/dap.rs:358 CMD_GAP
+  missing       'F5'                     dap.continue                               Dap/Any @user/dap.rs:356 CMD_GAP
+  missing       'F5'                     dap.start                                  Global/Any @user/dap.rs:355 CMD_GAP
+  missing       'Space t b'              dap.toggle-breakpoint                      Workspace/Any @user/dap.rs:350 CMD_GAP
+  wrong_target  'l'                      dap.toggle-variable                        Workspace/Normal @user/dap.rs:344 | odin vim.move-right@odin/user/vim.odin:36 CMD_GAP (Odin->vim.move-right)
+
+=== pdf (5) ===
+  missing       'Ctrl+r'                 pdf.rotate-clockwise                       Workspace/Any @user/pdf.rs:60 CMD_GAP
+  missing       'D'                      pdf.delete-page                            Workspace/Any @user/pdf.rs:65 CMD_GAP
+  missing       'PageDown'               pdf.next-page                              Workspace/Any @user/pdf.rs:58 CMD_GAP
+  missing       'PageUp'                 pdf.previous-page                          Workspace/Any @user/pdf.rs:59 CMD_GAP
+  missing       'S'                      buffer.save                                Workspace/Any @user/pdf.rs:66
+
+=== issues (7) ===
+  missing       'Space i b'              issues.open-board                          Workspace/Normal @user/issues.rs:101 CMD_GAP
+  missing       'Space i c'              issues.create                              Workspace/Normal @user/issues.rs:107 CMD_GAP
+  missing       'Space i f'              issues.open-from-ref                       Workspace/Normal @user/issues.rs:117 CMD_GAP
+  missing       'Space i j'              issues.jump-refs                           Workspace/Normal @user/issues.rs:123 CMD_GAP
+  missing       'Space i o'              issues.activate-line                       Workspace/Normal @user/issues.rs:111 CMD_GAP
+  missing       'Space i p'              issues.place                               Workspace/Normal @user/issues.rs:129 CMD_GAP
+  missing       'Space i s'              issues.scan                                Workspace/Normal @user/issues.rs:109 CMD_GAP
+
+=== 1 MISSING (240) ===
+  missing       '#'                      vim.search-word-backward                   Workspace/Normal @user/vim.rs:655 CMD_GAP
+  missing       '%'                      vim.match-pair                             Workspace/Normal @user/vim.rs:575 CMD_GAP
+  missing       '%'                      vim.match-pair                             Workspace/Visual @user/vim.rs:839 CMD_GAP
+  missing       "'"                      vim.goto-mark-line                         Workspace/Normal @user/vim.rs:676 CMD_GAP
+  missing       '('                      vim.move-sentence-backward                 Workspace/Normal @user/vim.rs:576 CMD_GAP
+  missing       '('                      vim.move-sentence-backward                 Workspace/Visual @user/vim.rs:840 CMD_GAP
+  missing       ')'                      vim.move-sentence-forward                  Workspace/Normal @user/vim.rs:581 CMD_GAP
+  missing       ')'                      vim.move-sentence-forward                  Workspace/Visual @user/vim.rs:845 CMD_GAP
+  missing       '*'                      vim.search-word-forward                    Workspace/Normal @user/vim.rs:654 CMD_GAP
+  missing       ','                      vim.repeat-find-previous                   Workspace/Normal @user/vim.rs:604 CMD_GAP
+  missing       ','                      vim.repeat-find-previous                   Workspace/Visual @user/vim.rs:868 CMD_GAP
+  missing       '-'                      oil.open-parent                            OilBuffer/Normal @user/sdk/src/lib.rs:3051
+  missing       '/'                      vim.start-search-forward                   Workspace/Normal @user/vim.rs:640 CMD_GAP
+  missing       '/'                      vim.start-search-forward                   Workspace/Visual @user/vim.rs:899 CMD_GAP
+  missing       ':'                      vim.command-line                           Workspace/Normal @user/vim.rs:806 CMD_GAP
+  missing       ';'                      vim.repeat-find-next                       Workspace/Normal @user/vim.rs:603 CMD_GAP
+  missing       ';'                      vim.repeat-find-next                       Workspace/Visual @user/vim.rs:867 CMD_GAP
+  missing       '<'                      vim.visual-outdent                         Workspace/Visual @user/vim.rs:974 CMD_GAP
+  missing       '='                      vim.start-format-operator                  Workspace/Normal @user/vim.rs:711 CMD_GAP
+  missing       '='                      vim.visual-format                          Workspace/Visual @user/vim.rs:977 CMD_GAP
+  missing       '>'                      vim.visual-indent                          Workspace/Visual @user/vim.rs:973 CMD_GAP
+  missing       '?'                      vim.start-search-backward                  Workspace/Normal @user/vim.rs:645 CMD_GAP
+  missing       '?'                      vim.start-search-backward                  Workspace/Visual @user/vim.rs:904 CMD_GAP
+  missing       '@'                      vim.start-macro-playback                   Workspace/Normal @user/vim.rs:669 CMD_GAP
+  missing       'Alt+x'                  picker.open-commands                       Workspace/Normal @user/vim.rs:807
+  missing       'B'                      vim.move-big-word-backward                 Workspace/Normal @user/vim.rs:634 CMD_GAP
+  missing       'B'                      vim.move-big-word-backward                 Workspace/Visual @user/vim.rs:893 CMD_GAP
+  missing       'C'                      vim.change-line-end                        Workspace/Normal @user/vim.rs:705 CMD_GAP
+  missing       'Ctrl+-'                 image.zoom-out                             Workspace/Any @user/image.rs:47 CMD_GAP
+  missing       'Ctrl+0'                 image.zoom-reset                           Workspace/Any @user/image.rs:52 CMD_GAP
+  missing       'Ctrl+='                 image.zoom-in                              Workspace/Any @user/image.rs:46 CMD_GAP
+  missing       'Ctrl+Enter'             browser.navigate                           Workspace/Insert @user/browser.rs:165 CMD_GAP
+  missing       'Ctrl+Enter'             db.submit-connect                          Popup/Insert @user/db.rs:289 CMD_GAP
+  missing       'Ctrl+Enter'             interactive.input-submit                   Workspace/Insert @user/interactive.rs:41 CMD_GAP
+  missing       'Ctrl+Space'             autocomplete.trigger                       Global/Insert @user/autocomplete.rs:181
+  missing       'Ctrl+Space'             lsp.code-actions                           Workspace/Normal @user/lsp.rs:446 CMD_GAP
+  missing       'Ctrl+Tab'               acp.switch-pane                            Workspace/Any @user/acp.rs:235 CMD_GAP
+  missing       'Ctrl+Tab'               calculator.switch-pane                     Workspace/Any @user/calculator.rs:73 CMD_GAP
+  missing       'Ctrl+Tab'               db.switch-pane                             Workspace/Any @user/db.rs:324 CMD_GAP
+  missing       'Ctrl+\\\\'              oil.open-vertical-split                    OilBuffer/Normal @user/sdk/src/lib.rs:3051 CMD_GAP
+  missing       'Ctrl+`'                 terminal.open                              Global/Any @user/terminal.rs:62
+  missing       'Ctrl+c'                 oil.close                                  OilBuffer/Normal @user/sdk/src/lib.rs:3051 CMD_GAP
+  missing       'Ctrl+c Ctrl+c'          calculator.evaluate                        Workspace/Any @user/calculator.rs:68 CMD_GAP
+  missing       'Ctrl+c Ctrl+c'          db.execute-sql                             Workspace/Any @user/db.rs:293 CMD_GAP
+  missing       'Ctrl+c Ctrl+c'          image.toggle-mode                          Workspace/Any @user/image.rs:57 CMD_GAP
+  missing       'Ctrl+d'                 browser.dock.close                         BrowserDock/Any @user/browser.rs:176 CMD_GAP
+  missing       'Ctrl+d'                 vim.center-current-line                    Workspace/Normal @user/vim.rs:730 CMD_GAP
+  missing       'Ctrl+d'                 vim.center-current-line                    Workspace/Visual @user/vim.rs:917 CMD_GAP
+  missing       'Ctrl+d'                 vim.scroll-half-page-down                  Workspace/Normal @user/vim.rs:730 CMD_GAP
+  missing       'Ctrl+d'                 vim.scroll-half-page-down                  Workspace/Visual @user/vim.rs:917 CMD_GAP
+  missing       'Ctrl+d'                 workspace.delete                           WorkspaceDock/Any @user/workspace_dock.rs:54 CMD_GAP
+  missing       'Ctrl+e'                 workspace.marked-2                         Workspace/Any @user/vim.rs:1011 CMD_GAP
+  missing       'Ctrl+f'                 vim.scroll-page-down                       Workspace/Normal @user/vim.rs:741 CMD_GAP
+  missing       'Ctrl+f'                 vim.scroll-page-down                       Workspace/Visual @user/vim.rs:927 CMD_GAP
+  missing       'Ctrl+h'                 workspace.window-left                      Popup/Normal @user/vim.rs:796 CMD_GAP
+  missing       'Ctrl+i'                 workspace.marked-4                         Workspace/Any @user/vim.rs:1013 CMD_GAP
+  missing       'Ctrl+j'                 workspace.window-down                      Popup/Normal @user/vim.rs:797 CMD_GAP
+  missing       'Ctrl+j'                 workspace.window-down                      Workspace/Normal @user/vim.rs:780 CMD_GAP
+  missing       'Ctrl+k'                 workspace.window-up                        Popup/Normal @user/vim.rs:798 CMD_GAP
+  missing       'Ctrl+k'                 workspace.window-up                        Workspace/Normal @user/vim.rs:785 CMD_GAP
+  missing       'Ctrl+l'                 oil.refresh                                OilBuffer/Normal @user/sdk/src/lib.rs:3051 CMD_GAP
+  missing       'Ctrl+l'                 workspace.window-right                     Popup/Normal @user/vim.rs:799 CMD_GAP
+  missing       'Ctrl+m'                 acp.pick-model                             Workspace/Normal @user/acp.rs:236 CMD_GAP
+  missing       'Ctrl+n'                 autocomplete.next                          Autocomplete/Insert @user/autocomplete.rs:187 CMD_GAP
+  missing       'Ctrl+n'                 hover.next                                 Hover/Normal @user/hover.rs:104 CMD_GAP
+  missing       'Ctrl+n'                 workspace.marked-1                         Workspace/Any @user/vim.rs:1010 CMD_GAP
+  missing       'Ctrl+o'                 workspace.marked-3                         Workspace/Any @user/vim.rs:1012 CMD_GAP
+  missing       'Ctrl+p'                 autocomplete.previous                      Autocomplete/Insert @user/autocomplete.rs:193 CMD_GAP
+  missing       'Ctrl+p'                 hover.previous                             Hover/Normal @user/hover.rs:106 CMD_GAP
+  missing       'Ctrl+p'                 oil.preview-entry                          OilBuffer/Normal @user/sdk/src/lib.rs:3051 CMD_GAP
+  missing       'Ctrl+r'                 pdf.rotate-clockwise                       Workspace/Any @user/pdf.rs:60 CMD_GAP
+  missing       'Ctrl+r'                 vim.redo                                   Workspace/Normal @user/vim.rs:735 CMD_GAP
+  missing       'Ctrl+t'                 oil.open-new-pane                          OilBuffer/Normal @user/sdk/src/lib.rs:3051 CMD_GAP
+  missing       'Ctrl+u'                 vim.center-current-line                    Workspace/Normal @user/vim.rs:736 CMD_GAP
+  missing       'Ctrl+u'                 vim.center-current-line                    Workspace/Visual @user/vim.rs:922 CMD_GAP
+  missing       'Ctrl+u'                 vim.scroll-half-page-up                    Workspace/Normal @user/vim.rs:736 CMD_GAP
+  missing       'Ctrl+u'                 vim.scroll-half-page-up                    Workspace/Visual @user/vim.rs:922 CMD_GAP
+  missing       'Ctrl+v'                 vim.enter-visual-block-mode                Workspace/Normal @user/vim.rs:723 CMD_GAP
+  missing       'Ctrl+v'                 vim.enter-visual-block-mode                Workspace/Visual @user/vim.rs:820 CMD_GAP
+  missing       'Ctrl+x'                 acp.cancel                                 Workspace/Any @user/acp.rs:240 CMD_GAP
+  missing       'Ctrl+y'                 autocomplete.accept                        Autocomplete/Insert @user/autocomplete.rs:199 CMD_GAP
+  missing       'Ctrl+|'                 oil.open-horizontal-split                  OilBuffer/Normal @user/sdk/src/lib.rs:3051 CMD_GAP
+  missing       'D'                      pdf.delete-page                            Workspace/Any @user/pdf.rs:65 CMD_GAP
+  missing       'D'                      vim.delete-line-end                        Workspace/Normal @user/vim.rs:693 CMD_GAP
+  missing       'E'                      vim.move-big-word-end                      Workspace/Normal @user/vim.rs:632 CMD_GAP
+  missing       'E'                      vim.move-big-word-end                      Workspace/Visual @user/vim.rs:891 CMD_GAP
+  missing       'Enter'                  oil.open-entry                             OilBuffer/Normal @user/sdk/src/lib.rs:3051
+  missing       'Escape'                 vim.enter-normal-mode                      Global/Insert @user/vim.rs:801
+  missing       'Escape'                 vim.enter-normal-mode                      Global/Normal @user/vim.rs:803
+  missing       'Escape'                 vim.enter-normal-mode                      Global/Visual @user/vim.rs:826
+  missing       'F'                      vim.start-find-backward                    Workspace/Normal @user/vim.rs:600 CMD_GAP
+  missing       'F'                      vim.start-find-backward                    Workspace/Visual @user/vim.rs:864 CMD_GAP
+  missing       'F10'                    dap.step                                   Dap/Any @user/dap.rs:357 CMD_GAP
+  missing       'F11'                    dap.step-into                              Dap/Any @user/dap.rs:358 CMD_GAP
+  missing       'F3'                     picker.open-commands                       Global/Any @user/picker.rs:196
+  missing       'F4'                     picker.open-buffers                        Global/Any @user/picker.rs:197
+  missing       'F5'                     dap.continue                               Dap/Any @user/dap.rs:356 CMD_GAP
+  missing       'F5'                     dap.start                                  Global/Any @user/dap.rs:355 CMD_GAP
+  missing       'F6'                     picker.open-themes                         Global/Any @user/picker.rs:199 CMD_GAP
+  missing       'F7'                     picker.open-keybindings                    Global/Any @user/picker.rs:198 CMD_GAP
+  missing       'H'                      vim.move-screen-top                        Workspace/Normal @user/vim.rs:596 CMD_GAP
+  missing       'H'                      vim.move-screen-top                        Workspace/Visual @user/vim.rs:860 CMD_GAP
+  missing       'J'                      vim.visual-move-down                       Workspace/Visual @user/vim.rs:975 CMD_GAP
+  missing       'K'                      vim.visual-move-up                         Workspace/Visual @user/vim.rs:976 CMD_GAP
+  missing       'L'                      vim.move-screen-bottom                     Workspace/Normal @user/vim.rs:598 CMD_GAP
+  missing       'L'                      vim.move-screen-bottom                     Workspace/Visual @user/vim.rs:862 CMD_GAP
+  missing       'M'                      vim.move-screen-middle                     Workspace/Normal @user/vim.rs:597 CMD_GAP
+  missing       'M'                      vim.move-screen-middle                     Workspace/Visual @user/vim.rs:861 CMD_GAP
+  missing       'N'                      vim.repeat-search-previous                 Workspace/Normal @user/vim.rs:661 CMD_GAP
+  missing       'N'                      vim.repeat-search-previous                 Workspace/Visual @user/vim.rs:910 CMD_GAP
+  missing       'O'                      vim.open-line-above                        Workspace/Normal @user/vim.rs:684 CMD_GAP
+  missing       'P'                      vim.put-before                             Workspace/Normal @user/vim.rs:698 CMD_GAP
+  missing       'P'                      vim.visual-put-before                      Workspace/Visual @user/vim.rs:966 CMD_GAP
+  missing       'PageDown'               pdf.next-page                              Workspace/Any @user/pdf.rs:58 CMD_GAP
+  missing       'PageUp'                 pdf.previous-page                          Workspace/Any @user/pdf.rs:59 CMD_GAP
+  missing       'R'                      vim.enter-replace-mode                     Workspace/Normal @user/vim.rs:709 CMD_GAP
+  missing       'Return'                 dotnet.activate                            Workspace/Normal @user/dotnet.rs:151 CMD_GAP
+  missing       'S'                      buffer.save                                Workspace/Any @user/pdf.rs:66
+  missing       'S'                      vim.substitute-line                        Workspace/Normal @user/vim.rs:707 CMD_GAP
+  missing       'Shift+F5'               workspace.recompile                        Global/Any @user/compile.rs:62
+  missing       'Shift+Tab'              acp.cycle-mode                             Global/Insert @user/acp.rs:233 CMD_GAP
+  missing       'Shift+Tab'              snippet.previous                           Snippet/Insert @user/snippets.rs:50
+  missing       'Space W'                workspace.save                             Workspace/Normal @user/vim.rs:1009 CMD_GAP
+  missing       'Space a a'              acp.pick-client                            Workspace/Normal @user/vim.rs:1015 CMD_GAP
+  missing       'Space a d'              acp.dock.toggle                            Workspace/Normal @user/vim.rs:1018 CMD_GAP
+  missing       'Space a n'              acp.new-session                            Workspace/Normal @user/vim.rs:1016 CMD_GAP
+  missing       'Space a p'              acp.pick-session                           Workspace/Normal @user/vim.rs:1017 CMD_GAP
+  missing       'Space b k'              buffer.close-picker                        Workspace/Normal @user/vim.rs:1023 CMD_GAP
+  missing       'Space d b'              buffer.close                               Workspace/Normal @user/vim.rs:1022 CMD_GAP
+  missing       'Space d w'              pane.close                                 Workspace/Normal @user/vim.rs:1021
+  missing       'Space f n'              picker.open-icon-fonts                     Workspace/Normal @user/vim.rs:1026 CMD_GAP
+  missing       'Space f w'              browser.open-buffer                        Workspace/Normal @user/vim.rs:1052 CMD_GAP
+  missing       'Space i b'              issues.open-board                          Workspace/Normal @user/issues.rs:101 CMD_GAP
+  missing       'Space i c'              issues.create                              Workspace/Normal @user/issues.rs:107 CMD_GAP
+  missing       'Space i f'              issues.open-from-ref                       Workspace/Normal @user/issues.rs:117 CMD_GAP
+  missing       'Space i j'              issues.jump-refs                           Workspace/Normal @user/issues.rs:123 CMD_GAP
+  missing       'Space i o'              issues.activate-line                       Workspace/Normal @user/issues.rs:111 CMD_GAP
+  missing       'Space i p'              issues.place                               Workspace/Normal @user/issues.rs:129 CMD_GAP
+  missing       'Space i s'              issues.scan                                Workspace/Normal @user/issues.rs:109 CMD_GAP
+  missing       'Space m p'              markdown.pretty.toggle                     Workspace/Normal @user/lang/markdown.rs:57 CMD_GAP
+  missing       'Space o T'              terminal.popup                             Workspace/Normal @user/vim.rs:1050
+  missing       'Space o b'              browser.open                               Workspace/Normal @user/vim.rs:1048 CMD_GAP
+  missing       'Space o p'              picker.toggle-popup-window                 Workspace/Normal @user/vim.rs:1043 CMD_GAP
+  missing       'Space o u'              browser.url                                Workspace/Normal @user/vim.rs:1051 CMD_GAP
+  missing       'Space p d'              workspace.dashboard                        Workspace/Normal @user/vim.rs:1040 CMD_GAP
+  missing       'Space p k'              workspace.delete                           Workspace/Normal @user/vim.rs:1041 CMD_GAP
+  missing       'Space p n'              workspace.new                              Workspace/Normal @user/vim.rs:1038 CMD_GAP
+  missing       'Space q m'              quickfix.toggle-mark                       Popup/Normal @user/vim.rs:1053 CMD_GAP
+  missing       'Space q o'              quickfix.open                              Workspace/Normal @user/vim.rs:1036 CMD_GAP
+  missing       'Space s d'              lsp.diagnostics                            Workspace/Normal @user/vim.rs:1031 CMD_GAP
+  missing       'Space s g'              workspace.search                           Workspace/Normal @user/vim.rs:1032 CMD_GAP
+  missing       'Space t b'              dap.toggle-breakpoint                      Workspace/Any @user/dap.rs:350 CMD_GAP
+  missing       'Space w +'              workspace.mark                             Workspace/Normal @user/vim.rs:1005 CMD_GAP
+  missing       'Space w -'              workspace.unmark                           Workspace/Normal @user/vim.rs:1006 CMD_GAP
+  missing       'Space w m'              workspace.marks                            Workspace/Normal @user/vim.rs:1007 CMD_GAP
+  missing       'Space w n'              workspace.next                             Workspace/Normal @user/vim.rs:1003
+  missing       'Space w p'              workspace.previous                         Workspace/Normal @user/vim.rs:1004
+  missing       'T'                      vim.start-till-backward                    Workspace/Normal @user/vim.rs:602 CMD_GAP
+  missing       'T'                      vim.start-till-backward                    Workspace/Visual @user/vim.rs:866 CMD_GAP
+  missing       'U'                      vim.visual-uppercase                       Workspace/Visual @user/vim.rs:982 CMD_GAP
+  missing       'V'                      vim.enter-visual-line-mode                 Workspace/Normal @user/vim.rs:718 CMD_GAP
+  missing       'V'                      vim.enter-visual-line-mode                 Workspace/Visual @user/vim.rs:815 CMD_GAP
+  missing       'W'                      vim.move-big-word-forward                  Workspace/Normal @user/vim.rs:626 CMD_GAP
+  missing       'W'                      vim.move-big-word-forward                  Workspace/Visual @user/vim.rs:885 CMD_GAP
+  missing       'X'                      vim.delete-char-before                     Workspace/Normal @user/vim.rs:687 CMD_GAP
+  missing       'Y'                      vim.yank-line                              Workspace/Normal @user/vim.rs:696 CMD_GAP
+  missing       '[ q'                    quickfix.previous                          Workspace/Normal @user/vim.rs:1034 CMD_GAP
+  missing       '\\\\'                   pane.split-vertical                        Workspace/Normal @user/vim.rs:650
+  missing       '] q'                    quickfix.next                              Workspace/Normal @user/vim.rs:1035 CMD_GAP
+  missing       '^'                      vim.move-line-first-non-blank              Workspace/Normal @user/vim.rs:568 CMD_GAP
+  missing       '^'                      vim.move-line-first-non-blank              Workspace/Visual @user/vim.rs:832 CMD_GAP
+  missing       '_'                      oil.open-parent                            Workspace/Normal @user/vim.rs:653
+  missing       '_'                      oil.open-workspace-root                    OilBuffer/Normal @user/sdk/src/lib.rs:3051 CMD_GAP
+  missing       '`'                      oil.set-root                               OilBuffer/Normal @user/sdk/src/lib.rs:3051 CMD_GAP
+  missing       '`'                      vim.goto-mark                              Workspace/Normal @user/vim.rs:677 CMD_GAP
+  missing       'c'                      vim.start-change-operator                  Workspace/Normal @user/vim.rs:700 CMD_GAP
+  missing       'c'                      vim.visual-change                          Workspace/Visual @user/vim.rs:968 CMD_GAP
+  missing       'f'                      vim.start-find-forward                     Workspace/Normal @user/vim.rs:599 CMD_GAP
+  missing       'f'                      vim.start-find-forward                     Workspace/Visual @user/vim.rs:863 CMD_GAP
+  missing       'g'                      oil.prefix                                 OilBuffer/Normal @user/sdk/src/lib.rs:3051 CMD_GAP
+  missing       'g'                      vim.start-g-prefix                         Workspace/Normal @user/vim.rs:612 CMD_GAP
+  missing       'g'                      vim.start-g-prefix                         Workspace/Visual @user/vim.rs:876 CMD_GAP
+  missing       'g .'                    oil.toggle-hidden                          OilBuffer/Normal @user/sdk/src/lib.rs:3051 CMD_GAP
+  missing       'g ?'                    oil.show-help                              OilBuffer/Normal @user/sdk/src/lib.rs:3051 CMD_GAP
+  missing       'g J'                    vim.visual-join                            Workspace/Visual @user/vim.rs:978 CMD_GAP
+  missing       'g U'                    vim.visual-uppercase                       Workspace/Visual @user/vim.rs:983 CMD_GAP
+  missing       'g \\\\'                 oil.toggle-trash                           OilBuffer/Normal @user/sdk/src/lib.rs:3051 CMD_GAP
+  missing       'g c'                    vim.visual-toggle-comment                  Workspace/Visual @user/vim.rs:877 CMD_GAP
+  missing       'g d'                    lsp.definition                             Workspace/Normal @user/vim.rs:614 CMD_GAP
+  missing       'g i'                    lsp.implementation                         Workspace/Normal @user/vim.rs:617 CMD_GAP
+  missing       'g q'                    vim.start-format-operator                  Workspace/Normal @user/vim.rs:618 CMD_GAP
+  missing       'g q'                    vim.visual-format                          Workspace/Visual @user/vim.rs:979 CMD_GAP
+  missing       'g r'                    dotnet.refresh                             Workspace/Normal @user/dotnet.rs:136 CMD_GAP
+  missing       'g r'                    lsp.references                             Workspace/Normal @user/vim.rs:615 CMD_GAP
+  missing       'g r r'                  lsp.references                             Workspace/Normal @user/vim.rs:616 CMD_GAP
+  missing       'g s'                    oil.cycle-sort                             OilBuffer/Normal @user/sdk/src/lib.rs:3051 CMD_GAP
+  missing       'g u'                    vim.visual-lowercase                       Workspace/Visual @user/vim.rs:981 CMD_GAP
+  missing       'g w n'                  oil.git-worktree                           Workspace/Normal @user/oil.rs:309 CMD_GAP
+  missing       'g wn'                   oil.create-git-worktree                    OilBuffer/Normal @user/sdk/src/lib.rs:3051 CMD_GAP
+  missing       'g x'                    oil.open-external                          OilBuffer/Normal @user/sdk/src/lib.rs:3051 CMD_GAP
+  missing       'g ~'                    oil.set-tab-local-root                     OilBuffer/Normal @user/sdk/src/lib.rs:3051 CMD_GAP
+  missing       'g ~'                    vim.visual-toggle-case                     Workspace/Visual @user/vim.rs:985 CMD_GAP
+  missing       'j'                      browser.dock.next                          BrowserDock/Any @user/browser.rs:174 CMD_GAP
+  missing       'k'                      browser.dock.previous                      BrowserDock/Any @user/browser.rs:175 CMD_GAP
+  missing       'm'                      vim.set-mark                               Workspace/Normal @user/vim.rs:675 CMD_GAP
+  missing       'n'                      vim.repeat-search-next                     Workspace/Normal @user/vim.rs:660 CMD_GAP
+  missing       'n'                      vim.repeat-search-next                     Workspace/Visual @user/vim.rs:909 CMD_GAP
+  missing       'p'                      vim.put-after                              Workspace/Normal @user/vim.rs:697 CMD_GAP
+  missing       'p'                      vim.visual-put-after                       Workspace/Visual @user/vim.rs:965 CMD_GAP
+  missing       'q'                      vim.toggle-macro-record                    Workspace/Normal @user/vim.rs:668 CMD_GAP
+  missing       'r'                      db.refresh-schema                          Workspace/Normal @user/db.rs:341 CMD_GAP
+  missing       'r'                      vim.replace-char                           Workspace/Normal @user/vim.rs:708 CMD_GAP
+  missing       'r'                      vim.visual-replace-char                    Workspace/Visual @user/vim.rs:970 CMD_GAP
+  missing       's'                      dotnet.search                              Workspace/Normal @user/dotnet.rs:128 CMD_GAP
+  missing       's'                      vim.substitute-char                        Workspace/Normal @user/vim.rs:706 CMD_GAP
+  missing       's'                      vim.visual-change                          Workspace/Visual @user/vim.rs:969 CMD_GAP
+  missing       't'                      vim.start-till-forward                     Workspace/Normal @user/vim.rs:601 CMD_GAP
+  missing       't'                      vim.start-till-forward                     Workspace/Visual @user/vim.rs:865 CMD_GAP
+  missing       'y'                      vim.start-yank-operator                    Workspace/Normal @user/vim.rs:695 CMD_GAP
+  missing       'y'                      vim.visual-yank                            Workspace/Visual @user/vim.rs:964 CMD_GAP
+  missing       'z -'                    vim.current-line-bottom                    Workspace/Normal @user/vim.rs:764 CMD_GAP
+  missing       'z -'                    vim.current-line-bottom                    Workspace/Visual @user/vim.rs:950 CMD_GAP
+  missing       'z .'                    vim.center-current-line                    Workspace/Normal @user/vim.rs:754 CMD_GAP
+  missing       'z .'                    vim.center-current-line                    Workspace/Visual @user/vim.rs:940 CMD_GAP
+  missing       'z Enter'                vim.current-line-top                       Workspace/Normal @user/vim.rs:748 CMD_GAP
+  missing       'z Enter'                vim.current-line-top                       Workspace/Visual @user/vim.rs:934 CMD_GAP
+  missing       'z b'                    vim.current-line-bottom                    Workspace/Normal @user/vim.rs:769 CMD_GAP
+  missing       'z b'                    vim.current-line-bottom                    Workspace/Visual @user/vim.rs:955 CMD_GAP
+  missing       'z t'                    vim.current-line-top                       Workspace/Normal @user/vim.rs:753 CMD_GAP
+  missing       'z t'                    vim.current-line-top                       Workspace/Visual @user/vim.rs:939 CMD_GAP
+  missing       'z z'                    vim.center-current-line                    Workspace/Normal @user/vim.rs:759 CMD_GAP
+  missing       'z z'                    vim.center-current-line                    Workspace/Visual @user/vim.rs:945 CMD_GAP
+  missing       'za'                     acp.subagent.toggle-fold                   Workspace/Normal @user/acp.rs:256 CMD_GAP
+  missing       '{'                      vim.move-paragraph-backward                Workspace/Normal @user/vim.rs:586 CMD_GAP
+  missing       '{'                      vim.move-paragraph-backward                Workspace/Visual @user/vim.rs:850 CMD_GAP
+  missing       '|'                      pane.split-horizontal                      Workspace/Normal @user/vim.rs:651
+  missing       '}'                      vim.move-paragraph-forward                 Workspace/Normal @user/vim.rs:591 CMD_GAP
+  missing       '}'                      vim.move-paragraph-forward                 Workspace/Visual @user/vim.rs:855 CMD_GAP
+  missing       '~'                      vim.toggle-case                            Workspace/Normal @user/vim.rs:710 CMD_GAP
+  missing       '~'                      vim.visual-toggle-case                     Workspace/Visual @user/vim.rs:984 CMD_GAP
+
+=== 2 WRONG TARGET (33) ===
+  wrong_target  '-'                      oil.open-directory                         Workspace/Normal @user/vim.rs:652 | odin oil.open-parent@odin/user/oil.odin:19 (Odin->oil.open-parent)
+  wrong_target  'A'                      vim.visual-block-append                    Workspace/Visual @user/vim.rs:972 | odin vim.append-line-end@odin/user/vim.odin:59 CMD_GAP (same chord+scope Odin->vim.append-line-end mode=Normal)
+  wrong_target  'Ctrl+b'                 vim.scroll-page-up                         Workspace/Normal @user/vim.rs:746 | odin picker.buffers@odin/user/picker.odin:21 CMD_GAP (same chord+scope Odin->picker.buffers mode=Any)
+  wrong_target  'Ctrl+b'                 vim.scroll-page-up                         Workspace/Visual @user/vim.rs:932 | odin picker.buffers@odin/user/picker.odin:21 CMD_GAP (same chord+scope Odin->picker.buffers mode=Any)
+  wrong_target  'Ctrl+h'                 workspace.window-left                      Workspace/Normal @user/vim.rs:775 | odin workspace.dock.focus@odin/user/workspace_dock.odin:19 CMD_GAP (Odin->workspace.dock.focus)
+  wrong_target  'Ctrl+l'                 interactive.input-clear                    Workspace/Insert @user/interactive.rs:47 | odin acp.dock.focus@odin/user/acp.odin:18 CMD_GAP (same chord+scope Odin->acp.dock.focus mode=Normal)
+  wrong_target  'Ctrl+l'                 workspace.window-right                     Workspace/Normal @user/vim.rs:790 | odin acp.dock.focus@odin/user/acp.odin:18 CMD_GAP (Odin->acp.dock.focus)
+  wrong_target  'Ctrl+s'                 acp.pick-session                           Workspace/Normal @user/acp.rs:238 | odin buffer.save@odin/user/buffer.odin:31 CMD_GAP (same chord+scope Odin->buffer.save mode=Any)
+  wrong_target  'Ctrl+s'                 db.save-snippet                            Workspace/Any @user/db.rs:298 | odin buffer.save@odin/user/buffer.odin:31 CMD_GAP (Odin->buffer.save)
+  wrong_target  'Ctrl+y'                 vim.scroll-line-up                         Workspace/Normal @user/vim.rs:747 | odin snippet.accept@odin/user/snippets.odin:35 CMD_GAP (same chord+scope Odin->snippet.accept mode=Insert)
+  wrong_target  'Ctrl+y'                 vim.scroll-line-up                         Workspace/Visual @user/vim.rs:933 | odin snippet.accept@odin/user/snippets.odin:35 CMD_GAP (same chord+scope Odin->snippet.accept mode=Insert)
+  wrong_target  'Enter'                  browser.navigate                           Workspace/Insert @user/browser.rs:163 | odin buffer.newline@odin/user/buffer.odin:34 CMD_GAP (Odin->buffer.newline)
+  wrong_target  'Enter'                  dap.goto-breakpoint                        Workspace/Normal @user/dap.rs:336 | odin oil.open-entry@odin/user/oil.odin:18 CMD_GAP (Odin->oil.open-entry)
+  wrong_target  'Enter'                  dap.toggle-variable                        Workspace/Normal @user/dap.rs:342 | odin oil.open-entry@odin/user/oil.odin:18 CMD_GAP (Odin->oil.open-entry)
+  wrong_target  'Enter'                  db.activate-line                           Workspace/Normal @user/db.rs:336 | odin oil.open-entry@odin/user/oil.odin:18 CMD_GAP (Odin->oil.open-entry)
+  wrong_target  'Enter'                  db.submit-connect                          Popup/Insert @user/db.rs:287 | odin picker.select@odin/user/picker.odin:28 CMD_GAP (same chord+scope Odin->picker.select mode=Any)
+  wrong_target  'Enter'                  dotnet.activate                            Workspace/Normal @user/dotnet.rs:149 | odin oil.open-entry@odin/user/oil.odin:18 CMD_GAP (Odin->oil.open-entry)
+  wrong_target  'I'                      acp.focus-input                            Workspace/Normal @user/acp.rs:250 | odin vim.insert-line-start@odin/user/vim.odin:58 CMD_GAP (Odin->vim.insert-line-start)
+  wrong_target  'I'                      browser.focus-input                        Workspace/Normal @user/browser.rs:161 | odin vim.insert-line-start@odin/user/vim.odin:58 CMD_GAP (Odin->vim.insert-line-start)
+  wrong_target  'I'                      vim.visual-block-insert                    Workspace/Visual @user/vim.rs:971 | odin vim.insert-line-start@odin/user/vim.odin:58 CMD_GAP (same chord+scope Odin->vim.insert-line-start mode=Normal)
+  wrong_target  'a'                      dotnet.add                                 Workspace/Normal @user/dotnet.rs:130 | odin vim.append@odin/user/vim.odin:57 CMD_GAP (Odin->vim.append)
+  wrong_target  'a'                      vim.start-visual-around-text-object        Workspace/Visual @user/vim.rs:996 | odin vim.append@odin/user/vim.odin:57 CMD_GAP (same chord+scope Odin->vim.append mode=Normal)
+  wrong_target  'd'                      dotnet.delete                              Workspace/Normal @user/dotnet.rs:134 | odin vim.visual-delete@odin/user/vim.odin:66 CMD_GAP (same chord+scope Odin->vim.visual-delete mode=Visual)
+  wrong_target  'd'                      vim.start-delete-operator                  Workspace/Normal @user/vim.rs:688 | odin vim.visual-delete@odin/user/vim.odin:66 CMD_GAP (same chord+scope Odin->vim.visual-delete mode=Visual)
+  wrong_target  'h'                      dotnet.prev-item                           Workspace/Normal @user/dotnet.rs:124 | odin vim.move-left@odin/user/vim.odin:34 CMD_GAP (Odin->vim.move-left)
+  wrong_target  'i'                      vim.start-visual-inner-text-object         Workspace/Visual @user/vim.rs:991 | odin vim.enter-insert@odin/user/vim.odin:56 CMD_GAP (same chord+scope Odin->vim.enter-insert mode=Normal)
+  wrong_target  'j'                      dotnet.next-item                           Workspace/Normal @user/dotnet.rs:126 | odin vim.move-down@odin/user/vim.odin:40 CMD_GAP (Odin->vim.move-down)
+  wrong_target  'l'                      dap.toggle-variable                        Workspace/Normal @user/dap.rs:344 | odin vim.move-right@odin/user/vim.odin:36 CMD_GAP (Odin->vim.move-right)
+  wrong_target  'o'                      vim.visual-swap-anchor                     Workspace/Visual @user/vim.rs:825 | odin vim.open-below@odin/user/vim.odin:60 CMD_GAP (same chord+scope Odin->vim.open-below mode=Normal)
+  wrong_target  'u'                      dotnet.update                              Workspace/Normal @user/dotnet.rs:132 | odin buffer.undo@odin/user/buffer.odin:32 CMD_GAP (Odin->buffer.undo)
+  wrong_target  'u'                      vim.undo                                   Workspace/Normal @user/vim.rs:729 | odin buffer.undo@odin/user/buffer.odin:32 CMD_GAP (Odin->buffer.undo)
+  wrong_target  'u'                      vim.visual-lowercase                       Workspace/Visual @user/vim.rs:980 | odin buffer.undo@odin/user/buffer.odin:32 CMD_GAP (same chord+scope Odin->buffer.undo mode=Normal)
+  wrong_target  'v'                      vim.enter-visual-mode                      Workspace/Visual @user/vim.rs:814 | odin vim.enter-normal@odin/user/vim.odin:63 (Odin->vim.enter-normal)
+
+=== 3 EXACT (35) ===
+  exact         'A'                      vim.append-line-end                        Workspace/Normal @user/vim.rs:680 | odin vim.append-line-end@odin/user/vim.odin:59
+  exact         'Escape'                 snippet.cancel                             Snippet/Insert @user/snippets.rs:56 | odin snippet.cancel@odin/user/snippets.odin:38
+  exact         'F1'                     help                                       Global/Any @user/help.rs:31 | odin help@odin/user/help.odin:13
+  exact         'I'                      vim.insert-line-start                      Workspace/Normal @user/vim.rs:682 | odin vim.insert-line-start@odin/user/vim.odin:58
+  exact         'Space p s'              workspace.switch                           Workspace/Normal @user/vim.rs:1039 | odin workspace.switch@odin/user/vim.odin:72
+  exact         'Space r p'              rainbow.parens.toggle                      Workspace/Normal @user/rainbow_parens.rs:38 | odin rainbow.parens.toggle@odin/user/vim.odin:75
+  exact         'Space s p'              show-paren.toggle                          Workspace/Normal @user/show_paren.rs:38 | odin show-paren.toggle@odin/user/vim.odin:76
+  exact         'Space t d'              workspace.dock.toggle                      Workspace/Normal @user/vim.rs:1008 | odin workspace.dock.toggle@odin/user/vim.odin:73
+  exact         'Space w'                buffer.save                                Workspace/Normal @user/vim.rs:1002 | odin buffer.save@odin/user/vim.odin:69
+  exact         'Tab'                    snippet.next                               Snippet/Insert @user/snippets.rs:48 | odin snippet.next@odin/user/snippets.odin:36
+  exact         '['                      acp.subagent.previous                      Workspace/Normal @user/acp.rs:254 | odin acp.subagent.previous@odin/user/acp.odin:24
+  exact         ']'                      acp.subagent.next                          Workspace/Normal @user/acp.rs:252 | odin acp.subagent.next@odin/user/acp.odin:23
+  exact         'd'                      vim.visual-delete                          Workspace/Visual @user/vim.rs:961 | odin vim.visual-delete@odin/user/vim.odin:66
+  exact         'g N'                    multicursor.select-all-matches             Workspace/Normal @user/multicursor.rs:52 | odin multicursor.select-all-matches@odin/user/multicursor.odin:21
+  exact         'g N'                    multicursor.select-all-matches             Workspace/Visual @user/multicursor.rs:58 | odin multicursor.select-all-matches@odin/user/multicursor.odin:22
+  exact         'g n'                    multicursor.add-next-match                 Workspace/Normal @user/multicursor.rs:40 | odin multicursor.add-next-match@odin/user/multicursor.odin:19
+  exact         'g n'                    multicursor.add-next-match                 Workspace/Visual @user/multicursor.rs:46 | odin multicursor.add-next-match@odin/user/multicursor.odin:20
+  exact         'h'                      vim.move-left                              Workspace/Normal @user/vim.rs:565 | odin vim.move-left@odin/user/vim.odin:34
+  exact         'h'                      vim.move-left                              Workspace/Visual @user/vim.rs:829 | odin vim.move-left@odin/user/vim.odin:35
+  exact         'j'                      acp.dock.next                              AcpDock/Any @user/acp.rs:241 | odin acp.dock.next@odin/user/acp.odin:21
+  exact         'j'                      vim.move-down                              Workspace/Normal @user/vim.rs:610 | odin vim.move-down@odin/user/vim.odin:40
+  exact         'j'                      vim.move-down                              Workspace/Visual @user/vim.rs:874 | odin vim.move-down@odin/user/vim.odin:41
+  exact         'j'                      workspace.dock.next                        WorkspaceDock/Any @user/workspace_dock.rs:48 | odin workspace.dock.next@odin/user/workspace_dock.odin:20
+  exact         'k'                      acp.dock.previous                          AcpDock/Any @user/acp.rs:242 | odin acp.dock.previous@odin/user/acp.odin:22
+  exact         'k'                      vim.move-up                                Workspace/Normal @user/vim.rs:611 | odin vim.move-up@odin/user/vim.odin:38
+  exact         'k'                      vim.move-up                                Workspace/Visual @user/vim.rs:875 | odin vim.move-up@odin/user/vim.odin:39
+  exact         'k'                      workspace.dock.previous                    WorkspaceDock/Any @user/workspace_dock.rs:49 | odin workspace.dock.previous@odin/user/workspace_dock.odin:21
+  exact         'l'                      vim.move-right                             Workspace/Normal @user/vim.rs:566 | odin vim.move-right@odin/user/vim.odin:36
+  exact         'l'                      vim.move-right                             Workspace/Visual @user/vim.rs:830 | odin vim.move-right@odin/user/vim.odin:37
+  exact         'n'                      multicursor.add-next-match                 Multicursor/Normal @user/multicursor.rs:66 | odin multicursor.add-next-match@odin/user/multicursor.odin:23
+  exact         'n'                      multicursor.add-next-match                 Multicursor/Visual @user/multicursor.rs:72 | odin multicursor.add-next-match@odin/user/multicursor.odin:24
+  exact         'p'                      multicursor.add-previous-match             Multicursor/Normal @user/multicursor.rs:78 | odin multicursor.add-previous-match@odin/user/multicursor.odin:25
+  exact         'p'                      multicursor.add-previous-match             Multicursor/Visual @user/multicursor.rs:84 | odin multicursor.add-previous-match@odin/user/multicursor.odin:26
+  exact         'x'                      vim.delete-char                            Workspace/Normal @user/vim.rs:686 | odin vim.delete-char@odin/user/vim.odin:61
+  exact         'x'                      vim.visual-delete                          Workspace/Visual @user/vim.rs:962 | odin vim.visual-delete@odin/user/vim.odin:67
+
+=== 4 PARTIAL (25) ===
+  partial       '$'                      vim.move-line-end                          Workspace/Normal @user/vim.rs:573 | odin vim.line-end@odin/user/vim.odin:44 (renamed->vim.line-end)
+  partial       '$'                      vim.move-line-end                          Workspace/Visual @user/vim.rs:837 | odin vim.line-end@odin/user/vim.odin:45 (renamed->vim.line-end)
+  partial       '0'                      vim.move-line-start                        Workspace/Normal @user/vim.rs:567 | odin vim.line-start@odin/user/vim.odin:42 (renamed->vim.line-start)
+  partial       '0'                      vim.move-line-start                        Workspace/Visual @user/vim.rs:831 | odin vim.line-start@odin/user/vim.odin:43 (renamed->vim.line-start)
+  partial       'Ctrl+.'                 workspace.list-files                       Global/Normal @user/vim.rs:812 | odin workspace.list-files@odin/user/workspace.odin:23 (mode differ Odin Any vs Rust Normal)
+  partial       'Ctrl+n'                 popup.next                                 Popup/Any @user/picker.rs:202 | odin picker.next@odin/user/picker.odin:23 (renamed->picker.next)
+  partial       'Ctrl+p'                 popup.previous                             Popup/Any @user/picker.rs:203 | odin picker.prev@odin/user/picker.odin:26 (renamed->picker.prev)
+  partial       'Enter'                  picker.submit                              Popup/Any @user/picker.rs:204 | odin picker.select@odin/user/picker.odin:28 (renamed->picker.select)
+  partial       'Escape'                 picker.cancel                              Popup/Any @user/picker.rs:205 | odin picker.close@odin/user/picker.odin:29 (renamed->picker.close)
+  partial       'G'                      vim.goto-last-line                         Workspace/Normal @user/vim.rs:623 | odin vim.buffer-bottom@odin/user/vim.odin:54 (renamed->vim.buffer-bottom)
+  partial       'G'                      vim.goto-last-line                         Workspace/Visual @user/vim.rs:882 | odin vim.buffer-bottom@odin/user/vim.odin:55 (renamed->vim.buffer-bottom)
+  partial       'Space b b'              picker.open-buffers                        Workspace/Normal @user/vim.rs:1020 | odin picker.buffers@odin/user/vim.odin:71 (renamed->picker.buffers)
+  partial       'Space g s'              git.status-open                            Workspace/Normal @user/vim.rs:1025 | odin git.status@odin/user/vim.odin:70 (renamed->git.status)
+  partial       'Space o t'              terminal.open                              Workspace/Normal @user/vim.rs:1049 | odin terminal.popup@odin/user/vim.odin:74 (renamed->terminal.popup)
+  partial       'a'                      vim.append-after-cursor                    Workspace/Normal @user/vim.rs:679 | odin vim.append@odin/user/vim.odin:57 (renamed->vim.append)
+  partial       'b'                      vim.move-word-backward                     Workspace/Normal @user/vim.rs:633 | odin vim.word-prev@odin/user/vim.odin:48 (renamed->vim.word-prev)
+  partial       'b'                      vim.move-word-backward                     Workspace/Visual @user/vim.rs:892 | odin vim.word-prev@odin/user/vim.odin:49 (renamed->vim.word-prev)
+  partial       'e'                      vim.move-word-end                          Workspace/Normal @user/vim.rs:631 | odin vim.word-end@odin/user/vim.odin:50 (renamed->vim.word-end)
+  partial       'e'                      vim.move-word-end                          Workspace/Visual @user/vim.rs:890 | odin vim.word-end@odin/user/vim.odin:51 (renamed->vim.word-end)
+  partial       'g g'                    vim.goto-first-line                        Workspace/Normal @user/vim.rs:613 | odin vim.buffer-top@odin/user/vim.odin:52 (renamed->vim.buffer-top)
+  partial       'i'                      vim.enter-insert-mode                      Workspace/Normal @user/vim.rs:681 | odin vim.enter-insert@odin/user/vim.odin:56 (renamed->vim.enter-insert)
+  partial       'o'                      vim.open-line-below                        Workspace/Normal @user/vim.rs:683 | odin vim.open-below@odin/user/vim.odin:60 (renamed->vim.open-below)
+  partial       'v'                      vim.enter-visual-mode                      Workspace/Normal @user/vim.rs:717 | odin vim.enter-visual@odin/user/vim.odin:62 (renamed->vim.enter-visual)
+  partial       'w'                      vim.move-word-forward                      Workspace/Normal @user/vim.rs:625 | odin vim.word-next@odin/user/vim.odin:46 (renamed->vim.word-next)
+  partial       'w'                      vim.move-word-forward                      Workspace/Visual @user/vim.rs:884 | odin vim.word-next@odin/user/vim.odin:47 (renamed->vim.word-next)
+
+=== CMD_GAP (251) ===
+  missing       '#'                      vim.search-word-backward                   Workspace/Normal @user/vim.rs:655 CMD_GAP
+  missing       '%'                      vim.match-pair                             Workspace/Normal @user/vim.rs:575 CMD_GAP
+  missing       '%'                      vim.match-pair                             Workspace/Visual @user/vim.rs:839 CMD_GAP
+  missing       "'"                      vim.goto-mark-line                         Workspace/Normal @user/vim.rs:676 CMD_GAP
+  missing       '('                      vim.move-sentence-backward                 Workspace/Normal @user/vim.rs:576 CMD_GAP
+  missing       '('                      vim.move-sentence-backward                 Workspace/Visual @user/vim.rs:840 CMD_GAP
+  missing       ')'                      vim.move-sentence-forward                  Workspace/Normal @user/vim.rs:581 CMD_GAP
+  missing       ')'                      vim.move-sentence-forward                  Workspace/Visual @user/vim.rs:845 CMD_GAP
+  missing       '*'                      vim.search-word-forward                    Workspace/Normal @user/vim.rs:654 CMD_GAP
+  missing       ','                      vim.repeat-find-previous                   Workspace/Normal @user/vim.rs:604 CMD_GAP
+  missing       ','                      vim.repeat-find-previous                   Workspace/Visual @user/vim.rs:868 CMD_GAP
+  missing       '/'                      vim.start-search-forward                   Workspace/Normal @user/vim.rs:640 CMD_GAP
+  missing       '/'                      vim.start-search-forward                   Workspace/Visual @user/vim.rs:899 CMD_GAP
+  missing       ':'                      vim.command-line                           Workspace/Normal @user/vim.rs:806 CMD_GAP
+  missing       ';'                      vim.repeat-find-next                       Workspace/Normal @user/vim.rs:603 CMD_GAP
+  missing       ';'                      vim.repeat-find-next                       Workspace/Visual @user/vim.rs:867 CMD_GAP
+  missing       '<'                      vim.visual-outdent                         Workspace/Visual @user/vim.rs:974 CMD_GAP
+  missing       '='                      vim.start-format-operator                  Workspace/Normal @user/vim.rs:711 CMD_GAP
+  missing       '='                      vim.visual-format                          Workspace/Visual @user/vim.rs:977 CMD_GAP
+  missing       '>'                      vim.visual-indent                          Workspace/Visual @user/vim.rs:973 CMD_GAP
+  missing       '?'                      vim.start-search-backward                  Workspace/Normal @user/vim.rs:645 CMD_GAP
+  missing       '?'                      vim.start-search-backward                  Workspace/Visual @user/vim.rs:904 CMD_GAP
+  missing       '@'                      vim.start-macro-playback                   Workspace/Normal @user/vim.rs:669 CMD_GAP
+  wrong_target  'A'                      vim.visual-block-append                    Workspace/Visual @user/vim.rs:972 | odin vim.append-line-end@odin/user/vim.odin:59 CMD_GAP (same chord+scope Odin->vim.append-line-end mode=Normal)
+  missing       'B'                      vim.move-big-word-backward                 Workspace/Normal @user/vim.rs:634 CMD_GAP
+  missing       'B'                      vim.move-big-word-backward                 Workspace/Visual @user/vim.rs:893 CMD_GAP
+  missing       'C'                      vim.change-line-end                        Workspace/Normal @user/vim.rs:705 CMD_GAP
+  missing       'Ctrl+-'                 image.zoom-out                             Workspace/Any @user/image.rs:47 CMD_GAP
+  missing       'Ctrl+0'                 image.zoom-reset                           Workspace/Any @user/image.rs:52 CMD_GAP
+  missing       'Ctrl+='                 image.zoom-in                              Workspace/Any @user/image.rs:46 CMD_GAP
+  missing       'Ctrl+Enter'             browser.navigate                           Workspace/Insert @user/browser.rs:165 CMD_GAP
+  missing       'Ctrl+Enter'             db.submit-connect                          Popup/Insert @user/db.rs:289 CMD_GAP
+  missing       'Ctrl+Enter'             interactive.input-submit                   Workspace/Insert @user/interactive.rs:41 CMD_GAP
+  missing       'Ctrl+Space'             lsp.code-actions                           Workspace/Normal @user/lsp.rs:446 CMD_GAP
+  missing       'Ctrl+Tab'               acp.switch-pane                            Workspace/Any @user/acp.rs:235 CMD_GAP
+  missing       'Ctrl+Tab'               calculator.switch-pane                     Workspace/Any @user/calculator.rs:73 CMD_GAP
+  missing       'Ctrl+Tab'               db.switch-pane                             Workspace/Any @user/db.rs:324 CMD_GAP
+  missing       'Ctrl+\\\\'              oil.open-vertical-split                    OilBuffer/Normal @user/sdk/src/lib.rs:3051 CMD_GAP
+  wrong_target  'Ctrl+b'                 vim.scroll-page-up                         Workspace/Normal @user/vim.rs:746 | odin picker.buffers@odin/user/picker.odin:21 CMD_GAP (same chord+scope Odin->picker.buffers mode=Any)
+  wrong_target  'Ctrl+b'                 vim.scroll-page-up                         Workspace/Visual @user/vim.rs:932 | odin picker.buffers@odin/user/picker.odin:21 CMD_GAP (same chord+scope Odin->picker.buffers mode=Any)
+  missing       'Ctrl+c'                 oil.close                                  OilBuffer/Normal @user/sdk/src/lib.rs:3051 CMD_GAP
+  missing       'Ctrl+c Ctrl+c'          calculator.evaluate                        Workspace/Any @user/calculator.rs:68 CMD_GAP
+  missing       'Ctrl+c Ctrl+c'          db.execute-sql                             Workspace/Any @user/db.rs:293 CMD_GAP
+  missing       'Ctrl+c Ctrl+c'          image.toggle-mode                          Workspace/Any @user/image.rs:57 CMD_GAP
+  missing       'Ctrl+d'                 browser.dock.close                         BrowserDock/Any @user/browser.rs:176 CMD_GAP
+  missing       'Ctrl+d'                 vim.center-current-line                    Workspace/Normal @user/vim.rs:730 CMD_GAP
+  missing       'Ctrl+d'                 vim.center-current-line                    Workspace/Visual @user/vim.rs:917 CMD_GAP
+  missing       'Ctrl+d'                 vim.scroll-half-page-down                  Workspace/Normal @user/vim.rs:730 CMD_GAP
+  missing       'Ctrl+d'                 vim.scroll-half-page-down                  Workspace/Visual @user/vim.rs:917 CMD_GAP
+  missing       'Ctrl+d'                 workspace.delete                           WorkspaceDock/Any @user/workspace_dock.rs:54 CMD_GAP
+  missing       'Ctrl+e'                 workspace.marked-2                         Workspace/Any @user/vim.rs:1011 CMD_GAP
+  missing       'Ctrl+f'                 vim.scroll-page-down                       Workspace/Normal @user/vim.rs:741 CMD_GAP
+  missing       'Ctrl+f'                 vim.scroll-page-down                       Workspace/Visual @user/vim.rs:927 CMD_GAP
+  missing       'Ctrl+h'                 workspace.window-left                      Popup/Normal @user/vim.rs:796 CMD_GAP
+  wrong_target  'Ctrl+h'                 workspace.window-left                      Workspace/Normal @user/vim.rs:775 | odin workspace.dock.focus@odin/user/workspace_dock.odin:19 CMD_GAP (Odin->workspace.dock.focus)
+  missing       'Ctrl+i'                 workspace.marked-4                         Workspace/Any @user/vim.rs:1013 CMD_GAP
+  missing       'Ctrl+j'                 workspace.window-down                      Popup/Normal @user/vim.rs:797 CMD_GAP
+  missing       'Ctrl+j'                 workspace.window-down                      Workspace/Normal @user/vim.rs:780 CMD_GAP
+  missing       'Ctrl+k'                 workspace.window-up                        Popup/Normal @user/vim.rs:798 CMD_GAP
+  missing       'Ctrl+k'                 workspace.window-up                        Workspace/Normal @user/vim.rs:785 CMD_GAP
+  wrong_target  'Ctrl+l'                 interactive.input-clear                    Workspace/Insert @user/interactive.rs:47 | odin acp.dock.focus@odin/user/acp.odin:18 CMD_GAP (same chord+scope Odin->acp.dock.focus mode=Normal)
+  missing       'Ctrl+l'                 oil.refresh                                OilBuffer/Normal @user/sdk/src/lib.rs:3051 CMD_GAP
+  missing       'Ctrl+l'                 workspace.window-right                     Popup/Normal @user/vim.rs:799 CMD_GAP
+  wrong_target  'Ctrl+l'                 workspace.window-right                     Workspace/Normal @user/vim.rs:790 | odin acp.dock.focus@odin/user/acp.odin:18 CMD_GAP (Odin->acp.dock.focus)
+  missing       'Ctrl+m'                 acp.pick-model                             Workspace/Normal @user/acp.rs:236 CMD_GAP
+  missing       'Ctrl+n'                 autocomplete.next                          Autocomplete/Insert @user/autocomplete.rs:187 CMD_GAP
+  missing       'Ctrl+n'                 hover.next                                 Hover/Normal @user/hover.rs:104 CMD_GAP
+  missing       'Ctrl+n'                 workspace.marked-1                         Workspace/Any @user/vim.rs:1010 CMD_GAP
+  missing       'Ctrl+o'                 workspace.marked-3                         Workspace/Any @user/vim.rs:1012 CMD_GAP
+  missing       'Ctrl+p'                 autocomplete.previous                      Autocomplete/Insert @user/autocomplete.rs:193 CMD_GAP
+  missing       'Ctrl+p'                 hover.previous                             Hover/Normal @user/hover.rs:106 CMD_GAP
+  missing       'Ctrl+p'                 oil.preview-entry                          OilBuffer/Normal @user/sdk/src/lib.rs:3051 CMD_GAP
+  missing       'Ctrl+r'                 pdf.rotate-clockwise                       Workspace/Any @user/pdf.rs:60 CMD_GAP
+  missing       'Ctrl+r'                 vim.redo                                   Workspace/Normal @user/vim.rs:735 CMD_GAP
+  wrong_target  'Ctrl+s'                 acp.pick-session                           Workspace/Normal @user/acp.rs:238 | odin buffer.save@odin/user/buffer.odin:31 CMD_GAP (same chord+scope Odin->buffer.save mode=Any)
+  wrong_target  'Ctrl+s'                 db.save-snippet                            Workspace/Any @user/db.rs:298 | odin buffer.save@odin/user/buffer.odin:31 CMD_GAP (Odin->buffer.save)
+  missing       'Ctrl+t'                 oil.open-new-pane                          OilBuffer/Normal @user/sdk/src/lib.rs:3051 CMD_GAP
+  missing       'Ctrl+u'                 vim.center-current-line                    Workspace/Normal @user/vim.rs:736 CMD_GAP
+  missing       'Ctrl+u'                 vim.center-current-line                    Workspace/Visual @user/vim.rs:922 CMD_GAP
+  missing       'Ctrl+u'                 vim.scroll-half-page-up                    Workspace/Normal @user/vim.rs:736 CMD_GAP
+  missing       'Ctrl+u'                 vim.scroll-half-page-up                    Workspace/Visual @user/vim.rs:922 CMD_GAP
+  missing       'Ctrl+v'                 vim.enter-visual-block-mode                Workspace/Normal @user/vim.rs:723 CMD_GAP
+  missing       'Ctrl+v'                 vim.enter-visual-block-mode                Workspace/Visual @user/vim.rs:820 CMD_GAP
+  missing       'Ctrl+x'                 acp.cancel                                 Workspace/Any @user/acp.rs:240 CMD_GAP
+  missing       'Ctrl+y'                 autocomplete.accept                        Autocomplete/Insert @user/autocomplete.rs:199 CMD_GAP
+  wrong_target  'Ctrl+y'                 vim.scroll-line-up                         Workspace/Normal @user/vim.rs:747 | odin snippet.accept@odin/user/snippets.odin:35 CMD_GAP (same chord+scope Odin->snippet.accept mode=Insert)
+  wrong_target  'Ctrl+y'                 vim.scroll-line-up                         Workspace/Visual @user/vim.rs:933 | odin snippet.accept@odin/user/snippets.odin:35 CMD_GAP (same chord+scope Odin->snippet.accept mode=Insert)
+  missing       'Ctrl+|'                 oil.open-horizontal-split                  OilBuffer/Normal @user/sdk/src/lib.rs:3051 CMD_GAP
+  missing       'D'                      pdf.delete-page                            Workspace/Any @user/pdf.rs:65 CMD_GAP
+  missing       'D'                      vim.delete-line-end                        Workspace/Normal @user/vim.rs:693 CMD_GAP
+  missing       'E'                      vim.move-big-word-end                      Workspace/Normal @user/vim.rs:632 CMD_GAP
+  missing       'E'                      vim.move-big-word-end                      Workspace/Visual @user/vim.rs:891 CMD_GAP
+  wrong_target  'Enter'                  browser.navigate                           Workspace/Insert @user/browser.rs:163 | odin buffer.newline@odin/user/buffer.odin:34 CMD_GAP (Odin->buffer.newline)
+  wrong_target  'Enter'                  dap.goto-breakpoint                        Workspace/Normal @user/dap.rs:336 | odin oil.open-entry@odin/user/oil.odin:18 CMD_GAP (Odin->oil.open-entry)
+  wrong_target  'Enter'                  dap.toggle-variable                        Workspace/Normal @user/dap.rs:342 | odin oil.open-entry@odin/user/oil.odin:18 CMD_GAP (Odin->oil.open-entry)
+  wrong_target  'Enter'                  db.activate-line                           Workspace/Normal @user/db.rs:336 | odin oil.open-entry@odin/user/oil.odin:18 CMD_GAP (Odin->oil.open-entry)
+  wrong_target  'Enter'                  db.submit-connect                          Popup/Insert @user/db.rs:287 | odin picker.select@odin/user/picker.odin:28 CMD_GAP (same chord+scope Odin->picker.select mode=Any)
+  wrong_target  'Enter'                  dotnet.activate                            Workspace/Normal @user/dotnet.rs:149 | odin oil.open-entry@odin/user/oil.odin:18 CMD_GAP (Odin->oil.open-entry)
+  missing       'F'                      vim.start-find-backward                    Workspace/Normal @user/vim.rs:600 CMD_GAP
+  missing       'F'                      vim.start-find-backward                    Workspace/Visual @user/vim.rs:864 CMD_GAP
+  missing       'F10'                    dap.step                                   Dap/Any @user/dap.rs:357 CMD_GAP
+  missing       'F11'                    dap.step-into                              Dap/Any @user/dap.rs:358 CMD_GAP
+  missing       'F5'                     dap.continue                               Dap/Any @user/dap.rs:356 CMD_GAP
+  missing       'F5'                     dap.start                                  Global/Any @user/dap.rs:355 CMD_GAP
+  missing       'F6'                     picker.open-themes                         Global/Any @user/picker.rs:199 CMD_GAP
+  missing       'F7'                     picker.open-keybindings                    Global/Any @user/picker.rs:198 CMD_GAP
+  missing       'H'                      vim.move-screen-top                        Workspace/Normal @user/vim.rs:596 CMD_GAP
+  missing       'H'                      vim.move-screen-top                        Workspace/Visual @user/vim.rs:860 CMD_GAP
+  wrong_target  'I'                      acp.focus-input                            Workspace/Normal @user/acp.rs:250 | odin vim.insert-line-start@odin/user/vim.odin:58 CMD_GAP (Odin->vim.insert-line-start)
+  wrong_target  'I'                      browser.focus-input                        Workspace/Normal @user/browser.rs:161 | odin vim.insert-line-start@odin/user/vim.odin:58 CMD_GAP (Odin->vim.insert-line-start)
+  wrong_target  'I'                      vim.visual-block-insert                    Workspace/Visual @user/vim.rs:971 | odin vim.insert-line-start@odin/user/vim.odin:58 CMD_GAP (same chord+scope Odin->vim.insert-line-start mode=Normal)
+  missing       'J'                      vim.visual-move-down                       Workspace/Visual @user/vim.rs:975 CMD_GAP
+  missing       'K'                      vim.visual-move-up                         Workspace/Visual @user/vim.rs:976 CMD_GAP
+  missing       'L'                      vim.move-screen-bottom                     Workspace/Normal @user/vim.rs:598 CMD_GAP
+  missing       'L'                      vim.move-screen-bottom                     Workspace/Visual @user/vim.rs:862 CMD_GAP
+  missing       'M'                      vim.move-screen-middle                     Workspace/Normal @user/vim.rs:597 CMD_GAP
+  missing       'M'                      vim.move-screen-middle                     Workspace/Visual @user/vim.rs:861 CMD_GAP
+  missing       'N'                      vim.repeat-search-previous                 Workspace/Normal @user/vim.rs:661 CMD_GAP
+  missing       'N'                      vim.repeat-search-previous                 Workspace/Visual @user/vim.rs:910 CMD_GAP
+  missing       'O'                      vim.open-line-above                        Workspace/Normal @user/vim.rs:684 CMD_GAP
+  missing       'P'                      vim.put-before                             Workspace/Normal @user/vim.rs:698 CMD_GAP
+  missing       'P'                      vim.visual-put-before                      Workspace/Visual @user/vim.rs:966 CMD_GAP
+  missing       'PageDown'               pdf.next-page                              Workspace/Any @user/pdf.rs:58 CMD_GAP
+  missing       'PageUp'                 pdf.previous-page                          Workspace/Any @user/pdf.rs:59 CMD_GAP
+  missing       'R'                      vim.enter-replace-mode                     Workspace/Normal @user/vim.rs:709 CMD_GAP
+  missing       'Return'                 dotnet.activate                            Workspace/Normal @user/dotnet.rs:151 CMD_GAP
+  missing       'S'                      vim.substitute-line                        Workspace/Normal @user/vim.rs:707 CMD_GAP
+  missing       'Shift+Tab'              acp.cycle-mode                             Global/Insert @user/acp.rs:233 CMD_GAP
+  missing       'Space W'                workspace.save                             Workspace/Normal @user/vim.rs:1009 CMD_GAP
+  missing       'Space a a'              acp.pick-client                            Workspace/Normal @user/vim.rs:1015 CMD_GAP
+  missing       'Space a d'              acp.dock.toggle                            Workspace/Normal @user/vim.rs:1018 CMD_GAP
+  missing       'Space a n'              acp.new-session                            Workspace/Normal @user/vim.rs:1016 CMD_GAP
+  missing       'Space a p'              acp.pick-session                           Workspace/Normal @user/vim.rs:1017 CMD_GAP
+  missing       'Space b k'              buffer.close-picker                        Workspace/Normal @user/vim.rs:1023 CMD_GAP
+  missing       'Space d b'              buffer.close                               Workspace/Normal @user/vim.rs:1022 CMD_GAP
+  missing       'Space f n'              picker.open-icon-fonts                     Workspace/Normal @user/vim.rs:1026 CMD_GAP
+  missing       'Space f w'              browser.open-buffer                        Workspace/Normal @user/vim.rs:1052 CMD_GAP
+  missing       'Space i b'              issues.open-board                          Workspace/Normal @user/issues.rs:101 CMD_GAP
+  missing       'Space i c'              issues.create                              Workspace/Normal @user/issues.rs:107 CMD_GAP
+  missing       'Space i f'              issues.open-from-ref                       Workspace/Normal @user/issues.rs:117 CMD_GAP
+  missing       'Space i j'              issues.jump-refs                           Workspace/Normal @user/issues.rs:123 CMD_GAP
+  missing       'Space i o'              issues.activate-line                       Workspace/Normal @user/issues.rs:111 CMD_GAP
+  missing       'Space i p'              issues.place                               Workspace/Normal @user/issues.rs:129 CMD_GAP
+  missing       'Space i s'              issues.scan                                Workspace/Normal @user/issues.rs:109 CMD_GAP
+  missing       'Space m p'              markdown.pretty.toggle                     Workspace/Normal @user/lang/markdown.rs:57 CMD_GAP
+  missing       'Space o b'              browser.open                               Workspace/Normal @user/vim.rs:1048 CMD_GAP
+  missing       'Space o p'              picker.toggle-popup-window                 Workspace/Normal @user/vim.rs:1043 CMD_GAP
+  missing       'Space o u'              browser.url                                Workspace/Normal @user/vim.rs:1051 CMD_GAP
+  missing       'Space p d'              workspace.dashboard                        Workspace/Normal @user/vim.rs:1040 CMD_GAP
+  missing       'Space p k'              workspace.delete                           Workspace/Normal @user/vim.rs:1041 CMD_GAP
+  missing       'Space p n'              workspace.new                              Workspace/Normal @user/vim.rs:1038 CMD_GAP
+  missing       'Space q m'              quickfix.toggle-mark                       Popup/Normal @user/vim.rs:1053 CMD_GAP
+  missing       'Space q o'              quickfix.open                              Workspace/Normal @user/vim.rs:1036 CMD_GAP
+  missing       'Space s d'              lsp.diagnostics                            Workspace/Normal @user/vim.rs:1031 CMD_GAP
+  missing       'Space s g'              workspace.search                           Workspace/Normal @user/vim.rs:1032 CMD_GAP
+  missing       'Space t b'              dap.toggle-breakpoint                      Workspace/Any @user/dap.rs:350 CMD_GAP
+  missing       'Space w +'              workspace.mark                             Workspace/Normal @user/vim.rs:1005 CMD_GAP
+  missing       'Space w -'              workspace.unmark                           Workspace/Normal @user/vim.rs:1006 CMD_GAP
+  missing       'Space w m'              workspace.marks                            Workspace/Normal @user/vim.rs:1007 CMD_GAP
+  missing       'T'                      vim.start-till-backward                    Workspace/Normal @user/vim.rs:602 CMD_GAP
+  missing       'T'                      vim.start-till-backward                    Workspace/Visual @user/vim.rs:866 CMD_GAP
+  missing       'U'                      vim.visual-uppercase                       Workspace/Visual @user/vim.rs:982 CMD_GAP
+  missing       'V'                      vim.enter-visual-line-mode                 Workspace/Normal @user/vim.rs:718 CMD_GAP
+  missing       'V'                      vim.enter-visual-line-mode                 Workspace/Visual @user/vim.rs:815 CMD_GAP
+  missing       'W'                      vim.move-big-word-forward                  Workspace/Normal @user/vim.rs:626 CMD_GAP
+  missing       'W'                      vim.move-big-word-forward                  Workspace/Visual @user/vim.rs:885 CMD_GAP
+  missing       'X'                      vim.delete-char-before                     Workspace/Normal @user/vim.rs:687 CMD_GAP
+  missing       'Y'                      vim.yank-line                              Workspace/Normal @user/vim.rs:696 CMD_GAP
+  missing       '[ q'                    quickfix.previous                          Workspace/Normal @user/vim.rs:1034 CMD_GAP
+  missing       '] q'                    quickfix.next                              Workspace/Normal @user/vim.rs:1035 CMD_GAP
+  missing       '^'                      vim.move-line-first-non-blank              Workspace/Normal @user/vim.rs:568 CMD_GAP
+  missing       '^'                      vim.move-line-first-non-blank              Workspace/Visual @user/vim.rs:832 CMD_GAP
+  missing       '_'                      oil.open-workspace-root                    OilBuffer/Normal @user/sdk/src/lib.rs:3051 CMD_GAP
+  missing       '`'                      oil.set-root                               OilBuffer/Normal @user/sdk/src/lib.rs:3051 CMD_GAP
+  missing       '`'                      vim.goto-mark                              Workspace/Normal @user/vim.rs:677 CMD_GAP
+  wrong_target  'a'                      dotnet.add                                 Workspace/Normal @user/dotnet.rs:130 | odin vim.append@odin/user/vim.odin:57 CMD_GAP (Odin->vim.append)
+  wrong_target  'a'                      vim.start-visual-around-text-object        Workspace/Visual @user/vim.rs:996 | odin vim.append@odin/user/vim.odin:57 CMD_GAP (same chord+scope Odin->vim.append mode=Normal)
+  missing       'c'                      vim.start-change-operator                  Workspace/Normal @user/vim.rs:700 CMD_GAP
+  missing       'c'                      vim.visual-change                          Workspace/Visual @user/vim.rs:968 CMD_GAP
+  wrong_target  'd'                      dotnet.delete                              Workspace/Normal @user/dotnet.rs:134 | odin vim.visual-delete@odin/user/vim.odin:66 CMD_GAP (same chord+scope Odin->vim.visual-delete mode=Visual)
+  wrong_target  'd'                      vim.start-delete-operator                  Workspace/Normal @user/vim.rs:688 | odin vim.visual-delete@odin/user/vim.odin:66 CMD_GAP (same chord+scope Odin->vim.visual-delete mode=Visual)
+  missing       'f'                      vim.start-find-forward                     Workspace/Normal @user/vim.rs:599 CMD_GAP
+  missing       'f'                      vim.start-find-forward                     Workspace/Visual @user/vim.rs:863 CMD_GAP
+  missing       'g'                      oil.prefix                                 OilBuffer/Normal @user/sdk/src/lib.rs:3051 CMD_GAP
+  missing       'g'                      vim.start-g-prefix                         Workspace/Normal @user/vim.rs:612 CMD_GAP
+  missing       'g'                      vim.start-g-prefix                         Workspace/Visual @user/vim.rs:876 CMD_GAP
+  missing       'g .'                    oil.toggle-hidden                          OilBuffer/Normal @user/sdk/src/lib.rs:3051 CMD_GAP
+  missing       'g ?'                    oil.show-help                              OilBuffer/Normal @user/sdk/src/lib.rs:3051 CMD_GAP
+  missing       'g J'                    vim.visual-join                            Workspace/Visual @user/vim.rs:978 CMD_GAP
+  missing       'g U'                    vim.visual-uppercase                       Workspace/Visual @user/vim.rs:983 CMD_GAP
+  missing       'g \\\\'                 oil.toggle-trash                           OilBuffer/Normal @user/sdk/src/lib.rs:3051 CMD_GAP
+  missing       'g c'                    vim.visual-toggle-comment                  Workspace/Visual @user/vim.rs:877 CMD_GAP
+  missing       'g d'                    lsp.definition                             Workspace/Normal @user/vim.rs:614 CMD_GAP
+  missing       'g i'                    lsp.implementation                         Workspace/Normal @user/vim.rs:617 CMD_GAP
+  missing       'g q'                    vim.start-format-operator                  Workspace/Normal @user/vim.rs:618 CMD_GAP
+  missing       'g q'                    vim.visual-format                          Workspace/Visual @user/vim.rs:979 CMD_GAP
+  missing       'g r'                    dotnet.refresh                             Workspace/Normal @user/dotnet.rs:136 CMD_GAP
+  missing       'g r'                    lsp.references                             Workspace/Normal @user/vim.rs:615 CMD_GAP
+  missing       'g r r'                  lsp.references                             Workspace/Normal @user/vim.rs:616 CMD_GAP
+  missing       'g s'                    oil.cycle-sort                             OilBuffer/Normal @user/sdk/src/lib.rs:3051 CMD_GAP
+  missing       'g u'                    vim.visual-lowercase                       Workspace/Visual @user/vim.rs:981 CMD_GAP
+  missing       'g w n'                  oil.git-worktree                           Workspace/Normal @user/oil.rs:309 CMD_GAP
+  missing       'g wn'                   oil.create-git-worktree                    OilBuffer/Normal @user/sdk/src/lib.rs:3051 CMD_GAP
+  missing       'g x'                    oil.open-external                          OilBuffer/Normal @user/sdk/src/lib.rs:3051 CMD_GAP
+  missing       'g ~'                    oil.set-tab-local-root                     OilBuffer/Normal @user/sdk/src/lib.rs:3051 CMD_GAP
+  missing       'g ~'                    vim.visual-toggle-case                     Workspace/Visual @user/vim.rs:985 CMD_GAP
+  wrong_target  'h'                      dotnet.prev-item                           Workspace/Normal @user/dotnet.rs:124 | odin vim.move-left@odin/user/vim.odin:34 CMD_GAP (Odin->vim.move-left)
+  wrong_target  'i'                      vim.start-visual-inner-text-object         Workspace/Visual @user/vim.rs:991 | odin vim.enter-insert@odin/user/vim.odin:56 CMD_GAP (same chord+scope Odin->vim.enter-insert mode=Normal)
+  missing       'j'                      browser.dock.next                          BrowserDock/Any @user/browser.rs:174 CMD_GAP
+  wrong_target  'j'                      dotnet.next-item                           Workspace/Normal @user/dotnet.rs:126 | odin vim.move-down@odin/user/vim.odin:40 CMD_GAP (Odin->vim.move-down)
+  missing       'k'                      browser.dock.previous                      BrowserDock/Any @user/browser.rs:175 CMD_GAP
+  wrong_target  'l'                      dap.toggle-variable                        Workspace/Normal @user/dap.rs:344 | odin vim.move-right@odin/user/vim.odin:36 CMD_GAP (Odin->vim.move-right)
+  missing       'm'                      vim.set-mark                               Workspace/Normal @user/vim.rs:675 CMD_GAP
+  missing       'n'                      vim.repeat-search-next                     Workspace/Normal @user/vim.rs:660 CMD_GAP
+  missing       'n'                      vim.repeat-search-next                     Workspace/Visual @user/vim.rs:909 CMD_GAP
+  wrong_target  'o'                      vim.visual-swap-anchor                     Workspace/Visual @user/vim.rs:825 | odin vim.open-below@odin/user/vim.odin:60 CMD_GAP (same chord+scope Odin->vim.open-below mode=Normal)
+  missing       'p'                      vim.put-after                              Workspace/Normal @user/vim.rs:697 CMD_GAP
+  missing       'p'                      vim.visual-put-after                       Workspace/Visual @user/vim.rs:965 CMD_GAP
+  missing       'q'                      vim.toggle-macro-record                    Workspace/Normal @user/vim.rs:668 CMD_GAP
+  missing       'r'                      db.refresh-schema                          Workspace/Normal @user/db.rs:341 CMD_GAP
+  missing       'r'                      vim.replace-char                           Workspace/Normal @user/vim.rs:708 CMD_GAP
+  missing       'r'                      vim.visual-replace-char                    Workspace/Visual @user/vim.rs:970 CMD_GAP
+  missing       's'                      dotnet.search                              Workspace/Normal @user/dotnet.rs:128 CMD_GAP
+  missing       's'                      vim.substitute-char                        Workspace/Normal @user/vim.rs:706 CMD_GAP
+  missing       's'                      vim.visual-change                          Workspace/Visual @user/vim.rs:969 CMD_GAP
+  missing       't'                      vim.start-till-forward                     Workspace/Normal @user/vim.rs:601 CMD_GAP
+  missing       't'                      vim.start-till-forward                     Workspace/Visual @user/vim.rs:865 CMD_GAP
+  wrong_target  'u'                      dotnet.update                              Workspace/Normal @user/dotnet.rs:132 | odin buffer.undo@odin/user/buffer.odin:32 CMD_GAP (Odin->buffer.undo)
+  wrong_target  'u'                      vim.undo                                   Workspace/Normal @user/vim.rs:729 | odin buffer.undo@odin/user/buffer.odin:32 CMD_GAP (Odin->buffer.undo)
+  wrong_target  'u'                      vim.visual-lowercase                       Workspace/Visual @user/vim.rs:980 | odin buffer.undo@odin/user/buffer.odin:32 CMD_GAP (same chord+scope Odin->buffer.undo mode=Normal)
+  missing       'y'                      vim.start-yank-operator                    Workspace/Normal @user/vim.rs:695 CMD_GAP
+  missing       'y'                      vim.visual-yank                            Workspace/Visual @user/vim.rs:964 CMD_GAP
+  missing       'z -'                    vim.current-line-bottom                    Workspace/Normal @user/vim.rs:764 CMD_GAP
+  missing       'z -'                    vim.current-line-bottom                    Workspace/Visual @user/vim.rs:950 CMD_GAP
+  missing       'z .'                    vim.center-current-line                    Workspace/Normal @user/vim.rs:754 CMD_GAP
+  missing       'z .'                    vim.center-current-line                    Workspace/Visual @user/vim.rs:940 CMD_GAP
+  missing       'z Enter'                vim.current-line-top                       Workspace/Normal @user/vim.rs:748 CMD_GAP
+  missing       'z Enter'                vim.current-line-top                       Workspace/Visual @user/vim.rs:934 CMD_GAP
+  missing       'z b'                    vim.current-line-bottom                    Workspace/Normal @user/vim.rs:769 CMD_GAP
+  missing       'z b'                    vim.current-line-bottom                    Workspace/Visual @user/vim.rs:955 CMD_GAP
+  missing       'z t'                    vim.current-line-top                       Workspace/Normal @user/vim.rs:753 CMD_GAP
+  missing       'z t'                    vim.current-line-top                       Workspace/Visual @user/vim.rs:939 CMD_GAP
+  missing       'z z'                    vim.center-current-line                    Workspace/Normal @user/vim.rs:759 CMD_GAP
+  missing       'z z'                    vim.center-current-line                    Workspace/Visual @user/vim.rs:945 CMD_GAP
+  missing       'za'                     acp.subagent.toggle-fold                   Workspace/Normal @user/acp.rs:256 CMD_GAP
+  missing       '{'                      vim.move-paragraph-backward                Workspace/Normal @user/vim.rs:586 CMD_GAP
+  missing       '{'                      vim.move-paragraph-backward                Workspace/Visual @user/vim.rs:850 CMD_GAP
+  missing       '}'                      vim.move-paragraph-forward                 Workspace/Normal @user/vim.rs:591 CMD_GAP
+  missing       '}'                      vim.move-paragraph-forward                 Workspace/Visual @user/vim.rs:855 CMD_GAP
+  missing       '~'                      vim.toggle-case                            Workspace/Normal @user/vim.rs:710 CMD_GAP
+  missing       '~'                      vim.visual-toggle-case                     Workspace/Visual @user/vim.rs:984 CMD_GAP
+
+=== ODIN COMMAND IDS ===
+  acp.dock.focus
+  acp.dock.leave
+  acp.dock.next
+  acp.dock.previous
+  acp.subagent.next
+  acp.subagent.previous
+  autocomplete.trigger
+  buffer.backspace
+  buffer.cursor-down
+  buffer.cursor-left
+  buffer.cursor-right
+  buffer.cursor-up
+  buffer.newline
+  buffer.save
+  buffer.tab
+  buffer.undo
+  git.status
+  help
+  hover.show
+  lsp.start
+  multicursor.add-next-match
+  multicursor.add-previous-match
+  multicursor.clear
+  multicursor.select-all-matches
+  oil.open-directory
+  oil.open-entry
+  oil.open-parent
+  oil.open-workspace
+  pane.close
+  pane.split-horizontal
+  pane.split-vertical
+  pane.switch-split
+  picker.buffers
+  picker.close
+  picker.commands
+  picker.next
+  picker.prev
+  picker.select
+  rainbow.parens.toggle
+  show-paren.toggle
+  snippet.accept
+  snippet.cancel
+  snippet.next
+  snippet.previous
+  terminal.popup
+  undo-tree.open
+  user.hello
+  vim.append
+  vim.append-line-end
+  vim.buffer-bottom
+  vim.buffer-top
+  vim.delete-char
+  vim.enter-insert
+  vim.enter-normal
+  vim.enter-visual
+  vim.insert-line-start
+  vim.line-end
+  vim.line-start
+  vim.move-down
+  vim.move-left
+  vim.move-right
+  vim.move-up
+  vim.open-below
+  vim.visual-delete
+  vim.word-end
+  vim.word-next
+  vim.word-prev
+  workspace.close
+  workspace.compile
+  workspace.dock.focus
+  workspace.dock.leave
+  workspace.dock.next
+  workspace.dock.previous
+  workspace.dock.toggle
+  workspace.list-files
+  workspace.next
+  workspace.previous
+  workspace.recompile
+  workspace.reload-user-library
+  workspace.switch
+
+=== ODIN-ONLY EXTRA ===
+  EXTRA 'Ctrl+l'                 acp.dock.focus                             Workspace/Normal @odin/user/acp.odin:18
+  EXTRA 'Ctrl+h'                 acp.dock.leave                             Acp_Dock/Any @odin/user/acp.odin:19
+  EXTRA 'Escape'                 acp.dock.leave                             Acp_Dock/Any @odin/user/acp.odin:20
+  EXTRA 'Ctrl+s'                 buffer.save                                Workspace/Any @odin/user/buffer.odin:31
+  EXTRA 'u'                      buffer.undo                                Workspace/Normal @odin/user/buffer.odin:32
+  EXTRA 'Backspace'              buffer.backspace                           Workspace/Insert @odin/user/buffer.odin:33
+  EXTRA 'Enter'                  buffer.newline                             Workspace/Insert @odin/user/buffer.odin:34
+  EXTRA 'Tab'                    buffer.tab                                 Workspace/Insert @odin/user/buffer.odin:35
+  EXTRA 'Left'                   buffer.cursor-left                         Workspace/Any @odin/user/buffer.odin:36
+  EXTRA 'Right'                  buffer.cursor-right                        Workspace/Any @odin/user/buffer.odin:37
+  EXTRA 'Up'                     buffer.cursor-up                           Workspace/Any @odin/user/buffer.odin:38
+  EXTRA 'Down'                   buffer.cursor-down                         Workspace/Any @odin/user/buffer.odin:39
+  EXTRA 'Shift+f5'               workspace.recompile                        Global/Any @odin/user/compile.odin:16
+  EXTRA 'Escape'                 multicursor.clear                          Multicursor/Normal @odin/user/multicursor.odin:27
+  EXTRA 'Enter'                  oil.open-entry                             Workspace/Normal @odin/user/oil.odin:18
+  EXTRA '-'                      oil.open-parent                            Workspace/Normal @odin/user/oil.odin:19
+  EXTRA 'g w'                    oil.open-workspace                         Workspace/Normal @odin/user/oil.odin:20
+  EXTRA 'Ctrl+p'                 picker.commands                            Workspace/Any @odin/user/picker.odin:20
+  EXTRA 'Ctrl+b'                 picker.buffers                             Workspace/Any @odin/user/picker.odin:21
+  EXTRA 'Down'                   picker.next                                Popup/Any @odin/user/picker.odin:22
+  EXTRA 'j'                      picker.next                                Popup/Any @odin/user/picker.odin:24
+  EXTRA 'Up'                     picker.prev                                Popup/Any @odin/user/picker.odin:25
+  EXTRA 'k'                      picker.prev                                Popup/Any @odin/user/picker.odin:27
+  EXTRA 'Ctrl+y'                 snippet.accept                             Workspace/Insert @odin/user/snippets.odin:35
+  EXTRA 'Shift+tab'              snippet.previous                           Snippet/Insert @odin/user/snippets.odin:37
+  EXTRA 'Ctrl+alt+h'             user.hello                                 Global/Any @odin/user/user.odin:36
+  EXTRA 'v'                      vim.enter-normal                           Workspace/Visual @odin/user/vim.odin:63
+  EXTRA 'Escape'                 vim.enter-normal                           Workspace/Visual @odin/user/vim.odin:64
+  EXTRA 'Escape'                 vim.enter-normal                           Workspace/Insert @odin/user/vim.odin:65
+  EXTRA 'g t'                    workspace.next                             Workspace/Normal @odin/user/workspace.odin:20
+  EXTRA 'g T'                    workspace.previous                         Workspace/Normal @odin/user/workspace.odin:21
+  EXTRA 'g x'                    workspace.close                            Workspace/Normal @odin/user/workspace.odin:22
+  EXTRA 'Ctrl+h'                 workspace.dock.focus                       Workspace/Normal @odin/user/workspace_dock.odin:19
+  EXTRA 'Escape'                 workspace.dock.leave                       Workspace_Dock/Any @odin/user/workspace_dock.odin:22
+  EXTRA 'Ctrl+l'                 workspace.dock.leave                       Workspace_Dock/Any @odin/user/workspace_dock.odin:23
+
+=== RUST FILES ===
+    11 user/acp.rs
+     4 user/autocomplete.rs
+     6 user/browser.rs
+     2 user/calculator.rs
+     1 user/compile.rs
+     8 user/dap.rs
+     7 user/db.rs
+     9 user/dotnet.rs
+     1 user/help.rs
+     2 user/hover.rs
+     4 user/image.rs
+     2 user/interactive.rs
+     7 user/issues.rs
+     1 user/lang/markdown.rs
+     1 user/lsp.rs
+     8 user/multicursor.rs
+     1 user/oil.rs
+     5 user/pdf.rs
+     8 user/picker.rs
+     1 user/rainbow_parens.rs
+    18 user/sdk/src/lib.rs
+     1 user/show_paren.rs
+     3 user/snippets.rs
+     1 user/terminal.rs
+   218 user/vim.rs
+     3 user/workspace_dock.rs

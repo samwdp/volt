@@ -4,16 +4,21 @@ import "libs:model"
 
 // The `pane` Builtin Plugin's operations on the active Workspace's Panes.
 
-// Splits the active Pane: a new Pane showing the same Buffer is added and focused.
-pane_split :: proc(e: ^Editor, orientation: model.Split_Orientation) {
+// A Workspace shows at most two Panes side by side or stacked (as in Rust).
+MAX_PANES :: 2
+
+// Splits the active Pane: a new Pane showing the same Buffer is added and focused. With two
+// Panes already open nothing changes. False when no Pane was added.
+pane_split :: proc(e: ^Editor, orientation: model.Split_Orientation) -> bool {
 	workspace := model.active_workspace(&e.model)
 	pane := model.active_pane(workspace) if workspace != nil else nil
-	if pane == nil {
-		return
+	if pane == nil || len(workspace.panes) >= MAX_PANES {
+		return false
 	}
 	append(&workspace.panes, model.Pane{buffer = pane.buffer})
 	workspace.active_pane = len(workspace.panes) - 1
 	workspace.split = orientation
+	return true
 }
 
 // Closes the active Pane; the previous one takes focus. The last Pane cannot be closed.
@@ -39,6 +44,15 @@ pane_switch :: proc(e: ^Editor) {
 	workspace.panes[workspace.active_pane], workspace.panes[other] =
 		workspace.panes[other], workspace.panes[workspace.active_pane]
 	workspace.active_pane = other
+}
+
+// Moves focus to the next Pane (wrapping); the layout stays as it is.
+pane_focus_next :: proc(e: ^Editor) {
+	workspace := model.active_workspace(&e.model)
+	if workspace == nil || len(workspace.panes) < 2 {
+		return
+	}
+	focus_pane(e, (workspace.active_pane + 1) % len(workspace.panes))
 }
 
 pane_count :: proc(e: ^Editor) -> int {
