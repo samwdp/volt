@@ -53,10 +53,15 @@ calculator_open :: proc(e: ^Editor) {
 }
 
 // calculator.evaluate: evaluates the Input Buffer into the Output Buffer.
+// Shares Ctrl+c Ctrl+c with image.toggle-mode: SVG Image Buffers toggle instead.
 @(private)
 calculator_evaluate :: proc(e: ^Editor) {
 	focused := model.focused_buffer(&e.model)
 	workspace := model.active_workspace(&e.model)
+	if focused != nil && focused.kind == .Image && focused.image_format == .Svg {
+		_ = image_toggle_mode(e)
+		return
+	}
 	if focused == nil || workspace == nil || (focused.kind != .Calculator && focused.kind != .Calculator_Output) {
 		log_message(e, "calculator.evaluate: not in a calculator buffer")
 		return

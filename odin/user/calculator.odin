@@ -1,6 +1,6 @@
 package user
 
-import "user:sdk"
+import "sdk"
 
 // The `calculator` Builtin Plugin: an Input Buffer of expressions evaluated into an Output Buffer.
 
@@ -14,8 +14,8 @@ calculator_specs := [?]Command_Spec {
 // Both commands do nothing outside a calculator buffer.
 @(private)
 calculator_key_bindings := [?]sdk.Key_Binding {
-	{chord = "ctrl+c ctrl+c", command = "calculator.evaluate", scope = .Workspace, vim_mode = .Any},
-	{chord = "ctrl+tab", command = "calculator.switch-pane", scope = .Workspace, vim_mode = .Any},
+	kb("calculator.evaluate", .Workspace, .Any, kc('c', MOD_CTRL), kc('c', MOD_CTRL)),
+	kb("calculator.switch-pane", .Workspace, .Any, kc(TAB, MOD_CTRL)),
 }
 
 @(private)

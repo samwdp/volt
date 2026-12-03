@@ -32,6 +32,8 @@ Autocomplete_Entry :: struct {
 	edit_start:    int,
 	edit_end:      int,
 	score:         int,
+	// Index into the session completion list for `completionItem/resolve`; -1 if none.
+	lsp_index:     int,
 }
 
 // Codicon PUA glyphs (NFM) — same codepoints as Rust `nerd_font_symbols/cod.rs`.
@@ -89,6 +91,9 @@ append_entry :: proc(e: ^Editor, entry: Autocomplete_Entry) {
 	entry.filter_text = clone_entry_field(e, entry.filter_text if len(entry.filter_text) > 0 else entry.label)
 	entry.detail = clone_entry_field(e, entry.detail)
 	entry.documentation = clone_entry_field(e, entry.documentation)
+	if entry.provider != .Lsp {
+		entry.lsp_index = -1
+	}
 	append(&e.autocomplete.entries, entry)
 }
 
@@ -184,7 +189,10 @@ collect_lsp_entries :: proc(e: ^Editor, prefix: string) -> int {
 	} else {
 		items = completions(e)
 	}
-	for item in items {
+	for item, item_index in items {
+		if len(e.autocomplete.entries)-before >= AUTOCOMPLETE_MAX_MATCHES {
+			break
+		}
 		// Match filterText or label (some servers leave filterText empty / odd).
 		filter := item.filter_text if len(item.filter_text) > 0 else item.label
 		if len(pbuf) > 0 &&
@@ -213,6 +221,7 @@ collect_lsp_entries :: proc(e: ^Editor, prefix: string) -> int {
 				edit_start = item.edit_start,
 				edit_end = item.edit_end,
 				score = 200 + (50 if pref else 0),
+				lsp_index = item_index,
 			},
 		)
 	}

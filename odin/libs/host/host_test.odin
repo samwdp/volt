@@ -13,7 +13,13 @@ HELLO_ACTIONS := [?]sdk.Action{{kind = .Log_Message, target = "hello"}}
 registry_activates_only_auto_load_packages :: proc(t: ^testing.T) {
 	commands := [?]sdk.Command{sdk.command("demo.hello", "Say hello", HELLO_ACTIONS[:])}
 	manual := [?]sdk.Command{sdk.command("git.status", "Git status", nil)}
-	bindings := [?]sdk.Key_Binding{{chord = "ctrl+h", command = "demo.hello", vim_mode = .Normal}}
+	demo_binding := sdk.Key_Binding {
+		chord_count = 1,
+		command = "demo.hello",
+		vim_mode = .Normal,
+	}
+	demo_binding.chords[0] = {key = u32('h'), mods = 1}
+	bindings := [?]sdk.Key_Binding{demo_binding}
 	hooks := [?]sdk.Hook_Declaration{{name = "demo.greeted", description = "After hello"}}
 	subs := [?]sdk.Hook_Binding {
 		{hook_name = "demo.greeted", subscriber = "demo.echo", command_name = "demo.hello"},
@@ -37,7 +43,7 @@ registry_activates_only_auto_load_packages :: proc(t: ^testing.T) {
 	testing.expect(t, !manual_found, "non-auto-load package should stay inactive")
 
 	testing.expect_value(t, len(registry.key_bindings), 1)
-	testing.expect_value(t, registry.key_bindings[0].chord, "ctrl+h")
+	testing.expect_value(t, registered_chord_spec(registry.key_bindings[0]), "ctrl+h")
 	testing.expect_value(t, len(registry.hooks), 1)
 	testing.expect_value(t, len(registry.hook_bindings), 1)
 	testing.expect_value(t, registry.hook_bindings[0].detail_filter, "")
@@ -66,7 +72,12 @@ registry_rejects_duplicate_commands :: proc(t: ^testing.T) {
 
 @(test)
 registry_rejects_bindings_to_unknown_commands :: proc(t: ^testing.T) {
-	bindings := [?]sdk.Key_Binding{{chord = "x", command = "missing"}}
+	missing_binding := sdk.Key_Binding {
+		chord_count = 1,
+		command = "missing",
+	}
+	missing_binding.chords[0] = {key = u32('x')}
+	bindings := [?]sdk.Key_Binding{missing_binding}
 	packages := [?]sdk.Package{sdk.make_package("a", "", true, key_bindings = bindings[:])}
 
 	registry: Registry

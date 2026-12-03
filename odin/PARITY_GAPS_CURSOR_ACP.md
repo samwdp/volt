@@ -1,18 +1,44 @@
 # Rust vs Odin parity gaps: cursors and ACP
 
-Audit date: 2026-11-30. Audit only; nothing was implemented.
-Builds on `odin/PARITY_AUDIT.md` (2026-11-28). That file already covers multicursor edit mirroring, ACP transport and permission picker, Delete/PageUp/PageDown, and the missing ACP mode/model pickers. This file adds only the cursor and ACP rendering/navigation gaps it does not cover.
+Original audit date: 2026-11-30 (audit only; nothing was implemented then).
+**Rescan: 2026-12-02** — most ACP "missing" gaps below are now implemented in tree. Trust the rescan table; leave historical GAP bodies for acceptance criteria and Rust references.
+
+Builds on `odin/PARITY_AUDIT.md` (2026-11-28, rescanned 2026-12-02). That file already covers multicursor edit mirroring, ACP transport and permission picker, Delete/PageUp/PageDown. Mode/model/slash pickers later landed (`user/acp.odin`, `libs/editor/acp_options.odin`). This file tracked cursor and ACP rendering/navigation; the GAP write-ups below are historical unless the rescan says still open.
 
 Paths: Rust is `crates/editor-sdl/src/shell/...` (shortened to `shell/...`), `user/*.rs`, `crates/volt/assets`. Odin is `odin/libs/...`, `odin/user/...`, `odin/assets`.
 
+## Rescan 2026-12-02
+
+| GAP | Topic | Status now | Notes |
+|---|---|---|---|
+| 001 | Text caret Normal/Insert shape | **done** | `caret_shape` / `draw_caret_shape` in `libs/app/app.odin` |
+| 002 | ACP input caret mode shape | **done** | Uses shared caret draw; empty/Normal clamp in `acp_view.odin` |
+| 003 | Terminal cursor shape | **partial** | Insert→Bar; no DECSCUSR / Underline in `libs/pty` |
+| 004 | Multicursor secondary look | **partial** | Outline Normal, bar Insert; no match wash (may stay intentional) |
+| 005 | Inactive-pane cursor | **open** | Only focused Pane draws cursor |
+| 006 | Cursor theme / roundness | **partial** | Extra tokens + default roundness 3 — intentional drift |
+| 007 | ACP section focus | **done** | Plan/Output/Input in `acp_sections.odin` (footer is chrome) |
+| 008 | Section nav + Esc→Output | **done** | ctrl+n/p, Esc flow, plays in `acp_sections_test` / `acp_integration_test` |
+| 009 | Output scroll / tail-follow | **done** | `scroll_px` / `detached` / paused title |
+| 010 | Output cursor / select / yank | **done** | Read-row draw + yank plays |
+| 011 | Plan scroll (cap 8) | **done** | Cap kept; scroll when focused |
+| 012 | Footer as rich focusable section | **wontfix** | Status strip + logo only; not navigable (user decision 2026-12-02) |
+| 013 | Output titles + paused | **done** | Connection titles + `· paused` |
+| 014 | Input grow / scroll caret | **done** | Max 10 rows; caret stays in panel |
+| 015 | Mode / model / slash | **done** | Commands + keys in `user/acp.odin` |
+| 016 | Mouse ACP + dock | **done** | Dock + section click/drag/wheel |
+| 017 | Dock not auto-open | **done** | Toggle/focus only |
+| 018 | Dock SVG logos | **done** | `shell/image.odin` + dock draw |
+| 019 | Dock card content | **done** | Name/client/status + separators |
+| 020 | Footer client logo | **done** | Drawn in footer strip |
+| 021 | `pi` client catalog | **partial** | In catalog + `global.toml`; default script args empty |
+| 022 | Rich Output render | **partial** | Tool body/diff/spinner; thinner than Rust markdown/image blit |
+
+Still open work: 003, 004, 005, 006, 021, 022.
+
 ## Working tree caveat
 
-`odin/` has many uncommitted changes. Two of the requested fixes had already landed in the working tree while this audit ran. They are marked "landed, uncommitted" below; the implementor should verify them and not redo them:
-
-- Caret shape per mode: `odin/libs/app/app.odin:945-991` (`Caret_Shape`, `caret_shape`, `caret_color`, `draw_caret_shape`) and `odin/libs/app/panes.odin:256-286`.
-- ACP Dock no longer opens when a session starts: `odin/libs/editor/acp.odin` no longer sets `acp_dock.open` in `start_acp_session`. `odin/plays/command_stubs_test.odin:582` asserts "Sessions never open the Dock".
-
-Line numbers for Odin files may drift while the tree is being edited.
+Historical note from 2026-11-30: two fixes were already in the working tree then (caret shape; dock not auto-open). They are now treated as done in the rescan table. Line numbers in the GAP bodies below may have drifted.
 
 ## Constraints for implementors
 
@@ -224,10 +250,10 @@ This documents Priority A item 3. The implementation work is covered by GAP-009 
 
 ### GAP-012: Footer is a status label, not a section with session title and logo
 - Area: acp
-- Severity: partial
-- Rust: `shell/render/plugin.rs:849-920` draws the footer as a focusable text panel. It is titled with the session title or the client label (`shell/buffer_types.rs:1159-1169`) and has the client logo at its leading edge. Its body holds the capabilities line (`shell/acp/input.rs:1100-1109`).
-- Odin: `odin/libs/app/acp_view.odin:142-151` draws one status line (`ready`, `connecting…`, `agent working — ctrl+c cancels`, `session failed`). There is no title, no logo and no focus (`acp_view.odin:437-450`).
-- Behavior gap: The footer does not show which agent or session this is, and it cannot be focused or read. Note that the Odin footer text says `ctrl+c cancels`, while the Output header and `PARITY_AUDIT.md` say `acp.cancel`. Check which key is correct.
+- Severity: wontfix (2026-12-02)
+- Decision: Odin keeps the footer as **status chrome only** (logo + agent/mode/model line). It is **not** a navigable section — no focus, no cycle, no mouse hit. Better than Rust’s focusable footer pane for this UI.
+- Rust: `shell/render/plugin.rs:849-920` draws the footer as a focusable text panel.
+- Odin now: strip under Input in `acp_view.odin`; `Acp_Section` is Plan/Output/Input only.
 - Acceptance:
   - [ ] The footer shows the session title if known, else the client label.
   - [ ] The client logo is drawn at its leading edge once GAP-020 lands.
@@ -388,19 +414,19 @@ Rust resolves `acp/<name>.svg` relative to `assets/`, searching up from the exe 
 
 ## Summary
 
-| Severity | Count | GAPs |
+Rescan 2026-12-02 (supersedes the 2026-11-30 counts):
+
+| Status | Count | GAPs |
 |---|---|---|
-| missing | 9 | 007, 008, 009, 010, 015, 016, 018, 020, 021 |
-| partial | 8 | 001, 004, 011, 012, 014, 017, 019, 022 |
-| visual | 5 | 002, 003, 005, 006, 013 |
+| done | 15 | 001, 002, 007, 008, 009, 010, 011, 013, 014, 015, 016, 017, 018, 019, 020 |
+| partial | 5 | 003, 004, 006, 021, 022 |
+| open | 1 | 005 |
+| wontfix | 1 | 012 (footer = status chrome, not a section) |
 | Total | 22 | |
 
-Suggested order:
+Suggested order (remaining only):
 
-1. GAP-009: Output scrolling and tail-follow. This is a functional bug, and the newest agent text is currently cut off.
-2. GAP-007 and GAP-008: section focus and navigation. The user's explicit request.
-3. GAP-010: Output cursor, selection and yank. Depends on 007 and 009.
-4. GAP-002: ACP input caret shape.
-5. GAP-018, GAP-021, GAP-020: icons, `pi` and the footer logo.
-6. GAP-001 and GAP-017: verify and commit the working-tree fixes.
-7. GAP-014, then 011, 012, 016, 019 and the rest.
+1. GAP-005: draw cursor in inactive Panes (if wanted).
+2. GAP-022: richer Output (markdown pretty / image blit) if ACP parity needs it.
+3. GAP-021: real default `pi` args (catalog already uses `npx -y pi-acp`).
+4. GAP-003 / 004 / 006: terminal DECSCUSR, multicursor wash, cursor theme polish — low priority / intentional drift.

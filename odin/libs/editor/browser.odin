@@ -522,6 +522,11 @@ select_bookmark :: proc(e: ^Editor, query: string, row: Picker_Row, has_row: boo
 }
 
 // browser.open (new Buffer) / browser.navigate (the focused Browser Buffer).
+// Public so the App can open the same URL prompt from a header click.
+browser_prompt_url :: proc(e: ^Editor, navigate: bool) {
+	open_bookmark_picker(e, navigate)
+}
+
 @(private)
 open_bookmark_picker :: proc(e: ^Editor, navigate: bool) {
 	target := model.NO_BUFFER
@@ -536,6 +541,11 @@ open_bookmark_picker :: proc(e: ^Editor, navigate: bool) {
 	if open_picker(e, .Bookmarks) {
 		e.picker.target = target
 	}
+}
+
+// Hands the keyboard to the focused page (same as Insert in a Browser Buffer).
+browser_focus_page :: proc(e: ^Editor) {
+	browser_request(e, .Focus_Page, "browser.focus")
 }
 
 // browser.open-buffer: browses the focused File Buffer as a `file:///` URL.

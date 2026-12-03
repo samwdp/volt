@@ -1,6 +1,6 @@
 package user
 
-import "user:sdk"
+import "sdk"
 
 // The `git` Builtin Plugin: the magit-style `*git-status*` Buffer and its commands.
 // Keys inside the status Buffer (prefixes such as `c c`, `P u`, `z z`) are handled by the host

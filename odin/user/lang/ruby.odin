@@ -1,6 +1,6 @@
 package lang
 
-import "user:sdk"
+import "../sdk"
 
 RUBY_HIGHLIGHT_QUERY :: #load("../../assets/grammars/queries/ruby/highlights.scm", cstring)
 

@@ -11,7 +11,7 @@ import "libs:pty"
 import "libs:settings"
 import "libs:shell"
 
-USER_LIBRARY_NAME :: "user.dll"
+USER_LIBRARY_NAME :: host.USER_LIBRARY_FILE
 
 main :: proc() {
 	hidden := false
@@ -150,7 +150,11 @@ main :: proc() {
 }
 
 terminal_grid_has_non_ascii :: proc(a: ^app.App) -> bool {
-	g := &a.editor.terminal.grid
+	term := editor.focused_terminal(&a.editor)
+	if term == nil {
+		return false
+	}
+	g := &term.grid
 	for row in 0 ..< pty.rows(g) {
 		for col in 0 ..< pty.cols(g) {
 			ch := pty.cell_display(g, row, col).ch
@@ -163,7 +167,11 @@ terminal_grid_has_non_ascii :: proc(a: ^app.App) -> bool {
 }
 
 terminal_grid_has_user :: proc(a: ^app.App) -> bool {
-	g := &a.editor.terminal.grid
+	term := editor.focused_terminal(&a.editor)
+	if term == nil {
+		return false
+	}
+	g := &term.grid
 	for row in 0 ..< pty.rows(g) {
 		line := pty.line_plain(g, row, context.temp_allocator)
 		if strings.contains(line, "sam") {
@@ -174,7 +182,12 @@ terminal_grid_has_user :: proc(a: ^app.App) -> bool {
 }
 
 dump_terminal_cells :: proc(a: ^app.App) {
-	g := &a.editor.terminal.grid
+	term := editor.focused_terminal(&a.editor)
+	if term == nil {
+		fmt.println("volt: cell_dump no focused terminal")
+		return
+	}
+	g := &term.grid
 	esc := 0
 	c0 := 0
 	fmt.println("volt: cell_dump begin")

@@ -1,15 +1,19 @@
 #+build !windows
+#+build !linux
+#+build !darwin
 package webview
 
-// No embedded browser off Windows yet: hosts are always Unavailable.
+// Unsupported OS: hosts are always Unavailable.
 
 Host :: struct {
 	failure: string,
 }
 
 create :: proc(parent: rawptr, user_data_dir: string) -> ^Host {
+	_ = parent
+	_ = user_data_dir
 	h := new(Host)
-	h.failure = "embedded browser needs WebView2 (Windows)"
+	h.failure = "embedded browser unsupported on this OS"
 	return h
 }
 

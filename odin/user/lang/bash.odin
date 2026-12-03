@@ -1,6 +1,6 @@
 package lang
 
-import "user:sdk"
+import "../sdk"
 
 BASH_HIGHLIGHT_QUERY :: #load("../../assets/grammars/queries/bash/highlights.scm", cstring)
 

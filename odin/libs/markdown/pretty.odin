@@ -1,10 +1,13 @@
 // Package markdown plans Markdown Pretty overlays: conceal markers, swap glyphs, keep
-// ordered-list numbers (unlike the Rust user map that painted `list_marker_dot` as a bullet).
+// ordered-list numbers. Icon style is script-owned (`user.dll` / SDK Markdown_Pretty_Config);
+// this package is the engine planner only.
 package markdown
 
+import "base:runtime"
+import "core:path/filepath"
 import "core:strings"
 import "core:unicode/utf8"
-import "libs:editor/nerd_font_symbols"
+import "user:sdk"
 
 Conceal :: struct {
 	start_col: int, // inclusive, rune columns
@@ -17,9 +20,27 @@ Icon :: struct {
 	at_col: int,
 }
 
+Image_Kind :: enum u8 {
+	None,
+	Local,
+	Data,
+	Https,
+	Unsupported,
+}
+
+// One `![alt](dest)` on a line. Strings owned by the Plan allocator when `kind != .None`.
+Image :: struct {
+	kind:          Image_Kind,
+	alt:           string,
+	dest:          string, // raw dest, or absolute local path when Local
+	start_col:     int,
+	end_col:       int,
+}
+
 Line_Plan :: struct {
 	icons:           [dynamic]Icon,
 	conceal:         [dynamic]Conceal,
+	image:           Image,
 	horizontal_rule: bool,
 }
 
@@ -29,44 +50,54 @@ Plan :: struct {
 }
 
 Config :: struct {
-	enabled: bool,
-	icons:   map[string]string,
+	enabled:         bool,
+	image_max_bytes: int,
+	image_max_rows:  int,
+	icons:           map[string]string,
 }
 
-// Default icon map. Ordered lists use the numbered glyph; unordered use bulleted.
-// Digits of `1.` / `1)` stay visible (see `scan_list`).
-default_icons :: proc(allocator := context.allocator) -> map[string]string {
-	m := make(map[string]string, allocator)
-	m["atx_h1_marker"] = nerd_font_symbols.MD_FORMAT_HEADER_1
-	m["atx_h2_marker"] = nerd_font_symbols.MD_FORMAT_HEADER_2
-	m["atx_h3_marker"] = nerd_font_symbols.MD_FORMAT_HEADER_3
-	m["atx_h4_marker"] = nerd_font_symbols.MD_FORMAT_HEADER_4
-	m["atx_h5_marker"] = nerd_font_symbols.MD_FORMAT_HEADER_5
-	m["atx_h6_marker"] = nerd_font_symbols.MD_FORMAT_HEADER_6
-	m["list_marker_minus"] = nerd_font_symbols.MD_FORMAT_LIST_BULLETED
-	m["list_marker_plus"] = nerd_font_symbols.MD_FORMAT_LIST_BULLETED
-	m["list_marker_star"] = nerd_font_symbols.MD_FORMAT_LIST_BULLETED
-	m["list_marker_dot"] = nerd_font_symbols.MD_FORMAT_LIST_NUMBERED
-	m["list_marker_parenthesis"] = nerd_font_symbols.MD_FORMAT_LIST_NUMBERED
-	m["task_list_marker_unchecked"] = nerd_font_symbols.MD_CHECKBOX_BLANK_OUTLINE
-	m["task_list_marker_checked"] = nerd_font_symbols.MD_CHECKBOX_MARKED
-	m["thematic_break"] = nerd_font_symbols.OCT_HORIZONTAL_RULE
-	m["inline_link"] = nerd_font_symbols.MD_LINK
-	m["image"] = nerd_font_symbols.MD_IMAGE
-	return m
-}
-
+// Empty style: Pretty on, no glyph swaps. Script layer fills icons via `config_from_sdk`.
 default_config :: proc(allocator := context.allocator) -> Config {
-	return {enabled = true, icons = default_icons(allocator)}
+	return {
+		enabled = true,
+		image_max_bytes = 10_000_000,
+		image_max_rows = 24,
+		icons = make(map[string]string, allocator),
+	}
+}
+
+// Copies SDK Pretty config into an owned engine Config. Strings are cloned so the map survives
+// User Library unload/reload. Caller destroys with `destroy_config`.
+config_from_sdk :: proc(src: sdk.Markdown_Pretty_Config, allocator := context.allocator) -> Config {
+	cfg: Config
+	cfg.enabled = src.enabled
+	cfg.image_max_bytes = int(src.image_max_bytes) if src.image_max_bytes > 0 else 10_000_000
+	cfg.image_max_rows = int(src.image_max_rows) if src.image_max_rows > 0 else 24
+	cfg.icons = make(map[string]string, allocator)
+	for entry in sdk.markdown_pretty_icons(src) {
+		kind := strings.clone(string(entry.node_kind), allocator)
+		glyph := strings.clone(string(entry.icon), allocator)
+		cfg.icons[kind] = glyph
+	}
+	return cfg
 }
 
 destroy_config :: proc(c: ^Config) {
+	for kind, glyph in c.icons {
+		delete(kind)
+		delete(glyph)
+	}
 	delete(c.icons)
 	c^ = {}
 }
 
 destroy_plan :: proc(p: ^Plan) {
 	for _, &line in p.lines {
+		alloc := line.icons.allocator
+		if line.image.kind != .None {
+			delete(line.image.alt, alloc)
+			delete(line.image.dest, alloc)
+		}
 		delete(line.icons)
 		delete(line.conceal)
 	}
@@ -84,8 +115,14 @@ line_is_anti_concealed :: proc(cursor_line: int, visual_lo, visual_hi: int, line
 	return false
 }
 
-// Builds a Pretty plan for `text` (whole buffer). Caller owns the plan.
-plan_text :: proc(text: string, cfg: Config, allocator := context.allocator) -> Plan {
+// Builds a Pretty plan for `text` (whole buffer). `buffer_path` resolves relative image dests.
+// Caller owns the plan.
+plan_text :: proc(
+	text: string,
+	cfg: Config,
+	allocator := context.allocator,
+	buffer_path := "",
+) -> Plan {
 	p: Plan
 	p.lines = make(map[int]Line_Plan, allocator)
 	p.enabled = cfg.enabled
@@ -103,8 +140,8 @@ plan_text :: proc(text: string, cfg: Config, allocator := context.allocator) -> 
 		if strings.has_suffix(line, "\r") {
 			line = line[:len(line) - 1]
 		}
-		lp := scan_line(line, cfg, allocator)
-		if len(lp.icons) > 0 || len(lp.conceal) > 0 || lp.horizontal_rule {
+		lp := scan_line(line, cfg, allocator, buffer_path)
+		if len(lp.icons) > 0 || len(lp.conceal) > 0 || lp.horizontal_rule || lp.image.kind != .None {
 			p.lines[line_index] = lp
 		} else {
 			delete(lp.icons)
@@ -120,7 +157,7 @@ plan_text :: proc(text: string, cfg: Config, allocator := context.allocator) -> 
 }
 
 @(private)
-scan_line :: proc(line: string, cfg: Config, allocator := context.allocator) -> Line_Plan {
+scan_line :: proc(line: string, cfg: Config, allocator := context.allocator, buffer_path := "") -> Line_Plan {
 	lp: Line_Plan
 	lp.icons.allocator = allocator
 	lp.conceal.allocator = allocator
@@ -146,6 +183,7 @@ scan_line :: proc(line: string, cfg: Config, allocator := context.allocator) -> 
 	}
 
 	scan_list(line, trimmed, indent, cfg, &lp)
+	scan_image(line, cfg, allocator, buffer_path, &lp)
 	scan_links(line, cfg, &lp)
 	return lp
 }
@@ -198,49 +236,158 @@ digits_len :: proc(trimmed: string) -> int {
 }
 
 @(private)
+scan_image :: proc(line: string, cfg: Config, allocator: runtime.Allocator, buffer_path: string, lp: ^Line_Plan) {
+	runes := make([dynamic]rune, context.temp_allocator)
+	for r in line {
+		append(&runes, r)
+	}
+	start := -1
+	for i in 0 ..< len(runes) {
+		if runes[i] == '!' && i + 1 < len(runes) && runes[i + 1] == '[' {
+			start = i
+			break
+		}
+	}
+	if start < 0 {
+		return
+	}
+	end, label_end, dest_start, ok := match_inline_link(runes[:], start + 1)
+	if !ok {
+		return
+	}
+	alt := runes_to_string(runes[start + 2:label_end], context.temp_allocator)
+	dest_raw := strings.trim_space(runes_to_string(runes[dest_start + 1:end], context.temp_allocator))
+	kind, dest := resolve_image_destination(dest_raw, buffer_path, allocator)
+	lp.image = Image {
+		kind = kind,
+		alt = strings.clone(alt, allocator),
+		dest = dest,
+		start_col = start,
+		end_col = end + 1,
+	}
+	if glyph, hit := cfg.icons["image"]; hit {
+		append(&lp.icons, Icon{"image", glyph, start})
+	}
+	append(&lp.conceal, Conceal{start, end + 1})
+}
+
+@(private)
 scan_links :: proc(line: string, cfg: Config, lp: ^Line_Plan) {
 	glyph, ok := cfg.icons["inline_link"]
 	if !ok {
 		return
 	}
-	// `[label](url)` — conceal brackets/url, icon at `[`.
+	// `[label](url)` — conceal brackets/url, icon at `[`. Skip `![...](...)` images.
 	runes := make([dynamic]rune, context.temp_allocator)
 	for r in line {
 		append(&runes, r)
 	}
 	i := 0
 	for i < len(runes) {
+		if runes[i] == '!' && i + 1 < len(runes) && runes[i + 1] == '[' {
+			if end, _, _, link_ok := match_inline_link(runes[:], i + 1); link_ok {
+				i = end + 1
+				continue
+			}
+		}
 		if runes[i] != '[' {
 			i += 1
 			continue
 		}
+		end, _, _, link_ok := match_inline_link(runes[:], i)
+		if !link_ok {
+			i += 1
+			continue
+		}
 		close_br := -1
-		for j in i + 1 ..< len(runes) {
+		for j in i + 1 ..= end {
 			if runes[j] == ']' {
 				close_br = j
 				break
 			}
 		}
-		if close_br < 0 || close_br + 1 >= len(runes) || runes[close_br + 1] != '(' {
-			i += 1
-			continue
-		}
-		close_paren := -1
-		for j in close_br + 2 ..< len(runes) {
-			if runes[j] == ')' {
-				close_paren = j
-				break
-			}
-		}
-		if close_paren < 0 {
-			i += 1
-			continue
-		}
 		append(&lp.icons, Icon{"inline_link", glyph, i})
 		append(&lp.conceal, Conceal{i, i + 1}) // [
-		append(&lp.conceal, Conceal{close_br, close_paren + 1}) // ](url)
-		i = close_paren + 1
+		if close_br > i {
+			append(&lp.conceal, Conceal{close_br, end + 1}) // ](url)
+		} else {
+			append(&lp.conceal, Conceal{i + 1, end + 1})
+		}
+		i = end + 1
 	}
+}
+
+// Matches `[label](dest)` starting at `start` (`[` index). Returns rune indices of `)`, label `]`, and `(`.
+@(private)
+match_inline_link :: proc(runes: []rune, start: int) -> (end, label_end, dest_start: int, ok: bool) {
+	if start < 0 || start >= len(runes) || runes[start] != '[' {
+		return
+	}
+	close_br := -1
+	for j in start + 1 ..< len(runes) {
+		if runes[j] == ']' {
+			close_br = j
+			break
+		}
+	}
+	if close_br < 0 || close_br + 1 >= len(runes) || runes[close_br + 1] != '(' {
+		return
+	}
+	close_paren := -1
+	for j in close_br + 2 ..< len(runes) {
+		if runes[j] == ')' {
+			close_paren = j
+			break
+		}
+	}
+	if close_paren < 0 {
+		return
+	}
+	return close_paren, close_br, close_br + 1, true
+}
+
+resolve_image_destination :: proc(
+	raw: string,
+	buffer_path: string,
+	allocator := context.allocator,
+) -> (kind: Image_Kind, dest: string) {
+	trimmed := strings.trim_space(raw)
+	if len(trimmed) == 0 {
+		return .Unsupported, strings.clone(trimmed, allocator)
+	}
+	if strings.has_prefix(trimmed, "data:") {
+		return .Data, strings.clone(trimmed, allocator)
+	}
+	if strings.has_prefix(trimmed, "https://") {
+		return .Https, strings.clone(trimmed, allocator)
+	}
+	if strings.has_prefix(trimmed, "http://") {
+		return .Unsupported, strings.clone(trimmed, allocator)
+	}
+	path := trimmed
+	if strings.has_prefix(path, "./") || strings.has_prefix(path, ".\\") {
+		path = path[2:]
+	}
+	if filepath.is_abs(path) {
+		return .Local, strings.clone(path, allocator)
+	}
+	if len(buffer_path) > 0 {
+		parent := filepath.dir(buffer_path)
+		joined, err := filepath.join({parent, path}, allocator)
+		if err == nil {
+			return .Local, joined
+		}
+	}
+	return .Local, strings.clone(path, allocator)
+}
+
+@(private)
+runes_to_string :: proc(runes: []rune, allocator := context.allocator) -> string {
+	b := strings.builder_make(allocator)
+	for r in runes {
+		strings.write_rune(&b, r)
+	}
+	return strings.to_string(b)
 }
 
 @(private)
@@ -377,14 +524,39 @@ byte_index_at_rune :: proc(s: string, col: int) -> int {
 	return len(s)
 }
 
+// Display byte range that inherits theme color from a source rune column.
+Display_Chunk :: struct {
+	start, end: int, // bytes in the display string
+	source_col: int, // rune column in the source line
+}
+
 // Display text for a line. Anti-conceal → raw source. Ordered digits stay in the concealed output.
 display_line :: proc(plan: Plan, line_index: int, source: string, anti_conceal: bool, allocator := context.allocator) -> string {
+	return display_line_chunks(plan, line_index, source, anti_conceal, nil, allocator)
+}
+
+// Like `display_line`. When `chunks != nil`, fills source-column ownership for theme remapping.
+display_line_chunks :: proc(
+	plan: Plan,
+	line_index: int,
+	source: string,
+	anti_conceal: bool,
+	chunks: ^[dynamic]Display_Chunk,
+	allocator := context.allocator,
+) -> string {
+	if chunks != nil {
+		clear(chunks)
+	}
 	if anti_conceal || !plan.enabled {
-		return strings.clone(source, allocator)
+		return identity_display_chunks(source, chunks, allocator)
 	}
 	lp, ok := plan.lines[line_index]
 	if !ok {
-		return strings.clone(source, allocator)
+		return identity_display_chunks(source, chunks, allocator)
+	}
+	// Image lines are painted as blits; display text stays empty (Rust paint parity).
+	if lp.image.kind != .None {
+		return strings.clone("", allocator)
 	}
 	if lp.horizontal_rule {
 		glyph := "─"
@@ -395,78 +567,106 @@ display_line :: proc(plan: Plan, line_index: int, source: string, anti_conceal: 
 		for _ in 0 ..< 24 {
 			strings.write_string(&b, glyph)
 		}
-		return strings.to_string(b)
+		display := strings.to_string(b)
+		if chunks != nil {
+			append(chunks, Display_Chunk{start = 0, end = len(display), source_col = 0})
+		}
+		return display
 	}
-	concealed := conceal_text(source, lp.conceal[:], context.temp_allocator)
-	prefix := icon_prefix(lp, context.temp_allocator)
-	if len(prefix) == 0 {
-		return strings.clone(concealed, allocator)
-	}
-	return strings.concatenate({prefix, concealed}, allocator)
+	return conceal_text_with_icons(source, lp.conceal[:], lp.icons[:], chunks, allocator)
 }
 
 @(private)
-icon_prefix :: proc(lp: Line_Plan, allocator := context.allocator) -> string {
-	if len(lp.icons) == 0 {
-		return ""
+identity_display_chunks :: proc(
+	source: string,
+	chunks: ^[dynamic]Display_Chunk,
+	allocator := context.allocator,
+) -> string {
+	display := strings.clone(source, allocator)
+	if chunks == nil {
+		return display
 	}
-	// Sort by column; one glyph per column.
-	icons := make([dynamic]Icon, allocator)
-	append(&icons, ..lp.icons[:])
-	for i in 0 ..< len(icons) {
-		for j in i + 1 ..< len(icons) {
-			if icons[j].at_col < icons[i].at_col {
-				icons[i], icons[j] = icons[j], icons[i]
-			}
+	col := 0
+	byte_i := 0
+	for byte_i < len(source) {
+		_, size := utf8.decode_rune_in_string(source[byte_i:])
+		append(chunks, Display_Chunk{start = byte_i, end = byte_i + size, source_col = col})
+		byte_i += size
+		col += 1
+	}
+	return display
+}
+
+// Conceal ranges and place icons at their source columns so multi-link lines
+// keep each link glyph beside its label instead of piling every icon at start.
+// Each emitted slice records the source column that should supply its theme color
+// (icons inherit the marker column they replace).
+@(private)
+conceal_text_with_icons :: proc(
+	line: string,
+	ranges: []Conceal,
+	icons: []Icon,
+	chunks: ^[dynamic]Display_Chunk,
+	allocator := context.allocator,
+) -> string {
+	if len(ranges) == 0 && len(icons) == 0 {
+		return identity_display_chunks(line, chunks, allocator)
+	}
+	runes := make([dynamic]rune, context.temp_allocator)
+	for r in line {
+		append(&runes, r)
+	}
+	hidden := make([]bool, len(runes), context.temp_allocator)
+	for range in ranges {
+		start := min(range.start_col, len(runes))
+		end := min(range.end_col, len(runes))
+		for col in start ..< end {
+			hidden[col] = true
 		}
 	}
-	b := strings.builder_make(allocator)
-	seen_col := -1
+	// First icon wins per column (stable scan order).
+	icon_at := make(map[int]string, context.temp_allocator)
 	for icon in icons {
-		if icon.at_col == seen_col {
+		if icon.at_col in icon_at {
 			continue
 		}
-		seen_col = icon.at_col
-		strings.write_string(&b, icon.glyph)
+		icon_at[icon.at_col] = icon.glyph
+	}
+	b := strings.builder_make(allocator)
+	append_chunk :: proc(chunks: ^[dynamic]Display_Chunk, start, end, source_col: int) {
+		if chunks == nil || end <= start {
+			return
+		}
+		if n := len(chunks); n > 0 && chunks[n - 1].source_col == source_col && chunks[n - 1].end == start {
+			chunks[n - 1].end = end
+			return
+		}
+		append(chunks, Display_Chunk{start = start, end = end, source_col = source_col})
+	}
+	for col in 0 ..< len(runes) {
+		if glyph, ok := icon_at[col]; ok {
+			start := strings.builder_len(b)
+			strings.write_string(&b, glyph)
+			strings.write_rune(&b, ' ')
+			append_chunk(chunks, start, strings.builder_len(b), col)
+			delete_key(&icon_at, col)
+		}
+		if !hidden[col] {
+			start := strings.builder_len(b)
+			strings.write_rune(&b, runes[col])
+			append_chunk(chunks, start, strings.builder_len(b), col)
+		}
+	}
+	for col, glyph in icon_at {
+		start := strings.builder_len(b)
+		strings.write_string(&b, glyph)
 		strings.write_rune(&b, ' ')
+		append_chunk(chunks, start, strings.builder_len(b), col)
 	}
 	return strings.to_string(b)
 }
 
 @(private)
 conceal_text :: proc(line: string, ranges: []Conceal, allocator := context.allocator) -> string {
-	if len(ranges) == 0 {
-		return line
-	}
-	runes := make([dynamic]rune, context.temp_allocator)
-	for r in line {
-		append(&runes, r)
-	}
-	sorted := make([dynamic]Conceal, context.temp_allocator)
-	append(&sorted, ..ranges)
-	for i in 0 ..< len(sorted) {
-		for j in i + 1 ..< len(sorted) {
-			if sorted[j].start_col < sorted[i].start_col {
-				sorted[i], sorted[j] = sorted[j], sorted[i]
-			}
-		}
-	}
-	b := strings.builder_make(allocator)
-	col := 0
-	for range in sorted {
-		start := min(range.start_col, len(runes))
-		end := min(range.end_col, len(runes))
-		for col < start {
-			strings.write_rune(&b, runes[col])
-			col += 1
-		}
-		if end > col {
-			col = end
-		}
-	}
-	for col < len(runes) {
-		strings.write_rune(&b, runes[col])
-		col += 1
-	}
-	return strings.to_string(b)
+	return conceal_text_with_icons(line, ranges, nil, nil, allocator)
 }

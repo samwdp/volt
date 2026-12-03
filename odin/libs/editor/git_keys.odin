@@ -375,20 +375,7 @@ git_set_prefix :: proc(e: ^Editor, prefix: Git_Prefix) {
 @(private)
 git_clear_prefix :: proc(e: ^Editor) {
 	e.git.prefix = .None
-	notification_remove(e, GIT_PREFIX_NOTICE)
-}
-
-// Drops the toast with `key`, if shown.
-@(private)
-notification_remove :: proc(e: ^Editor, key: string) {
-	center := &e.notifications
-	for i := len(center.entries) - 1; i >= 0; i -= 1 {
-		if center.entries[i].key == key {
-			notification_free_entry(&center.entries[i], e.model.allocator)
-			ordered_remove(&center.entries, i)
-			center.revision += 1
-		}
-	}
+	_ = notification_clear(e, GIT_PREFIX_NOTICE)
 }
 
 // `Editor_Action` targets named like a git command run it (see user/git.odin).

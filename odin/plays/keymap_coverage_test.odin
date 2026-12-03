@@ -4,10 +4,11 @@ import "core:fmt"
 import "core:strings"
 import "core:testing"
 import "libs:editor"
+import "libs:host"
 import "libs:play"
 import "user:sdk"
 
-// Every key binding the User Library declares parses, names a registered command, and that
+// Every key binding the User Library declares resolves, names a registered command, and that
 // command does something: its editor actions exist and the hooks it emits have a handler.
 @(test)
 play_every_key_binding_resolves :: proc(t: ^testing.T) {
@@ -28,7 +29,12 @@ play_every_key_binding_resolves :: proc(t: ^testing.T) {
 				}
 			}
 			if !found {
-				fmt.sbprintf(&problems, "chord %q (%s) did not parse\n", kb.chord, kb.command)
+				fmt.sbprintf(
+					&problems,
+					"chord %q (%s) did not install\n",
+					host.registered_chord_spec(kb),
+					kb.command,
+				)
 			}
 		}
 	}
@@ -80,8 +86,9 @@ play_every_leader_binding_runs :: proc(t: ^testing.T) {
 			return
 		}
 		for kb in p.app.plugins.key_bindings {
-			if strings.has_prefix(kb.chord, "space ") && (kb.vim_mode == .Normal || kb.vim_mode == .Any) && (kb.scope == .Workspace || kb.scope == .Global) {
-				append(&specs, [2]string{strings.clone(kb.chord, context.temp_allocator), strings.clone(kb.command, context.temp_allocator)})
+			spec := host.registered_chord_spec(kb)
+			if strings.has_prefix(spec, "space ") && (kb.vim_mode == .Normal || kb.vim_mode == .Any) && (kb.scope == .Workspace || kb.scope == .Global) {
+				append(&specs, [2]string{strings.clone(spec, context.temp_allocator), strings.clone(kb.command, context.temp_allocator)})
 			}
 		}
 		play.close(&p)

@@ -52,11 +52,94 @@ ACP_INPUT_HEADER_FMT :: "\n──── %s · type below, ctrl+enter sends ─�
 ACP_NOT_CONNECTED :: "acp: the agent is not connected yet"
 ACP_BUSY :: "acp: the agent is still working (acp.cancel / space a c stops it)"
 
-// The ACP Dock lists only root ACP Buffers. ACP Subagents remain regions in their parent Buffer.
+// The ACP Dock lists only root ACP sessions for the active Workspace. `active` is the card index
+// inside that Workspace's filtered list (not a raw index into `acp_sessions`). ACP Subagents stay
+// regions in their parent Buffer.
 Acp_Dock :: struct {
 	open:    bool,
 	focused: bool,
 	active:  int,
+}
+
+// Active Workspace id, or false when none.
+acp_active_workspace_id :: proc(e: ^Editor) -> (id: model.Workspace_Id, ok: bool) {
+	workspace := model.active_workspace(&e.model)
+	if workspace == nil {
+		return 0, false
+	}
+	return workspace.id, true
+}
+
+// How many ACP sessions belong to the active Workspace (what the Dock shows).
+acp_dock_count :: proc(e: ^Editor) -> int {
+	id, ok := acp_active_workspace_id(e)
+	if !ok {
+		return 0
+	}
+	n := 0
+	for session in e.acp_sessions {
+		if session.workspace == id {
+			n += 1
+		}
+	}
+	return n
+}
+
+// Dock card `dock_index` → raw index in `e.acp_sessions` for the active Workspace.
+acp_dock_session_index :: proc(e: ^Editor, dock_index: int) -> (global: int, ok: bool) {
+	id, wok := acp_active_workspace_id(e)
+	if !wok || dock_index < 0 {
+		return -1, false
+	}
+	n := 0
+	for session, i in e.acp_sessions {
+		if session.workspace != id {
+			continue
+		}
+		if n == dock_index {
+			return i, true
+		}
+		n += 1
+	}
+	return -1, false
+}
+
+// Raw `acp_sessions` index → Dock card index when that session is in the active Workspace.
+acp_dock_index_of_global :: proc(e: ^Editor, global: int) -> (dock_index: int, ok: bool) {
+	id, wok := acp_active_workspace_id(e)
+	if !wok || global < 0 || global >= len(e.acp_sessions) {
+		return -1, false
+	}
+	if e.acp_sessions[global].workspace != id {
+		return -1, false
+	}
+	n := 0
+	for i in 0 ..< global {
+		if e.acp_sessions[i].workspace == id {
+			n += 1
+		}
+	}
+	return n, true
+}
+
+// Keeps `acp_dock.active` inside the active Workspace's card range after switch/remove.
+acp_dock_sync_active :: proc(e: ^Editor) {
+	count := acp_dock_count(e)
+	if count == 0 {
+		e.acp_dock.active = 0
+		e.acp_dock.focused = false
+		return
+	}
+	e.acp_dock.active = clamp(e.acp_dock.active, 0, count - 1)
+}
+
+// Call before removing `global` from `acp_sessions`: adjusts Dock selection when that card was visible.
+// Caller removes the entry, then runs `acp_dock_sync_active`.
+acp_dock_forget_global :: proc(e: ^Editor, global: int) {
+	local, was_local := acp_dock_index_of_global(e, global)
+	if was_local && e.acp_dock.active > local {
+		e.acp_dock.active -= 1
+	}
 }
 
 start_acp_session :: proc(
@@ -102,7 +185,8 @@ start_acp_session :: proc(
 	})
 	acp_render(e, &e.acp_sessions[len(e.acp_sessions) - 1])
 	// The Dock never opens on its own (Rust parity): `acp.dock.toggle` / `acp.dock.focus` show it.
-	e.acp_dock.active = len(e.acp_sessions) - 1
+	// New session is the last card for this Workspace.
+	e.acp_dock.active = max(acp_dock_count(e) - 1, 0)
 	notify_simple(
 		e,
 		fmt.tprintf("acp.%d", int(client.process_id)),
@@ -214,19 +298,23 @@ acp_send :: proc(e: ^Editor) {
 		log_message(e, ACP_NOT_CONNECTED)
 		return
 	}
-	blocks := compose_acp_prompt_blocks(text, session.pasted_images[:], context.temp_allocator)
+	if try_run_universal_acp_slash(e, session, text) {
+		return
+	}
+	root := ""
+	if workspace := acp_workspace(e, session.workspace); workspace != nil {
+		root = workspace.root
+	}
+	if len(root) == 0 {
+		root = session.client.cwd
+	}
+	blocks := compose_acp_prompt_blocks(text, session.pasted_images[:], root, context.temp_allocator)
 	if !acp_client.prompt_blocks(&session.client, blocks) {
 		log_message(e, ACP_BUSY)
 		return
 	}
-	if target := model.find_buffer(acp_workspace(e, session.workspace), session.buffer); target != nil {
-		n := buffer.length(&target.text)
-		buffer.replace_untracked(&target.text, min(session.transcript_len, n), n, "")
-	}
-	acp_clear_pasted_images(session, e.model.allocator)
-	if e.picker.open && e.picker.source == .Acp_Slash {
-		close_picker(e)
-	}
+	acp_clear_input(e, session)
+	acp_close_inline_picker(e)
 	acp_render(e, session)
 }
 
@@ -368,7 +456,8 @@ select_acp_permission_row :: proc(e: ^Editor, index: int) -> bool {
 }
 
 acp_dock_focus :: proc(e: ^Editor) {
-	if len(e.acp_sessions) == 0 {
+	acp_dock_sync_active(e)
+	if acp_dock_count(e) == 0 {
 		return
 	}
 	e.acp_dock.open = true
@@ -380,38 +469,35 @@ acp_dock_leave :: proc(e: ^Editor) {
 }
 
 acp_dock_cycle :: proc(e: ^Editor, forward: bool) -> bool {
-	if len(e.acp_sessions) == 0 {
+	acp_dock_sync_active(e)
+	count := acp_dock_count(e)
+	if count == 0 {
 		return false
 	}
 	if forward {
-		return acp_activate(e, (e.acp_dock.active + 1) % len(e.acp_sessions))
+		return acp_activate(e, (e.acp_dock.active + 1) % count)
 	}
-	return acp_activate(e, (e.acp_dock.active - 1 + len(e.acp_sessions)) % len(e.acp_sessions))
+	return acp_activate(e, (e.acp_dock.active - 1 + count) % count)
 }
 
-// Makes ACP session `index` the active Dock entry and focuses its ACP Buffer (switching to its
-// Workspace). False for an unknown index.
-acp_activate :: proc(e: ^Editor, index: int) -> bool {
-	if index < 0 || index >= len(e.acp_sessions) {
+// Makes Dock card `dock_index` (active Workspace only) the selection and focuses its ACP Buffer.
+// False for an unknown card. Never switches Workspace — foreign sessions stay hidden.
+acp_activate :: proc(e: ^Editor, dock_index: int) -> bool {
+	global, ok := acp_dock_session_index(e, dock_index)
+	if !ok {
 		return false
 	}
-	e.acp_dock.active = index
-	session := &e.acp_sessions[e.acp_dock.active]
+	e.acp_dock.active = dock_index
+	session := &e.acp_sessions[global]
 	workspace := acp_workspace(e, session.workspace)
 	if workspace == nil {
 		return false
-	}
-	for candidate, i in e.model.window.workspaces {
-		if candidate.id == session.workspace {
-			e.model.window.active_workspace = i
-			break
-		}
 	}
 	return model.focus_buffer(workspace, session.buffer)
 }
 
 acp_dock_open :: proc(e: ^Editor) -> bool {
-	return e.acp_dock.open && len(e.acp_sessions) > 0
+	return e.acp_dock.open && acp_dock_count(e) > 0
 }
 
 acp_dock_focused :: proc(e: ^Editor) -> bool {
@@ -419,15 +505,17 @@ acp_dock_focused :: proc(e: ^Editor) -> bool {
 }
 
 acp_dock_active :: proc(e: ^Editor) -> int {
+	acp_dock_sync_active(e)
 	return e.acp_dock.active
 }
 
-// Status string for dock card `index` (connecting/ready/working/failed).
-acp_dock_status :: proc(e: ^Editor, index: int) -> string {
-	if index < 0 || index >= len(e.acp_sessions) {
+// Status string for Dock card `dock_index` in the active Workspace (connecting/ready/working/failed).
+acp_dock_status :: proc(e: ^Editor, dock_index: int) -> string {
+	global, ok := acp_dock_session_index(e, dock_index)
+	if !ok {
 		return ""
 	}
-	switch e.acp_sessions[index].client.state {
+	switch e.acp_sessions[global].client.state {
 	case .Connecting:
 		return "connecting"
 	case .Ready:
@@ -505,19 +593,28 @@ acp_focused_session :: proc(e: ^Editor) -> ^Acp_Session {
 	return focused_acp_session(e)
 }
 
+// Session owning `buffer_id` in the active Workspace, even when that Buffer is not focused.
+// Split panes still need the ACP chrome painter while focus sits in the sibling Pane.
+acp_session_for_buffer :: proc(e: ^Editor, buffer_id: model.Buffer_Id) -> ^Acp_Session {
+	workspace := model.active_workspace(&e.model)
+	if workspace == nil || buffer_id == model.NO_BUFFER {
+		return nil
+	}
+	for &session in e.acp_sessions {
+		if session.workspace == workspace.id && session.buffer == buffer_id {
+			return &session
+		}
+	}
+	return nil
+}
+
 @(private)
 focused_acp_session :: proc(e: ^Editor) -> ^Acp_Session {
 	focused := model.focused_buffer(&e.model)
 	if focused == nil || focused.kind != .Acp {
 		return nil
 	}
-	workspace := model.active_workspace(&e.model)
-	for &session in e.acp_sessions {
-		if session.workspace == workspace.id && session.buffer == focused.id {
-			return &session
-		}
-	}
-	return nil
+	return acp_session_for_buffer(e, focused.id)
 }
 
 @(private)
@@ -553,15 +650,15 @@ Acp_Client :: struct {
 	logo:    string,
 }
 
-// Mirrors the Rust `default_acp_clients` catalog. There is no config loader for `acp.yaml` in the
-// Odin tree yet; `set_acp_clients` replaces this list.
+// Built-in catalog when `[[acp.clients]]` is missing/empty in config/global.toml.
+// `set_acp_clients` (settings reload) replaces this list at runtime.
 DEFAULT_ACP_CLIENTS := [?]Acp_Client {
 	{"agent", "Cursor Agent(ACP)", "agent", {"acp", "--yolo"}, "acp/agent.svg"},
 	{"codex", "Codex (ACP)", "codex-acp", {}, "acp/codex.svg"},
 	{"copilot", "GitHub Copilot (ACP)", "copilot", {"--acp", "--stdio", "--yolo"}, "acp/copilot.svg"},
 	{"opencode", "OpenCode (ACP)", "opencode", {"acp"}, "acp/opencode.svg"},
 	// Script path mirrors Rust `PI_ACP_LOCATION` (empty until installed locally).
-	{"pi", "Pi (ACP)", "node", {""}, "acp/pi.svg"},
+	{"pi", "Pi (ACP)", "npx", {"-y", "pi-acp"}, "acp/pi.svg"},
 }
 
 // The catalog `acp.pick-client` lists.
@@ -608,11 +705,12 @@ clear_acp_clients :: proc(e: ^Editor) {
 	clear(&e.acp_clients)
 }
 
-// acp.dock.toggle: shows or hides the ACP Dock; showing it focuses it when sessions exist.
+// acp.dock.toggle: shows or hides the ACP Dock; showing it focuses it when this Workspace has sessions.
 @(private)
 acp_dock_toggle :: proc(e: ^Editor) {
 	e.acp_dock.open = !e.acp_dock.open
-	e.acp_dock.focused = e.acp_dock.open && len(e.acp_sessions) > 0
+	acp_dock_sync_active(e)
+	e.acp_dock.focused = e.acp_dock.open && acp_dock_count(e) > 0
 }
 
 // Starts a session with catalog client `index` in the active Workspace (its root, else the process
@@ -749,12 +847,13 @@ acp_load_listed_session :: proc(e: ^Editor, session_id: string) -> bool {
 	return true
 }
 
-// Logo asset path of dock card `index` ("" when the client has none).
-acp_dock_logo :: proc(e: ^Editor, index: int) -> string {
-	if index < 0 || index >= len(e.acp_sessions) {
+// Logo asset path of Dock card `dock_index` in the active Workspace ("" when the client has none).
+acp_dock_logo :: proc(e: ^Editor, dock_index: int) -> string {
+	global, ok := acp_dock_session_index(e, dock_index)
+	if !ok {
 		return ""
 	}
-	return e.acp_sessions[index].logo
+	return e.acp_sessions[global].logo
 }
 
 // Terminates the agent and frees what the session owns (its entry stays for the caller to remove).
@@ -770,8 +869,15 @@ acp_session_release :: proc(e: ^Editor, session: ^Acp_Session) {
 }
 
 acp_dock_labels :: proc(e: ^Editor, allocator := context.allocator) -> []string {
-	labels := make([dynamic]string, 0, len(e.acp_sessions), allocator)
+	id, ok := acp_active_workspace_id(e)
+	labels := make([dynamic]string, 0, acp_dock_count(e), allocator)
+	if !ok {
+		return labels[:]
+	}
 	for &session in e.acp_sessions {
+		if session.workspace != id {
+			continue
+		}
 		workspace := acp_workspace(e, session.workspace)
 		target := model.find_buffer(workspace, session.buffer)
 		if target != nil {
@@ -801,18 +907,11 @@ acp_disconnect :: proc(e: ^Editor) {
 		log_message(e, "acp.disconnect: ACP buffer has no live session")
 		return
 	}
+	acp_dock_forget_global(e, index)
 	acp_session_release(e, &e.acp_sessions[index])
 	ordered_remove(&e.acp_sessions, index)
 	buffer.insert(&focused.text, buffer.length(&focused.text), "\n\n[disconnected]")
-	if len(e.acp_sessions) == 0 {
-		e.acp_dock.active = 0
-		e.acp_dock.focused = false
-		return
-	}
-	if e.acp_dock.active > index {
-		e.acp_dock.active -= 1
-	}
-	e.acp_dock.active = min(e.acp_dock.active, len(e.acp_sessions) - 1)
+	acp_dock_sync_active(e)
 }
 
 // acp.focus-input: leaves the ACP Dock and enters Insert at the end of the focused ACP Buffer.
@@ -834,7 +933,7 @@ acp_focus_input :: proc(e: ^Editor) {
 	enter_insert(e, &focused.text, buffer.length(&focused.text))
 }
 
-// acp.section.next / acp.section.previous (ctrl+tab cycles): move between Plan, Output and Input.
+// acp.section.next / acp.section.previous (ctrl+n / ctrl+p, ctrl+tab): Plan, Output, Input.
 @(private)
 acp_section_command :: proc(e: ^Editor, step: int) {
 	if focused_acp_session(e) == nil {

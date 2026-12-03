@@ -3,6 +3,7 @@
 package app
 
 import "base:runtime"
+import "core:encoding/base64"
 import "core:fmt"
 import "core:os"
 import "core:path/filepath"
@@ -12,7 +13,9 @@ import "libs:buffer"
 import "libs:editor"
 import "libs:host"
 import "libs:input"
+import "libs:markdown"
 import "libs:model"
+import "libs:process"
 import "libs:pty"
 import "libs:settings"
 import "libs:shell"
@@ -20,6 +23,7 @@ import "libs:syntax"
 import "libs:theme"
 import "libs:webview"
 import "user:sdk"
+import sdl "vendor:sdl3"
 
 MARGIN :: f32(8)
 PICKER_MARGIN :: f32(48)
@@ -29,7 +33,7 @@ TAB_WIDTH :: 4
 // Emitted once the User Library packages are activated.
 USER_LOADED_HOOK :: "user.loaded"
 
-TREE_SITTER_RUNTIME :: "tree-sitter.dll"
+TREE_SITTER_RUNTIME :: host.TREE_SITTER_FILE
 
 App :: struct {
 	shell:              shell.Shell,
@@ -40,6 +44,8 @@ App :: struct {
 	theme:              theme.Theme,
 	// The loaded theme's file, reloaded when it changes.
 	theme_watch:        Theme_Watch,
+	// config/global.toml, reloaded when it changes.
+	settings_watch:     Settings_Watch,
 	// Last `shell.ticks_ms()` sample for wall-clock leader/ambiguous timeouts.
 	sequence_tick_ms:   u64,
 	// A window close was refused once because of unsaved Buffers; the next close quits.
@@ -51,6 +57,8 @@ App :: struct {
 	browser_failure_logged: bool,
 	// Drag selection and wheel remainder (mouse.odin).
 	mouse:              Mouse_State,
+	// Toast cards from the last paint (mouse dismiss + browser cover). Keys view the center.
+	toast_hits:         [dynamic]Toast_Hit,
 	// Path of the rebuild artifact (usually `<exe>/user.dll`); owned.
 	user_library_source: string,
 	// Staged copy currently mapped; owned. Never the build artifact path.
@@ -71,6 +79,9 @@ Open_Error :: union {
 // `tree-sitter.dll` next to the executable and grammars come from `grammar_dir` (default:
 // Odin-tree `grammars/`, else `VOLT_GRAMMAR_DIR`, else `%LOCALAPPDATA%\volt\grammars`).
 open :: proc(a: ^App, options := shell.DEFAULT_OPTIONS, user_library := "", grammar_dir := "") -> (err: Open_Error) {
+	// GUI PATH often lacks fnm/nvm Node; enrich once so LSP install, grammars, and
+	// every later CreateProcess inherit npm/node.
+	process.ensure_host_path_enriched()
 	a.settings = settings.load()
 	if user_library != "" {
 		a.user_library_source = strings.clone(user_library)
@@ -103,42 +114,11 @@ open :: proc(a: ^App, options := shell.DEFAULT_OPTIONS, user_library := "", gram
 		a^ = {}
 		return Shell_Open_Failed{}
 	}
-	if !shell.set_font(
-		&a.shell,
-		a.settings.font,
-		a.settings.font_size,
-		a.settings.line_height,
-		a.settings.emoji_font,
-		a.settings.emoji_font_size,
-	) {
-		fmt.eprintfln(
-			"app: font %q (size %d) failed to load; using SDL debug text",
-			a.settings.font,
-			a.settings.font_size,
-		)
-	}
-	_ = shell.apply_window_effects(&a.shell, a.settings)
 	a.theme = theme.load(startup_theme_id(a))
 	editor.init(&a.editor)
-	if len(a.settings.terminal_program) > 0 {
-		a.editor.terminal_program = strings.clone(a.settings.terminal_program, a.editor.model.allocator)
-	}
-	editor.set_terminal_args(&a.editor, a.settings.terminal_args[:])
-	// Config problems: one toast listing them (and each in the message log).
-	if len(a.settings.warnings) > 0 {
-		body := a.settings.warnings[0]
-		if len(a.settings.warnings) > 1 {
-			body = fmt.tprintf("%s (and %d more in the message log)", body, len(a.settings.warnings) - 1)
-		}
-		title := fmt.tprintf("config: %d problem(s) in %s", len(a.settings.warnings), a.settings.loaded_from)
-		editor.notify_simple(&a.editor, "config", .Warning, title, body)
-		for w in a.settings.warnings {
-			editor.log_config_problem(&a.editor, w)
-		}
-	}
+	settings_watch_arm(a)
+	apply_settings_runtime(a)
 	editor.set_clipboard(&a.editor, shell.clipboard_set, shell.clipboard_get, app_clipboard_get_image)
-	editor.set_lang_options(&a.editor, a.settings.langs[:])
-	configure_workspace_commands(a)
 	editor.set_reload_user_library(&a.editor, editor_reload_user_library_cb, a)
 	editor.set_hot_reload_after_compile(&a.editor, editor_hot_reload_after_compile_cb, a)
 	if user_library != "" {
@@ -166,18 +146,26 @@ configure_workspace_commands :: proc(a: ^App) {
 		editor.set_bookmarks_path(e, bookmarks)
 	}
 	if value, found := os.lookup_env("VOLT_PROJECT_ROOTS", context.temp_allocator); found && value != "" {
-		editor.set_project_roots(e, strings.split(value, ";", context.temp_allocator))
+		sep := ";" when ODIN_OS == .Windows else ":"
+		editor.set_project_roots(e, strings.split(value, sep, context.temp_allocator))
 	} else if len(a.settings.project_roots) > 0 {
 		editor.set_project_roots(e, a.settings.project_roots[:])
 	} else {
 		roots := make([dynamic]string, context.temp_allocator)
-		append(&roots, "P:/", "W:/")
-		if home, ok := os.lookup_env("USERPROFILE", context.temp_allocator); ok && len(home) > 0 {
-			append(&roots, home)
+		when ODIN_OS == .Windows {
+			append(&roots, "P:/", "W:/")
+			if home, ok := os.lookup_env("USERPROFILE", context.temp_allocator); ok && len(home) > 0 {
+				append(&roots, home)
+			}
+		} else {
+			if home, ok := os.lookup_env("HOME", context.temp_allocator); ok && len(home) > 0 {
+				append(&roots, home)
+			}
 		}
 		editor.set_project_roots(e, roots[:])
 	}
 	e.project_depth = a.settings.project_depth
+	editor.project_discovery_warm(e)
 	e.oil.show_hidden = a.settings.oil_show_hidden
 	e.oil.trash = a.settings.oil_trash
 	switch a.settings.oil_sort {
@@ -202,6 +190,8 @@ close :: proc(a: ^App) -> bool {
 	closed := shell.close(&a.shell)
 	theme.destroy(&a.theme)
 	delete(a.theme_watch.path)
+	delete(a.settings_watch.path)
+	delete(a.toast_hits)
 	settings.destroy_options(&a.settings)
 	release_user_library(a)
 	return closed
@@ -219,6 +209,11 @@ release_user_library :: proc(a: ^App) {
 
 // Runs one loop iteration: poll input, apply it to the editor, render. False once the shell stops.
 frame :: proc(a: ^App) -> bool {
+	// Odin's default temp allocator is a growing arena. Without Free_All each frame it retains
+	// every paint/layout scratch forever — ACP's per-frame `acp_read_layout` made that explode
+	// (multi‑GB RSS + pagefile thrash that looked like "disk reading").
+	defer free_all(context.temp_allocator)
+
 	events: [dynamic]input.Event
 	defer delete(events)
 	defer input.destroy_events(&events)
@@ -261,6 +256,7 @@ frame :: proc(a: ^App) -> bool {
 	editor.snippets_poll(&a.editor)
 	browser_frame(a)
 	theme_poll(a)
+	settings_poll(a)
 	// `:qa` / `:qa!`: quit like a window close (the unsaved-buffer warning applies unless forced).
 	switch editor.take_quit_request(&a.editor) {
 	case .None:
@@ -292,8 +288,27 @@ frame :: proc(a: ^App) -> bool {
 	)
 	draw_workspace(a)
 	draw_statusline(a)
+	// Ligature toggle is session-state on the editor; push into the shell each frame (cheap).
+	shell.apply_ligatures(&a.shell, editor.ligatures_enabled(&a.editor))
+	draw_fps_overlay(a)
 	presented := shell.present(&a.shell)
 	return running && presented
+}
+
+// Corner FPS text from shell frame timing (`ui.fps-toggle` / `[ui] show_fps`).
+@(private)
+draw_fps_overlay :: proc(a: ^App) {
+	if !editor.fps_overlay_enabled(&a.editor) {
+		return
+	}
+	shell.reset_viewport(&a.shell)
+	fps := shell.current_fps(&a.shell)
+	label := fmt.tprintf("%.0f fps", fps)
+	width, _ := shell.window_output_size(&a.shell)
+	cw := glyph_w(a)
+	x := max(width - f32(len(label)) * cw - 8, 4)
+	fg := theme_color_first(a, {"ui.modeline.muted", "ui.foreground"}, shell.DEFAULT_FOREGROUND)
+	shell.draw_text(&a.shell, x, 4, label, fg)
 }
 
 // Visible text rows between the top margin and the statusline.
@@ -350,6 +365,10 @@ draw_pane_buffer :: proc(a: ^App, focused: ^model.Buffer) {
 		draw_focused_acp(a, focused)
 		return
 	}
+	if focused.kind == .Image && focused.image_mode == .Rendered {
+		draw_focused_image(a, focused)
+		return
+	}
 	if focused.line_wrap {
 		draw_focused_buffer_wrapped(a, focused)
 	} else {
@@ -359,21 +378,49 @@ draw_pane_buffer :: proc(a: ^App, focused: ^model.Buffer) {
 	draw_scrollbar(a, focused)
 }
 
+// Centered, clipped blit of the Image Buffer texture (fit × zoom).
+@(private)
+draw_focused_image :: proc(a: ^App, focused: ^model.Buffer) {
+	if len(focused.path) == 0 {
+		return
+	}
+	width, height := shell.output_size(&a.shell)
+	status_h := line_step(a) + 4
+	vx := MARGIN
+	vy := MARGIN
+	vw := max(width - 2 * MARGIN, 1)
+	vh := max(height - status_h - 2 * MARGIN, 1)
+	svg_px := 0
+	if focused.image_format == .Svg {
+		svg_px = max(int(vw * max(focused.image_zoom, 1)), 256)
+	}
+	texture, tw, th := shell.file_texture(&a.shell, focused.path, svg_px)
+	if texture == nil {
+		draw_focused_buffer_unwrapped(a, focused)
+		return
+	}
+	focused.image_w = int(tw)
+	focused.image_h = int(th)
+	_ = shell.draw_texture_zoomed(&a.shell, texture, tw, th, vx, vy, vw, vh, focused.image_zoom)
+}
+
 // Paints the live VT grid (per-cell SGR fg/bg), not the plain Buffer mirror.
 // Cells are column-aligned so fallback symbol/emoji fonts cannot shift the prompt.
 // Default cell backgrounds stay unpainted (Rust parity) so the translucent pane surface /
 // mica shows through — like a normal Buffer, not an opaque black console slab.
 @(private)
 draw_focused_terminal :: proc(a: ^App, focused: ^model.Buffer) {
-	term := &a.editor.terminal
-	if !term.open || focused.id != term.buffer {
+	// Lookup by the Buffer being painted, not focus — unfocused split panes still need the
+	// VT grid. Falling back to the plain Buffer mirror drops ANSI colors (ACP chrome had the
+	// same focus-only bug).
+	term := editor.terminal_for_buffer(&a.editor, focused.id)
+	if term == nil {
 		draw_focused_buffer_unwrapped(a, focused)
 		return
 	}
 	g := &term.grid
 	default_fg := theme_color(a, "ui.foreground", shell.DEFAULT_FOREGROUND)
 	default_bg := theme_color(a, "ui.background", shell.DEFAULT_BACKGROUND)
-	cursor_color := theme_color(a, "ui.cursor", shell.DEFAULT_CURSOR)
 
 	_, height := shell.output_size(&a.shell)
 	status_h := line_step(a) + 4
@@ -387,7 +434,9 @@ draw_focused_terminal :: proc(a: ^App, focused: ^model.Buffer) {
 
 	sel_color := theme_color(a, "ui.selection", shell.DEFAULT_PICKER_SEL)
 	flash := yank_flash_color(a, focused, sel_color)
-	navigating := editor.terminal_navigating(&a.editor)
+	// Selection / caret only on the focused Pane (mirror of pane_cursor).
+	this_focused := a.drawing_focused_pane
+	navigating := this_focused && editor.terminal_navigating(&a.editor)
 
 	y := MARGIN
 	for row in 0 ..< rows {
@@ -408,6 +457,10 @@ draw_focused_terminal :: proc(a: ^App, focused: ^model.Buffer) {
 		}
 		draw_terminal_row(a, g, row, cols, text_x, y, cw, step, default_fg, default_bg)
 		y += step
+	}
+
+	if !this_focused {
+		return
 	}
 
 	cursor_line, cursor_col: int
@@ -440,7 +493,9 @@ draw_focused_terminal :: proc(a: ^App, focused: ^model.Buffer) {
 		cell := pty.cell_display(g, cursor_line, col)
 		ch := cell.ch if cell.ch != 0 else ' '
 		buf, n := utf8.encode_rune(ch)
-		draw_caret_shape(a, cx, cy, string(buf[:n]), .Block, cursor_color)
+		// Insert/Replace → Bar (pty DECSCUSR shape not exposed yet); Normal/Visual → Block.
+		shape := caret_shape(a)
+		draw_caret_shape(a, cx, cy, string(buf[:n]), shape, caret_color(a, shape))
 	}
 }
 
@@ -740,6 +795,8 @@ draw_focused_buffer_unwrapped :: proc(a: ^App, focused: ^model.Buffer) {
 	flash := yank_flash_color(a, focused, sel_color)
 	oil := focused.kind == .Directory
 	y := MARGIN
+	caret_y := MARGIN
+	pane_text_w := int(max(width - text_x - MARGIN, 1))
 	for row in scroll ..< total_lines {
 		if y + line_step(a) > limit_y {
 			break
@@ -748,9 +805,9 @@ draw_focused_buffer_unwrapped :: proc(a: ^App, focused: ^model.Buffer) {
 		if !ok {
 			break
 		}
-		paint_line, pretty_ok := editor.markdown_pretty_paint_line(pretty, row, line, context.temp_allocator)
 		if has_cursor && row == cursor_line {
 			shell.fill_rect(&a.shell, 0, y - 1, width, line_step(a) + 2, current_line)
+			caret_y = y
 		}
 		if show_gutter {
 			draw_gutter_row(a, focused, gutter, row, cursor_line, has_cursor, y)
@@ -760,6 +817,20 @@ draw_focused_buffer_unwrapped :: proc(a: ^App, focused: ^model.Buffer) {
 		if oil {
 			line_x = draw_oil_icon(a, line, text_x, y, row_fg)
 		}
+		if image, img_ok := editor.markdown_pretty_line_image(pretty, row); img_ok {
+			rows := draw_markdown_pretty_image(a, image, line_x, y, pane_text_w, row_fg)
+			draw_line_diagnostics(a, diags, row, line, 0, len(line), line_x, y, true)
+			y += f32(rows) * line_step(a)
+			continue
+		}
+		paint_line, pretty_spans, pretty_ok := editor.markdown_pretty_paint_line_colored(
+			pretty,
+			focused,
+			row,
+			line,
+			line_start,
+			context.temp_allocator,
+		)
 		if sc, ec, sel_ok := editor.selection_display_cols(&a.editor, &focused.text, row, line); sel_ok {
 			draw_selection_highlight(a, line_x, y, sc, ec, sel_color)
 		}
@@ -770,7 +841,11 @@ draw_focused_buffer_unwrapped :: proc(a: ^App, focused: ^model.Buffer) {
 		}
 		draw_paren_match(a, paren, line, line_start, 0, len(line), line_x, y)
 		if pretty_ok {
-			draw_plain_line(a, paint_line, line_x, y, row_fg)
+			if len(pretty_spans) > 0 {
+				draw_spans_line(a, paint_line, 0, line_x, y, row_fg, pretty_spans)
+			} else if len(paint_line) > 0 {
+				draw_plain_line(a, paint_line, line_x, y, row_fg)
+			}
 		} else if focused.highlight_active {
 			draw_highlighted_line(a, focused, line, line_start, line_x, y, row_fg)
 		} else {
@@ -792,9 +867,100 @@ draw_focused_buffer_unwrapped :: proc(a: ^App, focused: ^model.Buffer) {
 			}
 		}
 		cx := line_x + f32(display_col) * glyph_w(a)
-		cy := MARGIN + f32(cursor_line - scroll) * line_step(a)
-		draw_caret(a, cx, cy, caret_ch)
+		draw_caret(a, cx, caret_y, caret_ch)
+		draw_inline_ghost(a, cx + glyph_w(a), caret_y)
 	}
+}
+
+@(private)
+draw_inline_ghost :: proc(a: ^App, x, y: f32) {
+	ghost := a.editor.inline_ghost
+	if len(ghost) == 0 || a.editor.autocomplete.open {
+		return
+	}
+	color := theme_color_first(a, {"ui.ghost-text", "ui.modeline.muted"}, shell.DEFAULT_FOREGROUND)
+	shell.draw_text(&a.shell, x, y, ghost, color)
+}
+
+// Paints a Pretty inline image (or loading/error placeholder). Returns visual rows occupied.
+@(private)
+draw_markdown_pretty_image :: proc(
+	a: ^App,
+	image: markdown.Image,
+	x, y: f32,
+	pane_width_px: int,
+	fg: shell.Color,
+) -> int {
+	max_rows := editor.markdown_pretty_image_max_rows(&a.editor)
+	max_bytes := editor.markdown_pretty_image_max_bytes(&a.editor)
+	step := line_step(a)
+	texture, tw, th, status := markdown_pretty_image_texture(a, image, max_bytes)
+	if texture == nil {
+		if len(status) == 0 {
+			status = "image unavailable"
+		}
+		icon := sdk.MD_IMAGE if image.kind != .Unsupported else sdk.MD_IMAGE_BROKEN
+		if image.kind == .Https {
+			icon = sdk.MD_IMAGE
+		}
+		draw_plain_line(a, fmt.tprintf("%s %s", icon, status), x, y, fg)
+		return 1
+	}
+	rows := editor.markdown_pretty_image_rows(int(tw), int(th), pane_width_px, int(step), max_rows)
+	vh := f32(rows) * step
+	vw := f32(max(pane_width_px, 1))
+	_ = shell.draw_texture_zoomed(&a.shell, texture, tw, th, x, y, vw, vh, 1)
+	return rows
+}
+
+@(private)
+markdown_pretty_image_texture :: proc(
+	a: ^App,
+	image: markdown.Image,
+	max_bytes: int,
+) -> (texture: ^sdl.Texture, w, h: f32, status: string) {
+	switch image.kind {
+	case .None:
+		return nil, 0, 0, ""
+	case .Unsupported:
+		return nil, 0, 0, fmt.tprintf("unsupported image source: %s", image.dest)
+	case .Https:
+		// Lean: local + data URLs blit now; remote fetch stays a follow-up.
+		return nil, 0, 0, "https image pending"
+	case .Local:
+		if len(image.dest) == 0 {
+			return nil, 0, 0, "missing image path"
+		}
+		if info, err := os.stat(image.dest, context.temp_allocator); err == nil && int(info.size) > max_bytes {
+			return nil, 0, 0, "local image exceeds size limit"
+		}
+		texture, w, h = shell.file_texture(&a.shell, image.dest)
+		if texture == nil {
+			return nil, 0, 0, fmt.tprintf("failed to load %s", image.dest)
+		}
+		return texture, w, h, ""
+	case .Data:
+		payload := image.dest
+		if comma := strings.index_byte(payload, ','); comma >= 0 {
+			payload = payload[comma + 1:]
+		} else {
+			return nil, 0, 0, "invalid data URL"
+		}
+		decoded, err := base64.decode(strings.trim_space(payload), allocator = context.temp_allocator)
+		if err != nil {
+			return nil, 0, 0, "invalid data URL"
+		}
+		if len(decoded) > max_bytes {
+			return nil, 0, 0, "data URL image exceeds size limit"
+		}
+		key := fmt.tprintf("data:%s", image.dest[:min(len(image.dest), 64)])
+		texture, w, h = shell.bytes_texture(&a.shell, key, decoded)
+		if texture == nil {
+			return nil, 0, 0, "failed to decode data URL"
+		}
+		return texture, w, h, ""
+	}
+	return nil, 0, 0, ""
 }
 
 @(private)
@@ -830,6 +996,7 @@ draw_focused_buffer_wrapped :: proc(a: ^App, focused: ^model.Buffer) {
 	cursor_display_col := 0
 	cursor_caret_ch := " "
 	cursor_line_x := text_x
+	pane_text_w := int(max(width - text_x - MARGIN, 1))
 	for row in scroll ..< total_lines {
 		if y + line_step(a) > limit_y {
 			break
@@ -838,7 +1005,32 @@ draw_focused_buffer_wrapped :: proc(a: ^App, focused: ^model.Buffer) {
 		if !ok {
 			break
 		}
-		paint_line, pretty_ok := editor.markdown_pretty_paint_line(pretty, row, line, context.temp_allocator)
+		if image, img_ok := editor.markdown_pretty_line_image(pretty, row); img_ok {
+			if has_cursor && row == cursor_line {
+				shell.fill_rect(&a.shell, 0, y - 1, width, line_step(a) + 2, current_line)
+				cursor_visual = visual_row
+				cursor_display_col = 0
+				cursor_caret_ch = " "
+				cursor_line_x = text_x
+			}
+			if show_gutter {
+				draw_gutter_row(a, focused, gutter, row, cursor_line, has_cursor, y)
+			}
+			row_fg := oil_line_color(a, line, fg) if oil else fg
+			rows := draw_markdown_pretty_image(a, image, text_x, y, pane_text_w, row_fg)
+			draw_line_diagnostics(a, diags, row, line, 0, len(line), text_x, y, true)
+			y += f32(rows) * line_step(a)
+			visual_row += rows
+			continue
+		}
+		paint_line, pretty_spans, pretty_ok := editor.markdown_pretty_paint_line_colored(
+			pretty,
+			focused,
+			row,
+			line,
+			line_start_byte,
+			context.temp_allocator,
+		)
 		wrap_src := paint_line if pretty_ok else line
 		clear(&segs)
 		editor.wrap_line_with_continuation(wrap_src, wrap_cols, &segs)
@@ -898,10 +1090,16 @@ draw_focused_buffer_wrapped :: proc(a: ^App, focused: ^model.Buffer) {
 			if !pretty_ok {
 				draw_paren_match(a, paren, line, line_start_byte, seg.start_byte, seg.end_byte, line_x, y)
 			}
-			if pretty_ok || !focused.highlight_active {
-				draw_plain_line(a, piece, line_x, y, row_fg)
-			} else {
+			if pretty_ok {
+				if len(pretty_spans) > 0 {
+					draw_spans_line(a, piece, seg.start_byte, line_x, y, row_fg, pretty_spans)
+				} else if len(piece) > 0 {
+					draw_plain_line(a, piece, line_x, y, row_fg)
+				}
+			} else if focused.highlight_active {
 				draw_highlighted_line(a, focused, piece, line_start_byte + seg.start_byte, line_x, y, row_fg)
+			} else {
+				draw_plain_line(a, piece, line_x, y, row_fg)
 			}
 			if !pretty_ok {
 				draw_line_diagnostics(
@@ -935,6 +1133,7 @@ draw_focused_buffer_wrapped :: proc(a: ^App, focused: ^model.Buffer) {
 		cx := cursor_line_x + f32(cursor_display_col) * glyph_w(a)
 		cy := MARGIN + f32(cursor_visual) * line_step(a)
 		draw_caret(a, cx, cy, cursor_caret_ch)
+		draw_inline_ghost(a, cx + glyph_w(a), cy)
 	}
 }
 
@@ -1060,22 +1259,126 @@ visible_line_text :: proc(b: ^buffer.Buffer, row: int) -> (line: string, start: 
 }
 
 @(private)
+PICKER_PREVIEW_MIN_CONTENT_WIDTH :: f32(420)
+// Rust `user/picker.rs` SPLIT_FRACTION default.
+PICKER_PREVIEW_SPLIT :: f32(0.5)
+
+// List-band geometry shared by paint and mouse hit-test (click on a row accepts).
+Picker_List_Geom :: struct {
+	panel_x, panel_y, panel_w, panel_h: f32,
+	list_top, list_bottom, list_width:  f32,
+	content_left:                       f32,
+	page:                               int,
+}
+
+@(private)
+picker_list_geom :: proc(a: ^App) -> Picker_List_Geom {
+	width, height := shell.output_size(&a.shell)
+	g: Picker_List_Geom
+	g.panel_x = PICKER_MARGIN
+	g.panel_y = PICKER_MARGIN
+	g.panel_w = width - 2 * PICKER_MARGIN
+	g.panel_h = height - 2 * PICKER_MARGIN - (line_step(a) + 4)
+	if g.panel_w < 200 {
+		g.panel_w = width - 16
+		g.panel_x = 8
+	}
+	if g.panel_h < 120 {
+		g.panel_h = height / 2
+		g.panel_y = 24
+	}
+	g.list_top = g.panel_y + MARGIN + 2 * line_step(a)
+	g.list_bottom = g.panel_y + g.panel_h - MARGIN
+	g.page = int((g.list_bottom - g.list_top) / line_step(a))
+	if g.page < 1 {
+		g.page = 1
+	}
+	g.content_left = g.panel_x + MARGIN
+	content_width := g.panel_w - 2 * MARGIN
+	g.list_width = content_width
+	show_preview := editor.picker_shows_preview(&a.editor)
+	preview_text := editor.picker_preview_text(&a.editor)
+	if show_preview && len(preview_text) > 0 && content_width >= 2 {
+		gap := f32(18)
+		usable := content_width - gap
+		if usable >= 280 + 240 {
+			g.list_width = clamp(usable * PICKER_PREVIEW_SPLIT, 280, usable - 240)
+		} else {
+			g.list_width = clamp(usable * PICKER_PREVIEW_SPLIT, 1, usable - 1)
+		}
+		preview_w := usable - g.list_width
+		if preview_w <= 0 || g.list_width <= 0 {
+			g.list_width = content_width
+		}
+	}
+	return g
+}
+
+// Filtered row under (`x`, `y`), if the pointer is on a non-divider list row.
+picker_row_at :: proc(a: ^App, x, y: f32) -> (index: int, ok: bool) {
+	if !editor.picker_open(&a.editor) {
+		return -1, false
+	}
+	g := picker_list_geom(a)
+	if x < g.content_left || x > g.content_left + g.list_width {
+		return -1, false
+	}
+	if y < g.list_top || y >= g.list_bottom {
+		return -1, false
+	}
+	step := line_step(a)
+	if step <= 0 {
+		return -1, false
+	}
+	scroll := editor.picker_scroll(&a.editor)
+	rows := editor.picker_rows(&a.editor)
+	row_y := g.list_top
+	for row_i in scroll ..< len(rows) {
+		if row_y + step > g.list_bottom {
+			break
+		}
+		if y >= row_y && y < row_y + step {
+			if rows[row_i].divider {
+				return -1, false
+			}
+			return row_i, true
+		}
+		row_y += step
+	}
+	return -1, false
+}
+
+// Window point at the middle of filtered row `index` (Plays aim clicks with it).
+picker_row_point :: proc(a: ^App, index: int) -> (x, y: f32, ok: bool) {
+	if !editor.picker_open(&a.editor) {
+		return 0, 0, false
+	}
+	rows := editor.picker_rows(&a.editor)
+	if index < 0 || index >= len(rows) || rows[index].divider {
+		return 0, 0, false
+	}
+	g := picker_list_geom(a)
+	editor.picker_set_page_size(&a.editor, g.page)
+	scroll := editor.picker_scroll(&a.editor)
+	if index < scroll {
+		return 0, 0, false
+	}
+	step := line_step(a)
+	row_y := g.list_top + f32(index - scroll) * step
+	if row_y + step > g.list_bottom {
+		return 0, 0, false
+	}
+	return g.content_left + g.list_width * 0.5, row_y + step * 0.5, true
+}
+
 draw_picker :: proc(a: ^App, focused: ^model.Buffer) {
 	width, height := shell.output_size(&a.shell)
 	shell.fill_rect(&a.shell, 0, 0, width, height, theme_color(a, "ui.popup.scrim", shell.DEFAULT_SCRIM))
 
-	panel_x := PICKER_MARGIN
-	panel_y := PICKER_MARGIN
-	panel_w := width - 2 * PICKER_MARGIN
-	panel_h := height - 2 * PICKER_MARGIN - (line_step(a) + 4)
-	if panel_w < 200 {
-		panel_w = width - 16
-		panel_x = 8
-	}
-	if panel_h < 120 {
-		panel_h = height / 2
-		panel_y = 24
-	}
+	g := picker_list_geom(a)
+	panel_x, panel_y, panel_w, panel_h := g.panel_x, g.panel_y, g.panel_w, g.panel_h
+	list_top, list_bottom, list_width := g.list_top, g.list_bottom, g.list_width
+	content_left := g.content_left
 
 	shell.fill_rounded_rect(
 		&a.shell,
@@ -1103,48 +1406,69 @@ draw_picker :: proc(a: ^App, focused: ^model.Buffer) {
 		title = workspace.popup.title
 	}
 	fg := theme_color(a, "ui.foreground", shell.DEFAULT_FOREGROUND)
-	shell.draw_text(&a.shell, panel_x + MARGIN, panel_y + MARGIN, title, fg)
+	muted := theme_color(a, "ui.picker.muted", fg)
+	draw_plain_line(a, title, panel_x + MARGIN, panel_y + MARGIN, fg)
 
 	query := editor.picker_query(&a.editor)
 	query_line := strings.concatenate({"> ", query}, context.temp_allocator)
-	shell.draw_text(
-		&a.shell,
-		panel_x + MARGIN,
-		panel_y + MARGIN + line_step(a),
-		query_line,
-		fg,
-	)
+	draw_plain_line(a, query_line, panel_x + MARGIN, panel_y + MARGIN + line_step(a), fg)
+
+	editor.refresh_picker_preview(&a.editor)
 
 	rows := editor.picker_rows(&a.editor)
 	selected := editor.picker_selected_index(&a.editor)
 	scroll := editor.picker_scroll(&a.editor)
-	list_top := panel_y + MARGIN + 2 * line_step(a)
-	list_bottom := panel_y + panel_h - MARGIN
-	page := int((list_bottom - list_top) / line_step(a))
-	if page < 1 {
-		page = 1
+	editor.picker_set_page_size(&a.editor, g.page)
+
+	cw := glyph_w(a)
+	subtle := theme_color(a, "ui.picker.border", shell.DEFAULT_PICKER_SEL)
+	content_width := panel_w - 2 * MARGIN
+	preview_x: f32
+	preview_w: f32
+	preview_text := editor.picker_preview_text(&a.editor)
+	stub_preview := content_width < PICKER_PREVIEW_MIN_CONTENT_WIDTH
+	show_preview := editor.picker_shows_preview(&a.editor) && len(preview_text) > 0 && list_width < content_width
+	if show_preview {
+		gap := f32(18)
+		preview_w = content_width - gap - list_width
+		preview_x = content_left + list_width + gap
+		if preview_w > 0 {
+			shell.fill_rect(&a.shell, preview_x - gap * 0.5, list_top, 1, list_bottom - list_top, subtle)
+		} else {
+			show_preview = false
+		}
 	}
-	editor.picker_set_page_size(&a.editor, page)
 
 	y := list_top
-	cw := glyph_w(a)
 	for row_i in scroll ..< len(rows) {
 		if y + line_step(a) > list_bottom {
 			break
 		}
 		row := rows[row_i]
+		if row.divider {
+			shell.fill_rect(
+				&a.shell,
+				content_left,
+				y + line_step(a) * 0.5,
+				list_width,
+				1,
+				subtle,
+			)
+			y += line_step(a)
+			continue
+		}
 		line := row.label
-		text_x := panel_x + MARGIN + 2 * cw
+		text_x := content_left + 2 * cw
 		if row_i == selected {
 			shell.fill_rect(
 				&a.shell,
 				panel_x + 4,
 				y - 1,
-				panel_w - 8,
+				list_width + MARGIN,
 				line_step(a) + 2,
 				theme_color(a, "ui.picker.selection", shell.DEFAULT_PICKER_SEL),
 			)
-			shell.draw_text(&a.shell, panel_x + MARGIN, y, ">", fg)
+			draw_plain_line(a, ">", content_left, y, fg)
 		}
 		icon_fg := fg
 		if len(row.icon) > 0 {
@@ -1157,9 +1481,147 @@ draw_picker :: proc(a: ^App, focused: ^model.Buffer) {
 			shell.draw_cell_glyph(&a.shell, text_x, y, r, icon_fg)
 			text_x += 2 * cw
 		}
-		shell.draw_text(&a.shell, text_x, y, line, fg)
+		// Clip to the list pane so paths do not bleed into preview.
+		label_budget := content_left + list_width - text_x
+		label_cols := max(int(label_budget / max(cw, 1)), 1)
+		line = truncate_picker_label(line, label_cols, context.temp_allocator)
+		draw_plain_line(a, line, text_x, y, fg)
 		y += line_step(a)
 	}
+
+	if show_preview {
+		draw_picker_preview_pane(
+			a,
+			preview_text,
+			editor.picker_preview_spans(&a.editor),
+			preview_x,
+			list_top,
+			preview_w,
+			list_bottom - list_top,
+			fg,
+			muted,
+			stub_preview,
+		)
+	}
+}
+
+@(private)
+draw_picker_preview_pane :: proc(
+	a: ^App,
+	preview: string,
+	spans: []model.Highlight_Span,
+	x, y, w, h: f32,
+	fg, muted: shell.Color,
+	stub: bool,
+) {
+	step := line_step(a)
+	if stub {
+		draw_plain_line(a, "Preview unavailable (narrow window)", x, y, muted)
+		return
+	}
+	max_rows := max(int(h / max(step, 1)), 1)
+	lines := picker_preview_visible_lines(preview, max_rows, context.temp_allocator)
+	preview_cols := max(int(w / max(glyph_w(a), 1)), 1)
+	row_y := y
+	search_from := 0
+	for line in lines {
+		line_start := 0
+		if rel := strings.index(preview[search_from:], line); rel >= 0 {
+			line_start = search_from + rel
+			search_from = line_start + len(line)
+			if search_from < len(preview) && preview[search_from] == '\n' {
+				search_from += 1
+			}
+		}
+		visible := clip_cols(line, preview_cols)
+		if len(spans) > 0 {
+			draw_spans_line(a, visible, line_start, x, row_y, fg, spans)
+		} else {
+			draw_plain_line(a, visible, x, row_y, fg)
+		}
+		row_y += step
+		if row_y + step > y + h {
+			break
+		}
+	}
+}
+
+// Windows the preview around a `> NNNN` target marker (Rust picker_preview_lines).
+@(private)
+picker_preview_visible_lines :: proc(preview: string, max_lines: int, allocator := context.allocator) -> []string {
+	raw := strings.split_lines(preview, allocator)
+	if len(raw) == 0 {
+		return raw
+	}
+	// Drop trailing empty from final newline.
+	if len(raw) > 0 && len(raw[len(raw) - 1]) == 0 {
+		raw = raw[:len(raw) - 1]
+	}
+	if len(raw) <= max_lines {
+		return raw
+	}
+	target := -1
+	for line, i in raw {
+		if preview_target_marker(line) {
+			target = i
+			break
+		}
+	}
+	if target < 0 {
+		return raw[:max_lines]
+	}
+	pin_header := target > 0 && !preview_context_line(raw[0])
+	body_origin := 1 if pin_header else 0
+	body_slots := max_lines - body_origin
+	if body_slots <= 0 {
+		out := make([]string, 1, allocator)
+		out[0] = raw[target]
+		return out
+	}
+	start := max(target - body_slots / 2, body_origin)
+	end := min(start + body_slots, len(raw))
+	if end - start < body_slots {
+		start = max(end - body_slots, body_origin)
+	}
+	n := (1 if pin_header else 0) + (end - start)
+	out := make([]string, n, allocator)
+	i := 0
+	if pin_header {
+		out[0] = raw[0]
+		i = 1
+	}
+	for j in start ..< end {
+		out[i] = raw[j]
+		i += 1
+	}
+	return out
+}
+
+@(private)
+preview_target_marker :: proc(line: string) -> bool {
+	return strings.has_prefix(line, ">") && preview_context_line(line)
+}
+
+@(private)
+preview_context_line :: proc(line: string) -> bool {
+	if len(line) < 7 {
+		return false
+	}
+	if line[0] != '>' && line[0] != ' ' {
+		return false
+	}
+	if line[1] != ' ' || line[6] != ' ' {
+		return false
+	}
+	has_digit := false
+	for b in line[2:6] {
+		if b >= '0' && b <= '9' {
+			has_digit = true
+		} else if b != ' ' {
+			return false
+		}
+	}
+	return has_digit
 }
 
 // Left-edge layout of the text area: fringe, fixed line-number gutter, then text.
@@ -1350,12 +1812,25 @@ draw_highlighted_line :: proc(
 	text_x, y: f32,
 	fallback: shell.Color,
 ) {
-	draw_line_expanded(a, line, line_start, text_x, y, fallback, b)
+	draw_line_expanded(a, line, line_start, text_x, y, fallback, b, nil)
+}
+
+// Ephemeral highlight (hover / picker preview): same expand + run blit path as buffers.
+@(private)
+draw_spans_line :: proc(
+	a: ^App,
+	line: string,
+	line_start: int,
+	text_x, y: f32,
+	fallback: shell.Color,
+	spans: []model.Highlight_Span,
+) {
+	draw_line_expanded(a, line, line_start, text_x, y, fallback, nil, spans)
 }
 
 @(private)
 draw_plain_line :: proc(a: ^App, line: string, text_x, y: f32, color: shell.Color) {
-	draw_line_expanded(a, line, -1, text_x, y, color, nil)
+	draw_line_expanded(a, line, -1, text_x, y, color, nil, nil)
 }
 
 // Expands tabs/controls, then draws one blit per same-color run (atlas-friendly; far fewer
@@ -1368,20 +1843,28 @@ draw_line_expanded :: proc(
 	text_x, y: f32,
 	fallback: shell.Color,
 	b: ^model.Buffer,
+	spans: []model.Highlight_Span,
 ) {
 	if len(line) == 0 {
 		return
 	}
-	// Fast path: no tabs/controls and no per-byte highlight → one atlas lookup for the whole line.
-	if b == nil && !line_needs_expand(line) {
-		shell.draw_text(&a.shell, text_x, y, line, fallback)
-		return
-	}
-
 	runs: [dynamic]syntax.Color_Run
 	runs.allocator = context.temp_allocator
 	if b != nil && line_start >= 0 {
 		editor.highlight_color_runs(&a.editor, b, line_start, line_start + len(line), &runs)
+	} else if len(spans) > 0 && line_start >= 0 {
+		syntax.color_runs_for_range(
+			&a.editor.syntax,
+			spans,
+			line_start,
+			line_start + len(line),
+			&runs,
+		)
+	}
+	// Fast path: no tabs/controls and no per-byte highlight → one atlas lookup for the whole line.
+	if len(runs) == 0 && !line_needs_expand(line) {
+		shell.draw_text(&a.shell, text_x, y, line, fallback)
+		return
 	}
 	run_i := 0
 

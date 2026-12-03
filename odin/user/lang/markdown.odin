@@ -1,6 +1,6 @@
 package lang
 
-import "user:sdk"
+import "../sdk"
 
 MARKDOWN_HIGHLIGHT_QUERY :: #load("../../assets/grammars/queries/markdown/highlights.scm", cstring)
 

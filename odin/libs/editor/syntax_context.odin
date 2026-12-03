@@ -7,13 +7,12 @@ import "libs:syntax"
 import "libs:treesitter"
 
 // Syntax context (Rust `treesittercontext_headerline.rs`, `_ghosttext.rs`, `_shared.rs`): labels
-// for the blocks (functions, types, loops, conditionals) whose header has scrolled above the top
-// of a Pane. The app shows them two ways:
-// - a sticky header: the enclosing blocks, outermost first, joined by `>`;
-// - ghost text after a block's closing line (`}`), naming the block it closes.
-// Rust built the header from the cursor's blocks and ghost text from the cursor's blocks too, so
-// both went stale while scrolling with the wheel; here both describe what the Pane shows (the
-// blocks around its top line), and come from one walk up the syntax tree.
+// for the blocks enclosing the Buffer cursor.
+// - Sticky header: cursor ancestors whose header scrolled above the Pane top, outermost first.
+// - Ghost text: cursor ancestors that still close at/after the cursor line, drawn after that
+//   closing line (innermost wins when several share an end line).
+// Improvements over Rust: live highlight tree (no cold reparse), prefix kind match (no
+// `format_*` as `for`), control-flow header trim, wrap-pane ghost draw, sql/toml skip.
 
 Context_Label :: struct {
 	// Lines of the block's header and its last line.
@@ -22,32 +21,45 @@ Context_Label :: struct {
 	text:                 string,
 }
 
-// Labels for the blocks enclosing line `top_line` of `b` that start above it, outermost first.
-// Empty without a syntax tree or at the top of the file.
-syntax_context :: proc(e: ^Editor, b: ^model.Buffer, top_line: int, out: ^[dynamic]Context_Label) {
-	if b == nil || top_line <= 0 || !b.highlight_active {
-		return
+// Languages whose trees are too noisy for sticky/ghost context (Rust `context_queries_enabled`).
+@(private)
+context_queries_enabled :: proc(language: string) -> bool {
+	return language != "sql" && language != "toml"
+}
+
+@(private)
+context_ancestors_at_cursor :: proc(
+	e: ^Editor,
+	b: ^model.Buffer,
+	out: ^[dynamic]treesitter.Ancestor,
+) -> bool {
+	if b == nil || !b.highlight_active || !context_queries_enabled(b.language) {
+		return false
 	}
-	line_start := buffer.offset_of_line(&b.text, top_line)
-	if line_start < 0 {
+	return syntax.ancestors(&e.syntax, document_key(e, b), b.text.cursor, out)
+}
+
+@(private)
+context_node_lines :: proc(b: ^model.Buffer, node: treesitter.Ancestor) -> (start_line, end_line: int) {
+	start_line, _ = buffer.line_col(&b.text, node.start)
+	end_line, _ = buffer.line_col(&b.text, max(node.end - 1, node.start))
+	return
+}
+
+// Sticky-header labels: cursor ancestors that start above `viewport_top`, outermost first.
+syntax_context :: proc(e: ^Editor, b: ^model.Buffer, viewport_top: int, out: ^[dynamic]Context_Label) {
+	if b == nil || viewport_top <= 0 {
 		return
-	}
-	// The first non-blank byte, so a blank line between blocks still finds its enclosing one.
-	at := line_start
-	line_end := buffer.line_end(&b.text, line_start)
-	for at < line_end && (buffer.byte_at(&b.text, at) == ' ' || buffer.byte_at(&b.text, at) == '\t') {
-		at += 1
 	}
 	nodes := make([dynamic]treesitter.Ancestor, context.temp_allocator)
-	if !syntax.ancestors(&e.syntax, document_key(e, b), at, &nodes) {
+	if !context_ancestors_at_cursor(e, b, &nodes) {
 		return
 	}
 	#reverse for node in nodes {
-		start_line, _ := buffer.line_col(&b.text, node.start)
-		if start_line >= top_line {
+		start_line, end_line := context_node_lines(b, node)
+		if start_line >= viewport_top {
 			continue
 		}
-		end_line, _ := buffer.line_col(&b.text, max(node.end - 1, node.start))
 		header, ok := line_text_no_nl(&b.text, start_line)
 		if !ok {
 			continue
@@ -62,6 +74,56 @@ syntax_context :: proc(e: ^Editor, b: ^model.Buffer, top_line: int, out: ^[dynam
 		}
 		append(out, Context_Label{start_line = start_line, end_line = end_line, text = text})
 	}
+}
+
+// Ghost labels for blocks enclosing the cursor (Rust `build_ghost_text_lines` / `should_render_context`).
+// One label per end line; innermost ancestor wins.
+syntax_ghost_lines :: proc(e: ^Editor, b: ^model.Buffer, out: ^[dynamic]Context_Label) {
+	if b == nil {
+		return
+	}
+	nodes := make([dynamic]treesitter.Ancestor, context.temp_allocator)
+	if !context_ancestors_at_cursor(e, b, &nodes) {
+		return
+	}
+	cursor_line, _ := buffer.line_col(&b.text, b.text.cursor)
+	cursor_line_text, _ := line_text_no_nl(&b.text, cursor_line)
+	seen_ends := make(map[int]bool, context.temp_allocator)
+	for node in nodes {
+		start_line, end_line := context_node_lines(b, node)
+		if !context_should_render_ghost(start_line, end_line, cursor_line, cursor_line_text, node.kind) {
+			continue
+		}
+		if seen_ends[end_line] {
+			continue
+		}
+		header, ok := line_text_no_nl(&b.text, start_line)
+		if !ok {
+			continue
+		}
+		text, labelled := context_label(header, node.kind)
+		if !labelled {
+			continue
+		}
+		seen_ends[end_line] = true
+		append(out, Context_Label{start_line = start_line, end_line = end_line, text = text})
+	}
+}
+
+// Rust `should_render_context`: keep blocks that close at/after the cursor; on the cursor line
+// only a real block-closing line of a multi-line block-like node.
+@(private)
+context_should_render_ghost :: proc(
+	start_line, end_line, cursor_line: int,
+	cursor_line_text, kind: string,
+) -> bool {
+	if end_line < cursor_line {
+		return false
+	}
+	if end_line > cursor_line {
+		return true
+	}
+	return start_line < end_line && context_closing_line(cursor_line_text) && context_block_like_kind(kind)
 }
 
 // True when `line` (without its newline) closes a block, so ghost text after it reads naturally.
@@ -102,12 +164,45 @@ context_summary :: proc(header, kind: string) -> (string, bool) {
 	if named, ok := context_named(h, {"class", "struct", "interface", "enum", "trait", "impl", "namespace", "module"}); ok {
 		return named, true
 	}
-	if context_loop_kind(kind) || context_branch_kind(kind) {
+	if context_loop_kind(kind) {
+		if cf, ok := context_control_flow(h, {"for", "while", "loop", "do"}); ok {
+			return cf, true
+		}
+		return h, true
+	}
+	if context_branch_kind(kind) {
+		if cf, ok := context_control_flow(
+			h,
+			{"else if", "if", "else", "match", "switch", "case", "default", "try", "catch", "finally"},
+		); ok {
+			return cf, true
+		}
 		return h, true
 	}
 	// Other named nodes (declarations, assignments) only when they open a block of their own.
 	if strings.has_suffix(strings.trim_space(header), "{") {
 		return h, true
+	}
+	return "", false
+}
+
+// Slice from the first matched keyword through the (brace-trimmed) header, e.g.
+// `} else if value < 0 {` → `else if value < 0`.
+@(private)
+context_control_flow :: proc(header: string, keywords: []string) -> (string, bool) {
+	lower := strings.to_lower(header, context.temp_allocator)
+	for keyword in keywords {
+		start := strings.index(lower, keyword)
+		if start < 0 {
+			continue
+		}
+		summary := collapse_spaces(strings.trim_space(header[start:]))
+		if brace := strings.index_byte(summary, '{'); brace >= 0 {
+			summary = collapse_spaces(strings.trim_space(summary[:brace]))
+		}
+		if len(summary) > 0 {
+			return summary, true
+		}
 	}
 	return "", false
 }
@@ -197,8 +292,23 @@ context_loop_kind :: proc(kind: string) -> bool {
 
 @(private)
 context_branch_kind :: proc(kind: string) -> bool {
-	for prefix in ([]string{"if", "else", "match", "switch", "case", "try", "catch", "finally"}) {
+	for prefix in ([]string{"if", "else", "match", "switch", "case", "default", "try", "catch", "finally"}) {
 		if strings.has_prefix(kind, prefix) {
+			return true
+		}
+	}
+	return false
+}
+
+// Kinds that own a multi-line body worth labeling on the closing line (Rust `is_block_like_kind`,
+// but prefix-matched so `format_*` is not a loop).
+@(private)
+context_block_like_kind :: proc(kind: string) -> bool {
+	if context_function_kind(kind) || context_loop_kind(kind) || context_branch_kind(kind) {
+		return true
+	}
+	for needle in ([]string{"class", "struct", "interface", "enum", "trait", "impl", "namespace", "module"}) {
+		if strings.contains(kind, needle) {
 			return true
 		}
 	}

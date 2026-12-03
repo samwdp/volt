@@ -1,6 +1,6 @@
 package lang
 
-import "user:sdk"
+import "../sdk"
 
 SWIFT_HIGHLIGHT_QUERY :: #load("../../assets/grammars/queries/swift/highlights.scm", cstring)
 

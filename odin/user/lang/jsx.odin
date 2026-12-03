@@ -1,6 +1,6 @@
 package lang
 
-import "user:sdk"
+import "../sdk"
 
 // Same grammar as javascript; query is javascript's highlights (inherits ecma + jsx tags).
 JSX_HIGHLIGHT_QUERY :: #load("../../assets/grammars/queries/javascript/highlights.scm", cstring)

@@ -32,6 +32,8 @@ Item :: struct {
 	id:     string,
 	title:  string,
 	status: string,
+	// ACP toolCall.kind (read/edit/search/execute/…); drives the kind icon in Output.
+	tool_kind: string,
 	// Tool calls: the text content the agent attached, and its file edits as diff lines
 	// (`@@ path`, then `-old` / `+new` lines). Both are replaced by each update that carries content.
 	content: [dynamic]u8,
@@ -242,15 +244,17 @@ poll :: proc(session: ^Session) {
 
 // --- Prompting ------------------------------------------------------------------------------
 
-// One block of a multi-part `session/prompt` (text or pasted image).
+// One block of a multi-part `session/prompt` (text, pasted image, or @ file link).
 Prompt_Block :: struct {
 	kind:     enum {
 		Text,
 		Image,
+		Resource_Link,
 	},
-	text:     string, // Text body, or image display name for the uri.
+	text:     string, // Text body, image display name, or resource link name.
 	mime:     string, // image/* when Kind is Image.
 	data_b64: string, // base64 image bytes when Kind is Image.
+	uri:      string, // file://… when Kind is Resource_Link.
 }
 
 // Sends a user prompt. False when the session is not connected or already working.
@@ -289,6 +293,13 @@ prompt_blocks :: proc(session: ^Session, blocks: []Prompt_Block) -> bool {
 			jsonrpc.write_quoted(&b, uri)
 			strings.write_byte(&b, '}')
 			strings.write_string(&display, fmt.tprintf("[image:%s]", block.text))
+		case .Resource_Link:
+			strings.write_string(&b, `{"type":"resource_link","uri":`)
+			jsonrpc.write_quoted(&b, block.uri)
+			strings.write_string(&b, `,"name":`)
+			jsonrpc.write_quoted(&b, block.text)
+			strings.write_byte(&b, '}')
+			strings.write_string(&display, block.text)
 		}
 	}
 	strings.write_string(&b, `]}`)
@@ -414,7 +425,7 @@ display_text :: proc(session: ^Session, allocator := context.allocator) -> strin
 			strings.write_string(&b, strings.trim_space(text))
 			strings.write_byte(&b, '\n')
 		case .Tool:
-			fmt.sbprintf(&b, "\n• %s [%s]\n", item.title, item.status if len(item.status) > 0 else "pending")
+			fmt.sbprintf(&b, "\n%s [%s]\n", item.title, item.status if len(item.status) > 0 else "pending")
 		case .Plan:
 			strings.write_string(&b, "\nPlan:\n")
 			strings.write_string(&b, text)
@@ -839,6 +850,7 @@ delete_item :: proc(session: ^Session, item: ^Item) {
 	delete(item.id, session.allocator)
 	delete(item.title, session.allocator)
 	delete(item.status, session.allocator)
+	delete(item.tool_kind, session.allocator)
 }
 
 @(private)
@@ -1032,6 +1044,10 @@ handle_update :: proc(session: ^Session, value: json.Value) {
 		if status := json_string(value, "params", "update", "status"); len(status) > 0 {
 			delete(item.status, session.allocator)
 			item.status = strings.clone(status, session.allocator)
+		}
+		if kind := json_string(value, "params", "update", "kind"); len(kind) > 0 {
+			delete(item.tool_kind, session.allocator)
+			item.tool_kind = strings.clone(kind, session.allocator)
 		}
 		read_tool_content(item, value)
 	case "current_mode_update":

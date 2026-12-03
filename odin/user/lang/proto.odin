@@ -1,6 +1,6 @@
 package lang
 
-import "user:sdk"
+import "../sdk"
 
 PROTO_HIGHLIGHT_QUERY :: #load("../../assets/grammars/queries/proto/highlights.scm", cstring)
 

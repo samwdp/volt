@@ -278,6 +278,67 @@ play_vim_visual_selection_paint_cols :: proc(t: ^testing.T) {
 	testing.expect_value(t, ec1, ec)
 }
 
+// Visual selection is keyed to the focused Buffer. An inactive split must not paint the
+// global Visual anchor against its own cursor (ghost highlight on the other Pane).
+@(test)
+play_vim_visual_selection_stays_in_active_pane :: proc(t: ^testing.T) {
+	left_path, left_ok := play.write_fixture("vis_left.odin", "package user\nleft line two\n")
+	testing.expect(t, left_ok, "left fixture")
+	defer delete(left_path)
+	defer play.remove_fixture(left_path)
+	right_path, right_ok := play.write_fixture("vis_right.odin", "package buffer\nright alpha\nright beta\nright gamma\n")
+	testing.expect(t, right_ok, "right fixture")
+	defer delete(right_path)
+	defer play.remove_fixture(right_path)
+
+	p, ok := play.open()
+	testing.expect(t, ok, "Play should open")
+	if !ok {
+		return
+	}
+	defer play.close(&p)
+
+	testing.expect(t, play.open_file(&p, left_path), "open left")
+	testing.expect(t, play.run_command(&p, "pane.split-vertical"), "split")
+	testing.expect(t, play.open_file(&p, right_path), "open right in active pane")
+	play.assert_pane_layout(t, &p, 2, 1, .Vertical)
+	play.assert_pane_buffer(t, &p, 0, "vis_left.odin")
+	play.assert_pane_buffer(t, &p, 1, "vis_right.odin")
+
+	workspace := model.active_workspace(&p.app.editor.model)
+	testing.expect(t, workspace != nil, "workspace")
+	left := model.find_buffer(workspace, workspace.panes[0].buffer)
+	right := model.find_buffer(workspace, workspace.panes[1].buffer)
+	testing.expect(t, left != nil && right != nil, "both pane buffers")
+	if left == nil || right == nil {
+		return
+	}
+
+	// Select a block in the right Pane (lines 1-2).
+	play.keys(&p, "jVj")
+	play.assert_mode(t, &p, .Visual)
+
+	right_line, right_line_ok := buffer.text_slice(
+		&right.text,
+		buffer.offset_of_line(&right.text, 1),
+		buffer.line_end(&right.text, buffer.offset_of_line(&right.text, 1)),
+		context.temp_allocator,
+	)
+	testing.expect(t, right_line_ok, "right line 1")
+	_, _, right_sel := editor.selection_display_cols(&p.app.editor, &right.text, 1, right_line)
+	testing.expect(t, right_sel, "active pane should paint Visual selection")
+
+	left_line, left_line_ok := buffer.text_slice(
+		&left.text,
+		0,
+		buffer.line_end(&left.text, 0),
+		context.temp_allocator,
+	)
+	testing.expect(t, left_line_ok, "left line 0")
+	_, _, left_sel := editor.selection_display_cols(&p.app.editor, &left.text, 0, left_line)
+	testing.expect(t, !left_sel, "inactive pane must not paint Visual selection")
+}
+
 @(test)
 play_vim_visual_selection :: proc(t: ^testing.T) {
 	p: play.Play

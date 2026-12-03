@@ -1,6 +1,6 @@
 package lang
 
-import "user:sdk"
+import "../sdk"
 
 HCL_HIGHLIGHT_QUERY :: #load("../../assets/grammars/queries/hcl/highlights.scm", cstring)
 

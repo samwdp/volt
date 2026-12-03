@@ -10,7 +10,8 @@ import "libs:webview"
 
 // Browser Buffers: each frame the WebView host is reconciled with the editor's Pages (ADR 0014).
 // A page shows over the part of its Pane below the Buffer's header rows, in the active Workspace
-// only, and is hidden while the picker or a Popup covers the Panes. The host starts with the first
+// only, and is hidden while the picker covers Panes or a toast card intersects the page (last
+// paint's `toast_hits`). A docked popup only shrinks the Pane band. The host starts with the first
 // Browser Buffer; `VOLT_WEBVIEW=0` (or no WebView2 runtime) keeps the text-only fallback.
 
 @(private)
@@ -116,8 +117,10 @@ browser_surfaces :: proc(a: ^App, allocator := context.allocator) -> []webview.S
 	pages := editor.browser_pages(e)
 	out := make([]webview.Surface, len(pages), allocator)
 	workspace := editor.active_workspace(e)
-	covered := editor.picker_open(e) || editor.popup_open(e)
+	// Picker covers Panes; a docked popup only shrinks the Pane band (Rust browser_sync_plan).
+	covered := editor.picker_open(e)
 	_, area := dock_and_panes(a)
+	panes_area, _, _ := split_for_popup(a, area)
 	for page, i in pages {
 		s := &out[i]
 		s.key = browser_key(page.workspace, page.buffer)
@@ -137,8 +140,40 @@ browser_surfaces :: proc(a: ^App, allocator := context.allocator) -> []webview.S
 		if pane < 0 {
 			continue
 		}
-		s.rect = browser_page_rect(a, pane_rect(area, pane, max(count, 1), workspace.split))
+		s.rect = browser_page_rect(
+			a,
+			pane_rect(
+				panes_area,
+				pane,
+				max(count, 1),
+				workspace.split,
+				workspace.active_pane,
+				editor.golden_ratio_panes_enabled(&a.editor),
+			),
+		)
 		s.visible = s.rect.w > 0 && s.rect.h > 0
+		if s.visible && toast_covers_browser(a, s.rect) {
+			s.visible = false
+		}
 	}
 	return out
+}
+
+@(private)
+toast_covers_browser :: proc(a: ^App, page: webview.Rect) -> bool {
+	pr := Rect{f32(page.x), f32(page.y), f32(page.w), f32(page.h)}
+	for hit in a.toast_hits {
+		if rects_intersect(pr, hit.rect) {
+			return true
+		}
+	}
+	return false
+}
+
+@(private)
+rects_intersect :: proc(left, right: Rect) -> bool {
+	return left.x < right.x + right.w &&
+		left.x + left.w > right.x &&
+		left.y < right.y + right.h &&
+		left.y + left.h > right.y
 }

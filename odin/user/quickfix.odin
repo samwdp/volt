@@ -1,6 +1,6 @@
 package user
 
-import "user:sdk"
+import "sdk"
 
 // The `quickfix` Builtin Plugin: the list filled by Language Server references/implementations.
 

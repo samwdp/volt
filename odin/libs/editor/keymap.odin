@@ -51,6 +51,7 @@ Action :: enum {
 	Oil_Open_Entry,
 	Oil_Open_Parent,
 	Oil_Open_Workspace,
+	Oil_Git_Worktree,
 	Oil_Toggle_Hidden,
 	Oil_Cycle_Sort,
 	Oil_Toggle_Trash,
@@ -90,6 +91,9 @@ Action :: enum {
 	Pane_Close,
 	Pane_Switch,
 	Pane_Focus_Next,
+	Pane_Golden_Ratio_Toggle,
+	Ui_Ligatures_Toggle,
+	Ui_Fps_Toggle,
 	Help_Open,
 	Compile_Run,
 	Compile_Rerun,
@@ -97,6 +101,13 @@ Action :: enum {
 	Show_Paren_Toggle,
 	Markdown_Pretty_Toggle,
 	Undo_Tree_Open,
+	Image_Zoom_In,
+	Image_Zoom_Out,
+	Image_Zoom_Reset,
+	Image_Toggle_Mode,
+	Pdf_Open_External,
+	Pdf_Next_Page,
+	Pdf_Previous_Page,
 	// Vim editing (handled in vim_ops.odin).
 	Vim_Noop,
 	Open_Above,
@@ -201,6 +212,26 @@ Action :: enum {
 	Debug_View,
 	Debug_Pause,
 	Debug_Restart,
+	Debug_Start_Last,
+	Debug_Start_Recent,
+	Debug_Start_Picker,
+	Debug_Log,
+	Debug_Breakpoints,
+	Debug_Locals,
+	Debug_Repl,
+	Debug_Delete_Breakpoint,
+	Debug_Expressions_Add,
+	Debug_Expressions_Remove,
+	Debug_Eval,
+	Debug_Eval_At_Point,
+	Debug_Switch_Thread,
+	Debug_Switch_Stack_Frame,
+	Debug_Breakpoint_Condition,
+	Debug_Breakpoint_Hit_Condition,
+	Debug_Breakpoint_Log_Message,
+	Debug_Toggle_Variable,
+	Debug_Goto_Breakpoint,
+	Debug_Attach,
 	Lsp_Restart,
 	Lsp_Log,
 	Acp_Cancel,
@@ -237,16 +268,18 @@ Action :: enum {
 	Lsp_Start,
 	Lsp_Install_Server,
 	Lsp_Install_Picker,
+	Dap_Install_Server,
 	Picker_Open_Icon_Fonts,
 	Picker_Open_Themes,
 	Theme_Reload,
-	Picker_Toggle_Popup_Window,
+	Popup_Toggle,
 	Quickfix_Next,
 	Quickfix_Open,
 	Quickfix_Previous,
 	Quickfix_Toggle_Mark,
 	Workspace_Dashboard,
 	Workspace_Delete,
+	Workspace_Worktree_Remove,
 	Workspace_Mark,
 	Workspace_Marked_1,
 	Workspace_Marked_2,
@@ -255,6 +288,7 @@ Action :: enum {
 	Workspace_Marks,
 	Workspace_New,
 	Workspace_Save,
+	Workspace_Scratch,
 	Workspace_Search,
 	Workspace_Unmark,
 	Workspace_Window_Down,
@@ -282,12 +316,34 @@ Action :: enum {
 	Acp_Pick_Mode,
 	Acp_Pick_Model,
 	Acp_Complete_Slash,
+	// NuGet package manager (dotnet.odin).
+	Dotnet_Open,
+	Dotnet_Refresh,
+	Dotnet_Search,
+	Dotnet_Add,
+	Dotnet_Update,
+	Dotnet_Delete,
+	Dotnet_Activate,
+	// Issue board (issues.odin).
+	Issues_Open_Board,
+	Issues_Create,
+	Issues_Scan,
+	Issues_Activate_Line,
+	Issues_Capture_Focused,
+	Issues_Place,
+	Issues_Jump_Refs,
+	Issues_Open_From_Ref,
+	// SQLite client (db.odin) — sqlite3 CLI MVP.
+	Db_Connect,
+	Db_Open_Query,
+	Db_Execute,
+	Db_Tables,
 }
 
 Modes :: bit_set[Mode]
 
 // Longest chord sequence a binding may declare (`space g s`, `g g`, …).
-MAX_CHORD_SEQ :: 8
+MAX_CHORD_SEQ :: sdk.KEY_BINDING_MAX_CHORDS
 
 // One key binding resolved from a Plugin keybinding. `keys[0:n]` is the full chord sequence.
 Binding :: struct {
@@ -298,8 +354,8 @@ Binding :: struct {
 	command: string,
 }
 
-// Replaces the keymap with the bindings of the activated Plugin Packages. Specs that do not
-// parse are skipped.
+// Replaces the keymap with the bindings of the activated Plugin Packages. Empty chord
+// sequences are skipped.
 install_plugins :: proc(e: ^Editor, registry: ^host.Registry) {
 	clear_plugins(e)
 	for cmd in registry.commands {
@@ -309,7 +365,7 @@ install_plugins :: proc(e: ^Editor, registry: ^host.Registry) {
 		append(&e.hook_bindings, hb)
 	}
 	for kb in registry.key_bindings {
-		keys, n, ok := parse_binding_keys(kb.chord)
+		keys, n, ok := chords_from_abi(kb.chords, kb.chord_count)
 		if !ok {
 			continue
 		}
@@ -348,18 +404,33 @@ modes_of :: proc(vim_mode: sdk.Vim_Mode) -> Modes {
 	return {}
 }
 
-// Parses "ctrl+s", "escape", "g g", or "space g s" into a chord sequence.
+// Converts ABI key chords into editor chords. False when the sequence is empty or too long.
 @(private)
-parse_binding_keys :: proc(spec: string) -> (keys: [MAX_CHORD_SEQ]input.Chord, n: int, ok: bool) {
-	parts := strings.split(spec, " ", context.temp_allocator)
-	if len(parts) == 0 || len(parts) > MAX_CHORD_SEQ {
+chords_from_abi :: proc(
+	raw: [sdk.KEY_BINDING_MAX_CHORDS]sdk.Key_Chord,
+	count: u32,
+) -> (
+	keys: [MAX_CHORD_SEQ]input.Chord,
+	n: int,
+	ok: bool,
+) {
+	if count == 0 || int(count) > MAX_CHORD_SEQ {
 		return {}, 0, false
 	}
-	for part, i in parts {
-		chord := input.parse_chord(part) or_return
-		keys[i] = normalize_chord(chord)
+	for i in 0 ..< int(count) {
+		mods: input.Modifiers
+		if raw[i].mods & 1 != 0 {
+			mods += {.Ctrl}
+		}
+		if raw[i].mods & 2 != 0 {
+			mods += {.Shift}
+		}
+		if raw[i].mods & 4 != 0 {
+			mods += {.Alt}
+		}
+		keys[i] = normalize_chord(input.Chord{key = rune(raw[i].key), mods = mods})
 	}
-	return keys, len(parts), true
+	return keys, int(count), true
 }
 
 // Resolves the Plugin action name `name` (any case) to a built-in editor Action.

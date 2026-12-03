@@ -1,8 +1,8 @@
 package user
 
 import "core:c"
-import "user:lang"
-import "user:sdk"
+import "lang"
+import "sdk"
 
 @(export)
 volt_user_languages :: proc "c" (count: ^c.size_t) -> [^]sdk.Language {

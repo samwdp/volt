@@ -3,6 +3,7 @@ package plays
 import "core:os"
 import "core:strings"
 import "core:testing"
+import "libs:app"
 import "libs:editor"
 import "libs:play"
 
@@ -30,8 +31,21 @@ play_picker_navigates_rows :: proc(t: ^testing.T) {
 	defer play.close(&p)
 
 	play.chord(&p, "ctrl+p")
-	// Stops at the first row. Nav is arrows / Ctrl+n/p only — j/k type into the filter.
-	play.chord(&p, "up")
+	// Nav is arrows / Ctrl+n/p only — j/k type into the filter. Edges wrap.
+	rows := editor.picker_rows(&p.app.editor)
+	testing.expect(t, len(rows) > 1, "command picker should have rows")
+	last_label := ""
+	for i := len(rows) - 1; i >= 0; i -= 1 {
+		if !rows[i].divider {
+			last_label = rows[i].label
+			break
+		}
+	}
+	testing.expect(t, len(last_label) > 0, "picker should end on a selectable row")
+
+	play.chord(&p, "ctrl+p")
+	play.assert_picker_selected(t, &p, last_label)
+	play.chord(&p, "ctrl+n")
 	play.assert_picker_selected(t, &p, "user.hello")
 	play.chord(&p, "down")
 	play.assert_picker_selected(t, &p, "buffer.save")
@@ -60,6 +74,26 @@ play_picker_select_runs_command :: proc(t: ^testing.T) {
 	play.assert_mode(t, &p, .Insert)
 	play.type_text(&p, "hi")
 	play.assert_buffer_text(t, &p, "hi")
+}
+
+// Click on a command-picker row accepts it (same as Enter) — palette-style, not select-then-confirm.
+@(test)
+play_picker_row_click_accepts :: proc(t: ^testing.T) {
+	p, ok := play.open()
+	testing.expect(t, ok, "Play should open through the User Library")
+	defer play.close(&p)
+
+	testing.expect(t, play.chord(&p, "ctrl+p"), "open commands picker")
+	play.assert_picker_focus(t, &p, .Commands)
+	testing.expect(t, play.picker_select_label(&p, "vim.enter-insert"), "row reachable")
+	play.frames(&p, 1)
+
+	idx := editor.picker_selected_index(&p.app.editor)
+	x, y, hit := app.picker_row_point(p.app, idx)
+	testing.expect(t, hit, "selected row on-screen")
+	testing.expect(t, play.click_at(&p, x, y), "click row")
+	play.assert_picker_closed(t, &p)
+	play.assert_mode(t, &p, .Insert)
 }
 
 @(test)
@@ -274,4 +308,42 @@ play_files_picker_enter_on_match_opens_row :: proc(t: ^testing.T) {
 	tracked, _ := strings.replace_all(fixture_path, "\\", "/", context.temp_allocator)
 	play.assert_focus_file(t, &p, tracked)
 	testing.expect(t, !os.exists(strings.concatenate({root, "/track"}, context.temp_allocator)), "no file should be created")
+}
+
+@(test)
+play_files_picker_preview_shows_file_body :: proc(t: ^testing.T) {
+	root, fixture_path, fixture_ok := play.make_git_worktree("preview.rs", "fn main() {\n\tprintln!(\"hi\");\n}\n")
+	defer delete(fixture_path)
+	if !testing.expect(t, fixture_ok, "fixture git Worktree should be created") {
+		return
+	}
+	defer delete(root)
+	defer play.remove_tree(root)
+
+	p, ok := play.open()
+	if !testing.expect(t, ok, "Play should open through the User Library") {
+		return
+	}
+	defer play.close(&p)
+	testing.expect(t, play.open_project_workspace(&p, root), "should open Project Workspace")
+
+	testing.expect(t, play.chord(&p, "ctrl+."), "ctrl+. should open the files picker")
+	play.assert_picker_focus(t, &p, .Files)
+	testing.expect(t, editor.picker_shows_preview(&p.app.editor), "files picker should show preview")
+	play.type_text(&p, "preview")
+	play.assert_picker_row(t, &p, 0, "preview.rs")
+	editor.refresh_picker_preview(&p.app.editor)
+	preview := editor.picker_preview_text(&p.app.editor)
+	testing.expect(t, strings.contains(preview, "preview.rs"), "preview should header with path")
+	testing.expect(t, strings.contains(preview, "fn main()"), "preview should include file body")
+	testing.expect(t, strings.contains(preview, "println!"), "preview should keep later lines")
+}
+
+// Rust Auto truncate: fit full → fish-shrink dirs → keep filename tail.
+@(test)
+play_truncate_picker_label_matches_rust_auto :: proc(t: ^testing.T) {
+	path := "src/dir1/dir2/test.rs"
+	testing.expect_value(t, app.truncate_picker_label(path, 40, context.temp_allocator), path)
+	testing.expect_value(t, app.truncate_picker_label(path, 14, context.temp_allocator), "s/d/d/test.rs")
+	testing.expect_value(t, app.truncate_picker_label(path, 11, context.temp_allocator), ".../test.rs")
 }

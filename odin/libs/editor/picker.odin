@@ -1,5 +1,6 @@
 package editor
 
+import "core:path/filepath"
 import "core:slice"
 import "core:strings"
 import "core:unicode/utf8"
@@ -36,7 +37,7 @@ Picker_Source :: enum {
 	Diagnostics,
 	// The quickfix list; selecting a row jumps to it. `quickfix.toggle-mark` marks rows.
 	Quickfix,
-	// Bundled icon font files; selecting a row records it in `Editor.icon_font`.
+	// Bundled Nerd Font symbols; selecting a row copies the glyph to the clipboard.
 	Icon_Fonts,
 	// Themes in `themes/`; moving previews, selecting keeps and saves the theme.
 	Themes,
@@ -51,6 +52,8 @@ Picker_Source :: enum {
 	Acp_Models,
 	// Slash commands matching the prompt's `/token`; selecting a row completes it.
 	Acp_Slash,
+	// Git-visible files for an `@` mention in the ACP input; selecting inserts `@path `.
+	Acp_File,
 	// Language Server code actions at the cursor; selecting one applies it.
 	Lsp_Code_Actions,
 	// Document or workspace symbols; selecting one jumps to it.
@@ -63,6 +66,9 @@ Picker_Source :: enum {
 	// Catalog Language Servers that have an install recipe; selecting a row installs (or updates)
 	// that server.
 	Lsp_Install,
+	// Catalog Debug Adapters that have an install recipe; selecting a row installs (or updates)
+	// that adapter.
+	Dap_Install,
 	// Every active key binding (chord, command, mode); selecting a row runs the command.
 	Keybindings,
 	// Git branches, commits or remotes; selecting a row applies `Editor.git.ref_action`.
@@ -70,6 +76,13 @@ Picker_Source :: enum {
 	// `/` and `?`: lines of the target Buffer matching the query; selecting jumps to the match.
 	Buffer_Search,
 }
+
+// Sentinel `index` for the "+ Create New" row in workspace.switch / workspace.new.
+CREATE_NEW_WORKSPACE_INDEX :: -3
+CREATE_NEW_WORKSPACE_LABEL :: "+ Create New"
+// Sentinel for "+ new worktree" in workspace.dashboard.
+WORKTREE_CREATE_INDEX :: -4
+WORKTREE_CREATE_LABEL :: "+ new worktree"
 
 // One selectable row. `label` views User Library or model memory, valid while the picker is open.
 Picker_Row :: struct {
@@ -89,8 +102,12 @@ Picker_Row :: struct {
 	// Zero-based position in `path` (Search, Diagnostics); `line` -1 marks an inert row.
 	line:      int,
 	col:       int,
-	// Source-specific index: quickfix entry, ACP client or session.
+	// Source-specific index: quickfix entry, ACP client or session; CREATE_NEW_WORKSPACE_INDEX for create.
 	index:     int,
+	// Non-selectable horizontal rule between open and unopened workspace sections.
+	divider:   bool,
+	// Optional preview body (owned via `Picker.owned` or static). Empty → host builds from path/buffer.
+	preview:   string,
 }
 
 // Picker state. Rows are the filtered view; `items` is the full unfiltered list.
@@ -113,6 +130,14 @@ Picker :: struct {
 	restore_buffer: model.Buffer_Id,
 	restore_kind:   model.Popup_Kind,
 	restore_title:  string,
+	// Preview pane (Rust `show_preview` overlays): cached text + optional treesitter spans.
+	show_preview:          bool,
+	preview_selected:      int,
+	preview_text:          string,
+	preview_body_start:    int, // byte offset of first content line after optional path header
+	preview_language:      string, // static language id for highlight; empty → path lookup
+	preview_spans:         [dynamic]model.Highlight_Span,
+	preview_spans_ready:   bool,
 }
 
 PICKER_BUFFER_NAME :: "*picker*"
@@ -130,24 +155,28 @@ open_picker :: proc(e: ^Editor, source: Picker_Source) -> bool {
 	case .Commands:
 		title = "commands"
 		for cmd in e.commands {
-			append(&e.picker.items, Picker_Row{label = cmd.name, command = cmd.name})
+			label := cmd.name
+			if len(cmd.description) > 0 {
+				label = picker_own_printf(e, "%s  %s", cmd.name, cmd.description)
+			}
+			append(&e.picker.items, Picker_Row{label = label, command = cmd.name})
 		}
 	case .Buffers:
 		title = "buffers"
 		for &b in workspace.buffers {
 			if b.kind == .Scratch ||
 			   b.kind == .File ||
+			   b.kind == .Image ||
+			   b.kind == .Pdf ||
 			   b.kind == .Browser ||
 			   b.kind == .Terminal ||
 			   b.kind == .Acp {
-				append(
-					&e.picker.items,
-					Picker_Row{label = b.name, icon = picker_buffer_icon(&b), buffer = b.id},
-				)
+				append(&e.picker.items, make_buffer_picker_row(e, &b, dirty = false))
 			}
 		}
 	case .Workspaces:
 		title = "workspaces"
+		project_discovery_for_picker(e)
 	case .Undo_Tree:
 		title = "undo tree"
 		if pane := model.active_pane(workspace); pane != nil {
@@ -171,6 +200,7 @@ open_picker :: proc(e: ^Editor, source: Picker_Source) -> bool {
 		title = "marks"
 	case .Projects:
 		title = "projects"
+		project_discovery_for_picker(e)
 	case .Worktrees:
 		title = "worktrees"
 	case .Search:
@@ -184,7 +214,7 @@ open_picker :: proc(e: ^Editor, source: Picker_Source) -> bool {
 	case .Quickfix:
 		title = "quickfix"
 	case .Icon_Fonts:
-		title = "icon fonts"
+		title = "icons"
 	case .Themes:
 		title = "themes"
 	case .Acp_Clients:
@@ -199,6 +229,8 @@ open_picker :: proc(e: ^Editor, source: Picker_Source) -> bool {
 		title = "acp models"
 	case .Acp_Slash:
 		title = "acp slash commands"
+	case .Acp_File:
+		title = "acp files"
 	case .Lsp_Code_Actions:
 		title = "code actions"
 	case .Lsp_Symbols:
@@ -209,6 +241,8 @@ open_picker :: proc(e: ^Editor, source: Picker_Source) -> bool {
 		title = "tree-sitter grammars"
 	case .Lsp_Install:
 		title = "install language server"
+	case .Dap_Install:
+		title = "install debug adapter"
 	case .Buffer_Search:
 		title = "Search /" if e.buffer_search.forward else "Search ?"
 	case .Keybindings:
@@ -237,18 +271,48 @@ open_picker :: proc(e: ^Editor, source: Picker_Source) -> bool {
 	e.picker.source = source
 	e.picker.buffer = id
 	e.picker.page_size = DEFAULT_PICKER_PAGE
+	e.picker.show_preview = picker_source_shows_preview(source)
+	clear_picker_preview(e)
 	set_picker_query(e, "")
+	refresh_picker_preview(e)
 	return true
 }
 
 // Moves the selection by `delta` rows within the filtered list; keeps the row on-screen.
+// Dividers are skipped so j/k and arrows never land on the section rule.
+// Edges wrap (Ctrl+P on first → last, Ctrl+N on last → first), matching Rust PickerSession.
 picker_move :: proc(e: ^Editor, delta: int) {
 	if !e.picker.open || len(e.picker.rows) == 0 {
 		return
 	}
-	e.picker.selected = clamp(e.picker.selected + delta, 0, len(e.picker.rows) - 1)
+	n := len(e.picker.rows)
+	step := 1 if delta > 0 else -1
+	steps := abs(delta)
+	next := e.picker.selected
+	for _ in 0 ..< steps {
+		candidate := next
+		moved := false
+		for _ in 0 ..< n {
+			candidate += step
+			if candidate < 0 {
+				candidate = n - 1
+			} else if candidate >= n {
+				candidate = 0
+			}
+			if !e.picker.rows[candidate].divider {
+				next = candidate
+				moved = true
+				break
+			}
+		}
+		if !moved {
+			break
+		}
+	}
+	e.picker.selected = next
 	ensure_picker_scroll(e)
 	sync_picker_cursor(e)
+	refresh_picker_preview(e)
 }
 
 // Pages the selection by roughly one visible window.
@@ -296,6 +360,22 @@ close_picker :: proc(e: ^Editor) {
 	e.picker.restore_active = false
 }
 
+// Selects filtered row `index` and accepts it (Enter). Used by mouse row clicks.
+// False when the picker is closed, the index is out of range, or the row is a divider.
+picker_activate_row :: proc(e: ^Editor, index: int) -> bool {
+	if !e.picker.open || index < 0 || index >= len(e.picker.rows) {
+		return false
+	}
+	if e.picker.rows[index].divider {
+		return false
+	}
+	e.picker.selected = index
+	ensure_picker_scroll(e)
+	sync_picker_cursor(e)
+	refresh_picker_preview(e)
+	return select_picker_row(e)
+}
+
 // Closes the picker and applies the selected row: runs its command or focuses its Buffer.
 // False when nothing is selected.
 select_picker_row :: proc(e: ^Editor) -> bool {
@@ -333,6 +413,7 @@ select_picker_row :: proc(e: ^Editor) -> bool {
 	// Rows view memory the picker frees on close; keep what the selection needs.
 	row.label = strings.clone(row.label, context.temp_allocator)
 	row.path = strings.clone(row.path, context.temp_allocator)
+	row.preview = strings.clone(row.preview, context.temp_allocator)
 	close_picker(e)
 	switch source {
 	case .Commands:
@@ -340,18 +421,33 @@ select_picker_row :: proc(e: ^Editor) -> bool {
 	case .Buffers:
 		return model.focus_buffer(model.active_workspace(&e.model), row.buffer)
 	case .Workspaces:
+		if row.divider {
+			return true
+		}
+		if row.index == CREATE_NEW_WORKSPACE_INDEX {
+			return begin_workspace_create(e)
+		}
 		// Open Workspaces switch; known projects open as a Project Workspace.
 		if row.workspace >= 0 {
-			return model.switch_workspace(&e.model, row.workspace)
+			return switch_workspace(e, row.workspace)
 		}
 		return len(row.path) > 0 && open_project_workspace(e, row.path)
 	case .Undo_Tree:
 		return row.undo_steps < 0 || undo_tree_revert(e, target, row.undo_steps)
 	case .Files:
 		return len(row.path) > 0 && open_file(e, row.path)
-	case .Marks, .Projects, .Worktrees, .Search, .Close_Buffers, .Delete_Workspaces, .Diagnostics, .Quickfix,
+	case .Worktrees:
+		if row.index == WORKTREE_CREATE_INDEX {
+			root := active_project_root(e, "workspace.dashboard")
+			if len(root) == 0 {
+				return false
+			}
+			return open_git_worktree_dashboard_create(e, root)
+		}
+		return len(row.path) > 0 && open_project_workspace(e, row.path)
+	case .Marks, .Projects, .Search, .Close_Buffers, .Delete_Workspaces, .Diagnostics, .Quickfix,
 	     .Icon_Fonts, .Themes, .Acp_Clients, .Acp_Sessions, .Acp_Permission, .Acp_Modes, .Acp_Models, .Acp_Slash,
-	     .Lsp_Code_Actions, .Lsp_Symbols, .Bookmarks:
+	     .Acp_File, .Lsp_Code_Actions, .Lsp_Symbols, .Bookmarks, .Dap_Install:
 		return select_command_picker_row(e, source, row)
 	case .Grammars:
 		return len(row.path) > 0 && grammar_install(e, row.path)
@@ -425,6 +521,7 @@ refilter_picker :: proc(e: ^Editor) {
 		fill_buffer_search_rows(e)
 		refresh_picker_buffer(e)
 		sync_picker_cursor(e)
+		refresh_picker_preview(e)
 		return
 	}
 	if e.picker.source == .Search && e.picker.query != e.search.results_query && !e.search_refilling {
@@ -439,7 +536,7 @@ refilter_picker :: proc(e: ^Editor) {
 	if len(strings.trim_space(q)) == 0 {
 		append(&e.picker.rows, ..e.picker.items[:])
 	} else {
-		// Best matches first; equal scores keep the source order.
+		// Best matches first; equal scores keep the source order. Dividers never match a query.
 		Scored :: struct {
 			score: int,
 			index: int,
@@ -447,6 +544,9 @@ refilter_picker :: proc(e: ^Editor) {
 		scored: [dynamic]Scored
 		scored.allocator = context.temp_allocator
 		for item, i in e.picker.items {
+			if item.divider {
+				continue
+			}
 			if score, ok := picker_score(item.label, q); ok {
 				append(&scored, Scored{score, i})
 			}
@@ -458,10 +558,21 @@ refilter_picker :: proc(e: ^Editor) {
 			append(&e.picker.rows, e.picker.items[s.index])
 		}
 	}
-	e.picker.selected = 0
+	e.picker.selected = first_selectable_picker_row(e)
 	e.picker.scroll = 0
 	refresh_picker_buffer(e)
 	sync_picker_cursor(e)
+	refresh_picker_preview(e)
+}
+
+@(private)
+first_selectable_picker_row :: proc(e: ^Editor) -> int {
+	for row, i in e.picker.rows {
+		if !row.divider {
+			return i
+		}
+	}
+	return 0
 }
 
 @(private)
@@ -623,6 +734,58 @@ picker_buffer_icon :: proc(b: ^model.Buffer) -> string {
 	return oil_file_icon(b.name)
 }
 
+// Basename label + `kind | parent | row,col` detail (Rust buffer / buffers.close pickers).
+// When `dirty`, appends `modified` / `clean` like the close-buffer picker.
+@(private)
+make_buffer_picker_row :: proc(e: ^Editor, b: ^model.Buffer, dirty: bool) -> Picker_Row {
+	label := path_base(b.name) if len(b.name) > 0 else "(unnamed)"
+	if len(b.path) > 0 {
+		label = path_base(b.path)
+	}
+	kind := buffer_kind_picker_label(b.kind)
+	row, col := buffer.line_col(&b.text, b.text.cursor)
+	detail: string
+	if len(b.path) > 0 {
+		parent := filepath.dir(b.path)
+		detail = picker_own_printf(e, "%s  %s | %s | row %d, col %d", label, kind, native_dir(parent), row + 1, col + 1)
+	} else {
+		detail = picker_own_printf(e, "%s  %s | row %d, col %d", label, kind, row + 1, col + 1)
+	}
+	if dirty {
+		state := "modified" if model.buffer_dirty(b) else "clean"
+		detail = picker_own_printf(e, "%s | %s", detail, state)
+	}
+	return Picker_Row{label = detail, icon = picker_buffer_icon(b), buffer = b.id}
+}
+
+@(private)
+buffer_kind_picker_label :: proc(kind: model.Buffer_Kind) -> string {
+	#partial switch kind {
+	case .File:
+		return "file"
+	case .Scratch:
+		return "scratch"
+	case .Browser:
+		return "browser"
+	case .Image:
+		return "image"
+	case .Pdf:
+		return "pdf"
+	case .Terminal:
+		return "terminal"
+	case .Acp:
+		return "acp"
+	case .Directory:
+		return "directory"
+	case .Git_Status:
+		return "git"
+	case .Help:
+		return "help"
+	case:
+		return "buffer"
+	}
+}
+
 picker_open :: proc(e: ^Editor) -> bool {
 	return e.picker.open
 }
@@ -659,6 +822,8 @@ clear_picker_rows :: proc(e: ^Editor) {
 	e.picker.query = ""
 	e.picker.selected = 0
 	e.picker.scroll = 0
+	e.picker.show_preview = false
+	clear_picker_preview(e)
 }
 
 // The Workspace's Picker Buffer, created on first use and reused afterwards.

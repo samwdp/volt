@@ -5,8 +5,8 @@ import "core:strings"
 import "core:unicode/utf8"
 import nfs "libs:editor/nerd_font_symbols"
 
-// Oil / modeline / ACP helpers over the full `nerd_font_symbols` catalog (Rust `user/sdk` icons).
-// Plugins: `import "libs:editor/nerd_font_symbols"` and use `FA_CHECK`, `COD_TERMINAL`, …
+// Oil / modeline / ACP helpers over the full `nerd_font_symbols` catalog.
+// Script-layer packages (`user.dll`) must use `user:sdk` glyph constants, not this host catalog.
 
 // Back-compat aliases used across the editor (same glyphs as the catalog names Rust uses).
 SETI_FOLDER :: nfs.CUSTOM_FOLDER
@@ -57,6 +57,10 @@ COD_INFO :: nfs.COD_INFO
 COD_LIGHTBULB :: nfs.COD_LIGHTBULB
 COD_SEARCH :: nfs.COD_SEARCH
 COD_SYNC :: nfs.COD_SYNC
+COD_EDIT :: nfs.COD_EDIT
+COD_TOOLS :: nfs.COD_TOOLS
+COD_NOTEBOOK :: nfs.COD_NOTEBOOK
+COD_CHEVRON_RIGHT :: nfs.COD_CHEVRON_RIGHT
 DEV_GIT_BRANCH :: nfs.DEV_GIT_BRANCH
 COD_ARROW_UP :: nfs.COD_ARROW_UP
 COD_ARROW_DOWN :: nfs.COD_ARROW_DOWN

@@ -6,7 +6,17 @@ package sdk
 import "core:c"
 
 // Bumped on any breaking change to the host/User Library boundary; the host hard-errors on mismatch.
-ABI_VERSION :: u32(2)
+ABI_VERSION :: u32(3)
+
+// Longest chord sequence a key binding may declare (`space g s`, `g g`, …).
+KEY_BINDING_MAX_CHORDS :: 8
+
+// One key press in a binding. `key` is a printable rune or a KEY_* value from the input layer
+// (Escape, arrows, F-keys, …). `mods` bits: 0 = Ctrl, 1 = Shift, 2 = Alt.
+Key_Chord :: struct {
+	key:  u32,
+	mods: u32,
+}
 
 // Symbols every User Library exports.
 ABI_VERSION_SYMBOL :: "volt_user_abi_version"
@@ -72,10 +82,11 @@ Vim_Mode :: enum u32 {
 }
 
 Key_Binding :: struct {
-	chord:    cstring,
-	command:  cstring,
-	scope:    Keymap_Scope,
-	vim_mode: Vim_Mode,
+	chords:      [KEY_BINDING_MAX_CHORDS]Key_Chord,
+	chord_count: u32,
+	command:     cstring,
+	scope:       Keymap_Scope,
+	vim_mode:    Vim_Mode,
 }
 
 Hook_Declaration :: struct {

@@ -141,6 +141,36 @@ play_acp_input_scrolls_to_keep_caret_in_box :: proc(t: ^testing.T) {
 	testing.expect_value(t, session.input_first, 0)
 }
 
+// Input wrap expands Tab to display columns like a normal Buffer (raw `\t` is one rune).
+@(test)
+play_acp_input_wrap_expands_tab :: proc(t: ^testing.T) {
+	rows := editor.acp_wrap_rows("\thello", 8)
+	testing.expect_value(t, len(rows), 2)
+	testing.expect_value(t, rows[0].start, 0)
+	testing.expect_value(t, rows[0].end, 5) // "\thell"
+	testing.expect_value(t, rows[1].start, 5)
+	testing.expect_value(t, rows[1].end, 6) // "o"
+}
+
+// Soft wrap prefers word boundaries; short words like "available" must not split mid-token.
+@(test)
+play_acp_wrap_keeps_words_intact :: proc(t: ^testing.T) {
+	text := "Warning: Connected Connectors could not be loaded; existing local and self-hosted MCP servers remain available."
+	rows := editor.acp_wrap_rows(text, 48)
+	testing.expect(t, len(rows) > 1, "warning should wrap")
+	word_start := strings.index(text, "available")
+	testing.expect(t, word_start >= 0, "fixture contains available")
+	word_end := word_start + len("available")
+	intact := false
+	for row in rows {
+		if row.start <= word_start && row.end >= word_end {
+			intact = true
+			break
+		}
+	}
+	testing.expect(t, intact, "available must sit on one wrapped row")
+}
+
 // A click on an ACP Dock card opens that session's Buffer and focuses the Dock.
 @(test)
 play_acp_dock_card_click_activates_session :: proc(t: ^testing.T) {
@@ -262,10 +292,15 @@ play_acp_mouse_focus_select_and_wheel :: proc(t: ^testing.T) {
 	play.wheel_at(&p, wx, wy, -1)
 	testing.expect(t, view.scroll_px > after_up, "scrolled back down")
 
-	// A click on the Input box focuses Input.
+	// A click on the Input box focuses Input and enters Insert (paste / @ / slash need Insert).
 	ix, iy := app.acp_pane_point(p.app, col_x(geom, 0), geom.bodies[.Input].y + geom.step * 0.5)
 	play.click_at(&p, ix, iy)
 	testing.expect_value(t, editor.acp_section(session), editor.Acp_Section.Input)
+	play.assert_mode(t, &p, .Insert)
+
+	// Footer is status chrome only — not a navigable section (stay on Input after Input click).
+	testing.expect_value(t, editor.acp_section(session), editor.Acp_Section.Input)
+	play.assert_mode(t, &p, .Insert)
 }
 
 // Tool calls keep the text and diff the agent attached, the Output shows them under the tool title,
@@ -293,9 +328,14 @@ play_acp_tool_content_and_permission_approve :: proc(t: ^testing.T) {
 
 	session = editor.acp_focused_session(&p.app.editor)
 	layout := editor.acp_read_layout(session, .Output)
-	testing.expectf(t, strings.contains(layout.text, "• Edit file"), "tool title: %q", layout.text)
+	testing.expectf(t, strings.contains(layout.text, "Edit file"), "tool title: %q", layout.text)
+	testing.expectf(t, strings.contains(layout.text, editor.FA_CHECK), "completed status icon: %q", layout.text)
+	testing.expectf(t, strings.contains(layout.text, editor.acp_tool_kind_glyph("edit")), "edit kind icon: %q", layout.text)
 	testing.expectf(t, strings.contains(layout.text, "Editing a.txt"), "tool text: %q", layout.text)
-	testing.expectf(t, strings.contains(layout.text, "@@ a.txt\n-old line\n+new line"), "tool diff: %q", layout.text)
+	testing.expectf(t, !strings.contains(layout.text, "• Edit file"), "no bullet title: %q", layout.text)
+	testing.expectf(t, strings.contains(layout.text, "@@ a.txt"), "tool diff path: %q", layout.text)
+	testing.expectf(t, strings.contains(layout.text, "-old line"), "tool diff removed: %q", layout.text)
+	testing.expectf(t, strings.contains(layout.text, "+new line"), "tool diff added: %q", layout.text)
 	testing.expect(t, !strings.contains(layout.text, "keep"), "unchanged diff lines are dropped")
 	kinds: [editor.Acp_Block_Kind]int
 	for block in layout.blocks {
@@ -440,7 +480,8 @@ play_acp_slash_opens_on_type :: proc(t: ^testing.T) {
 	play.run_command(&p, "acp.focus-input")
 	play.type_text(&p, "/")
 	play.assert_picker_focus(t, &p, .Acp_Slash)
-	play.assert_picker_row_count(t, &p, 3)
+	// Host /clear + /capabilities ahead of the fixture's three agent commands.
+	play.assert_picker_row_count(t, &p, 5)
 
 	play.type_text(&p, "rev")
 	play.assert_picker_focus(t, &p, .Acp_Slash)
@@ -484,11 +525,70 @@ play_acp_complete_slash :: proc(t: ^testing.T) {
 	play.run_command(&p, "acp.focus-input")
 	play.type_text(&p, "/")
 	play.assert_picker_focus(t, &p, .Acp_Slash)
-	play.assert_picker_row_count(t, &p, 3)
+	play.assert_picker_row_count(t, &p, 5)
 	testing.expect(t, play.picker_select_label(&p, "/run — Run it"), "the picker lists /run")
 	play.chord(&p, "enter")
 	session = editor.acp_focused_session(&p.app.editor)
 	testing.expect_value(t, editor.acp_input(&p.app.editor, session), "/run ")
+}
+
+// Host `/clear` and `/capabilities` still open the slash picker when the agent offers no commands.
+@(test)
+play_acp_slash_opens_with_host_commands_when_agent_empty :: proc(t: ^testing.T) {
+	p, ok := play.open()
+	testing.expect(t, ok, "Play should open the editor")
+	if !ok {
+		return
+	}
+	defer play.close(&p)
+	session := connect_fixture(t, &p, "HostSlash")
+	if session == nil {
+		return
+	}
+	for &command in session.client.commands {
+		delete(command.id, session.client.allocator)
+		delete(command.name, session.client.allocator)
+		delete(command.description, session.client.allocator)
+	}
+	clear(&session.client.commands)
+	play.run_command(&p, "acp.focus-input")
+	play.type_text(&p, "/")
+	play.assert_picker_focus(t, &p, .Acp_Slash)
+	play.assert_picker_row_count(t, &p, 2)
+	testing.expect(t, play.picker_select_label(&p, "/clear — Start a new ACP session"), "host /clear")
+	testing.expect(t, play.picker_select_label(&p, "/capabilities — Show ACP session capabilities"), "host /capabilities")
+}
+
+// Typing `@` in ACP input opens the file-mention picker of git-visible files.
+@(test)
+play_acp_file_mention_opens_on_at :: proc(t: ^testing.T) {
+	root, fixture_path, fixture_ok := play.make_git_worktree("tracked.txt", "hello\n")
+	defer delete(fixture_path)
+	if !testing.expect(t, fixture_ok, "fixture git Worktree should be created") {
+		return
+	}
+	defer delete(root)
+	defer play.remove_tree(root)
+
+	p, ok := play.open()
+	testing.expect(t, ok, "Play should open the editor")
+	if !ok {
+		return
+	}
+	defer play.close(&p)
+	testing.expect(t, play.open_project_workspace(&p, root), "should open Project Workspace")
+	if connect_fixture(t, &p, "AtFile") == nil {
+		return
+	}
+
+	play.run_command(&p, "acp.focus-input")
+	play.type_text(&p, "@")
+	play.assert_picker_focus(t, &p, .Acp_File)
+	testing.expect(t, play.picker_select_label(&p, "tracked.txt"), "lists tracked.txt")
+	play.chord(&p, "enter")
+	session := editor.acp_focused_session(&p.app.editor)
+	testing.expect_value(t, editor.acp_input(&p.app.editor, session), "@tracked.txt ")
+	play.assert_picker_closed(t, &p)
 }
 
 // Ctrl+Shift+V pastes a clipboard image into the ACP input as an ![Image](acp-image:N) mention.

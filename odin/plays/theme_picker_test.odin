@@ -37,7 +37,7 @@ play_theme_picker_previews_and_cancels :: proc(t: ^testing.T) {
 // Selecting a theme keeps it, saves it, and the next start restores it.
 @(test)
 play_theme_picker_selection_persists :: proc(t: ^testing.T) {
-	path := play.user_library_path("user.dll")
+	path := play.user_library_path()
 	defer delete(path)
 	{
 		p, err := play.open_with_user_library(path)

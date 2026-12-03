@@ -1,11 +1,13 @@
 package user
 
-import "user:sdk"
+import "sdk"
 
 // The `browser` Builtin Plugin: Browser Buffers named `*browser: <url>*`. The page is a WebView2
 // view over the Pane (the Buffer text shows its URL and title, and is all there is without
-// WebView2). In a Browser Buffer, `i`/`a`/`o` (anything that enters Insert) hands the keyboard
-// to the page; Esc in the page hands it back.
+// WebView2). Open/navigate share the bookmark picker as a URL prompt — type a host or URL and
+// press Enter (`space o b` new Buffer, `space o n` change the focused one; click the header
+// URL/title rows also opens navigate). In a Browser Buffer, `i`/`a`/`o` (Insert) hands the
+// keyboard to the page; Esc in the page hands it back.
 
 @(private)
 browser_specs := [?]Command_Spec {

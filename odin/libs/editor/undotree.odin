@@ -21,8 +21,17 @@ fill_undo_tree_rows :: proc(e: ^Editor, b: ^buffer.Buffer) {
 	for group, i in groups {
 		kind := "insert" if group.kind == .Insert else "delete"
 		label := fmt.aprintf("undo:%d %s %q", i + 1, kind, preview(group.text), allocator = e.model.allocator)
+		preview_text := fmt.aprintf("%s\n%s", label, group.text, allocator = e.model.allocator)
 		append(&e.picker.owned, label)
-		append(&e.picker.items, Picker_Row{label = label, undo_steps = len(groups) - 1 - i})
+		append(&e.picker.owned, preview_text)
+		append(
+			&e.picker.items,
+			Picker_Row {
+				label = label,
+				preview = preview_text,
+				undo_steps = len(groups) - 1 - i,
+			},
+		)
 	}
 }
 

@@ -1,6 +1,6 @@
 package lang
 
-import "user:sdk"
+import "../sdk"
 
 // Shared capture → theme token map for grammars that use the usual tree-sitter capture set.
 // Prefer this over per-language copies; language-specific maps only when captures diverge.

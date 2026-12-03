@@ -1,6 +1,6 @@
 package user
 
-import "user:sdk"
+import "sdk"
 
 // The `lsp` Builtin Plugin: Language Server lifecycle and navigation.
 
@@ -25,17 +25,17 @@ lsp_specs := [?]Command_Spec {
 
 @(private)
 lsp_key_bindings := [?]sdk.Key_Binding {
-	{chord = "ctrl+space", command = "lsp.code-actions", scope = .Workspace, vim_mode = .Normal},
-	{chord = "space l r", command = "lsp.rename", scope = .Workspace, vim_mode = .Normal},
-	{chord = "space l f", command = "lsp.format", scope = .Workspace, vim_mode = .Normal},
-	{chord = "space l f", command = "lsp.format", scope = .Workspace, vim_mode = .Visual},
-	{chord = "space l R", command = "lsp.restart", scope = .Workspace, vim_mode = .Normal},
-	{chord = "space l l", command = "lsp.log", scope = .Workspace, vim_mode = .Normal},
-	{chord = "space l i", command = "lsp.install-server", scope = .Workspace, vim_mode = .Normal},
-	{chord = "space l I", command = "lsp.install-picker", scope = .Workspace, vim_mode = .Normal},
-	{chord = "space l a", command = "lsp.code-actions", scope = .Workspace, vim_mode = .Normal},
-	{chord = "space l s", command = "lsp.document-symbols", scope = .Workspace, vim_mode = .Normal},
-	{chord = "space l S", command = "lsp.workspace-symbols", scope = .Workspace, vim_mode = .Normal},
+	kb("lsp.code-actions", .Workspace, .Normal, kc(' ', MOD_CTRL)),
+	kb("lsp.rename", .Workspace, .Normal, kc(' '), kc('l'), kc('r')),
+	kb("lsp.format", .Workspace, .Normal, kc(' '), kc('l'), kc('f')),
+	kb("lsp.format", .Workspace, .Visual, kc(' '), kc('l'), kc('f')),
+	kb("lsp.restart", .Workspace, .Normal, kc(' '), kc('l'), kc('r', MOD_SHIFT)),
+	kb("lsp.log", .Workspace, .Normal, kc(' '), kc('l'), kc('l')),
+	kb("lsp.install-server", .Workspace, .Normal, kc(' '), kc('l'), kc('i')),
+	kb("lsp.install-picker", .Workspace, .Normal, kc(' '), kc('l'), kc('i', MOD_SHIFT)),
+	kb("lsp.code-actions", .Workspace, .Normal, kc(' '), kc('l'), kc('a')),
+	kb("lsp.document-symbols", .Workspace, .Normal, kc(' '), kc('l'), kc('s')),
+	kb("lsp.workspace-symbols", .Workspace, .Normal, kc(' '), kc('l'), kc('s', MOD_SHIFT)),
 }
 
 @(private)

@@ -43,14 +43,9 @@ play_debug_session_with_fixture_adapter :: proc(t: ^testing.T) {
 	bp, _ := editor.debug_line_marks(&p.app.editor, focused, 1)
 	testing.expect(t, bp, "F9 sets a breakpoint on line 2")
 
-	dir, _ := os.get_executable_directory(context.temp_allocator)
-	script, _ := os.join_path({dir, "..", "fixtures", "dap_adapter.ps1"}, context.temp_allocator)
-	started := editor.debug_start_with(
-		&p.app.editor,
-		"powershell.exe",
-		{"-NoProfile", "-ExecutionPolicy", "Bypass", "-File", script},
-		path,
-	)
+	dap_program, dap_args, dap_ok := play.fixture_dap_adapter()
+	testing.expect(t, dap_ok, "fixture DAP adapter path")
+	started := editor.debug_start_with(&p.app.editor, dap_program, dap_args, path)
 	testing.expect(t, started, "debug session starts")
 
 	testing.expect(t, wait_until(&p, proc(p: ^play.Play) -> bool {
@@ -151,12 +146,12 @@ play_debug_pause_and_restart_with_fixture_adapter :: proc(t: ^testing.T) {
 	play.chord(&p, "ctrl+shift+f5")
 	play.assert_message_count(t, &p, "debug: nothing to restart (start with :debug <program> [args])", 1)
 
-	dir, _ := os.get_executable_directory(context.temp_allocator)
-	script, _ := os.join_path({dir, "..", "fixtures", "dap_adapter.ps1"}, context.temp_allocator)
+	dap_program, dap_args, dap_ok := play.fixture_dap_adapter()
+	testing.expect(t, dap_ok, "fixture DAP adapter path")
 	started := editor.debug_start_with(
 		&p.app.editor,
-		"powershell.exe",
-		{"-NoProfile", "-ExecutionPolicy", "Bypass", "-File", script},
+		dap_program,
+		dap_args,
 		strings.concatenate({path, " alpha beta"}, context.temp_allocator),
 	)
 	testing.expect(t, started, "debug session starts")

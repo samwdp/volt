@@ -1,7 +1,7 @@
 package user
 
 import "core:c"
-import "user:sdk"
+import "sdk"
 
 // The `snippets` Builtin Plugin: Snippet Definitions plus Snippet Mode navigation. Accepting a
 // Snippet from Insert enters Snippet Mode, where Tab / Shift+Tab walk the Insert Points and
@@ -29,10 +29,10 @@ snippet_specs := [?]Command_Spec {
 
 @(private)
 snippet_key_bindings := [?]sdk.Key_Binding {
-	{chord = "ctrl+y", command = "snippet.accept", scope = .Workspace, vim_mode = .Insert},
-	{chord = "tab", command = "snippet.next", scope = .Snippet, vim_mode = .Insert},
-	{chord = "shift+tab", command = "snippet.previous", scope = .Snippet, vim_mode = .Insert},
-	{chord = "escape", command = "snippet.cancel", scope = .Snippet, vim_mode = .Insert},
+	kb("snippet.accept", .Workspace, .Insert, kc('y', MOD_CTRL)),
+	kb("snippet.next", .Snippet, .Insert, kc(TAB)),
+	kb("snippet.previous", .Snippet, .Insert, kc(TAB, MOD_SHIFT)),
+	kb("snippet.cancel", .Snippet, .Insert, kc(ESCAPE)),
 }
 
 @(private)

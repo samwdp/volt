@@ -1,6 +1,6 @@
 package lang
 
-import "user:sdk"
+import "../sdk"
 
 CLOJURE_HIGHLIGHT_QUERY :: #load("../../assets/grammars/queries/clojure/highlights.scm", cstring)
 

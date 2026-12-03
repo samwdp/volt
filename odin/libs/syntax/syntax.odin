@@ -421,7 +421,13 @@ append_spans :: proc(
 				continue
 			}
 		}
-		append(spans, model.Highlight_Span{start = capture.start, end = capture.end, token = token})
+		append(spans, model.Highlight_Span {
+			start = capture.start,
+			end = capture.end,
+			token = token,
+			capture = name,
+			pattern_index = capture.pattern_index,
+		})
 	}
 }
 
@@ -431,13 +437,20 @@ sort_spans :: proc(spans: []model.Highlight_Span) {
 		if a.start != b.start {
 			return a.start < b.start
 		}
-		// Narrower first so later equal-size still wins in token_at scan order.
-		return (a.end - a.start) < (b.end - b.start)
+		aw := a.end - a.start
+		bw := b.end - b.start
+		if aw != bw {
+			// Narrower first so later equal-size still wins in token_at scan order.
+			return aw < bw
+		}
+		// Equal range: keep lower pattern_index earlier so the later / more specific
+		// pattern (e.g. jsx `@tag.attribute` after ecma `@variable.member`) wins.
+		return a.pattern_index < b.pattern_index
 	})
 }
 
-// Token of the innermost span containing `offset`; for equal spans the later pattern wins.
-token_at :: proc(spans: []model.Highlight_Span, offset: int) -> (token: string, ok: bool) {
+// Innermost span containing `offset`; for equal spans the later pattern wins.
+span_at :: proc(spans: []model.Highlight_Span, offset: int) -> (span: model.Highlight_Span, ok: bool) {
 	// Spans sorted by start: only indices with start <= offset can contain offset.
 	lo, hi := 0, len(spans)
 	for lo < hi {
@@ -450,18 +463,36 @@ token_at :: proc(spans: []model.Highlight_Span, offset: int) -> (token: string, 
 	}
 	best := -1
 	for i in 0 ..< lo {
-		span := spans[i]
-		if offset >= span.end {
+		candidate := spans[i]
+		if offset >= candidate.end {
 			continue
 		}
-		if best < 0 || span.end - span.start <= spans[best].end - spans[best].start {
+		if best < 0 || span_preferred(candidate, spans[best]) {
 			best = i
 		}
 	}
 	if best < 0 {
-		return "", false
+		return {}, false
 	}
-	return spans[best].token, true
+	return spans[best], true
+}
+
+// Token of the innermost span containing `offset`; for equal spans the later pattern wins.
+token_at :: proc(spans: []model.Highlight_Span, offset: int) -> (token: string, ok: bool) {
+	span := span_at(spans, offset) or_return
+	return span.token, true
+}
+
+// True when `a` should beat `b` at the same offset: narrower wins; equal width prefers the
+// later highlight-query pattern (JSX attribute over plain property_identifier).
+@(private)
+span_preferred :: proc(a, b: model.Highlight_Span) -> bool {
+	aw := a.end - a.start
+	bw := b.end - b.start
+	if aw != bw {
+		return aw < bw
+	}
+	return a.pattern_index >= b.pattern_index
 }
 
 // Color runs covering [range_start, range_end). Walks only overlapping spans.
@@ -755,6 +786,8 @@ append_injections :: proc(
 				start = span.start + region.start,
 				end = span.end + region.start,
 				token = span.token,
+				capture = span.capture,
+				pattern_index = span.pattern_index,
 			})
 		}
 	}
@@ -865,7 +898,7 @@ token_at_overlapping :: proc(
 		if offset >= span.end {
 			continue
 		}
-		if best < 0 || span.end - span.start <= spans[best].end - spans[best].start {
+		if best < 0 || span_preferred(span, spans[best]) {
 			best = i
 		}
 	}

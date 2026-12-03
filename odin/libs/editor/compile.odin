@@ -29,6 +29,9 @@ BUILD_COMMANDS := [?]Build_Command {
 	{"package.json", "npm", {"run", "build"}},
 	{"build.ps1", "powershell.exe", {"-NoProfile", "-ExecutionPolicy", "Bypass", "-File", "build.ps1"}},
 	{"build.cmd", "cmd.exe", {"/c", "build.cmd"}},
+	{"build.sh", "/bin/sh", {"build.sh"}},
+	{"Makefile", "make", {}},
+	{"makefile", "make", {}},
 }
 
 // workspace.compile: runs the build command selected by the active Project Workspace's root.

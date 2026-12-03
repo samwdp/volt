@@ -1,6 +1,6 @@
 package lang
 
-import "user:sdk"
+import "../sdk"
 
 ZIG_HIGHLIGHT_QUERY :: #load("../../assets/grammars/queries/zig/highlights.scm", cstring)
 

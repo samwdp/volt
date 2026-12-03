@@ -121,8 +121,24 @@ run_ex :: proc(e: ^Editor, text: string) {
 		lsp_rename(e, arg)
 	case "LspInstall", "lspinstall", "lsp-install":
 		lsp_install_by_name(e, arg)
+	case "DapInstall", "dapinstall", "dap-install":
+		dap_install_by_name(e, arg)
 	case "debug":
 		debug_start(e, arg)
+	case "DebugAttach", "debugattach":
+		_ = debug_attach(e, arg)
+	case "DebugWatch", "debugwatch":
+		debug_expressions_add(e, arg)
+	case "DebugEval", "debugeval":
+		debug_eval(e, arg)
+	case "DebugBpCondition", "debugbpcondition":
+		debug_breakpoint_set_condition(e, arg)
+	case "DebugBpHitCondition", "debugbphitcondition":
+		debug_breakpoint_set_hit_condition(e, arg)
+	case "DebugBpLogMessage", "debugbplogmessage":
+		debug_breakpoint_set_log_message(e, arg)
+	case "DbConnect", "dbconnect":
+		db_connect_ex(e, arg)
 	case "noh", "nohlsearch":
 	case "set", "se":
 		ex_set(e, focused, arg)

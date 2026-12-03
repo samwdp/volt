@@ -1,6 +1,6 @@
 package user
 
-import "user:sdk"
+import "sdk"
 
 // The `picker` Builtin Plugin: command and buffer pickers in Popup Minor Mode.
 // Opening a picker focuses the Popup; the Popup-scoped bindings navigate, select and close it.
@@ -13,28 +13,30 @@ picker_specs := [?]Command_Spec {
 	{"picker.prev", "Select the previous picker row", "picker_prev"},
 	{"picker.select", "Apply the selected picker row", "picker_select"},
 	{"picker.close", "Close the picker", "picker_close"},
-	{"picker.open-icon-fonts", "Pick a bundled icon font", "picker_open_icon_fonts"},
+	{"picker.open-icon-fonts", "Search icons; Enter copies the glyph to the clipboard", "picker_open_icon_fonts"},
 	{"picker.open-themes", "Pick a colour theme (moving previews it)", "picker_open_themes"},
 	{"theme.reload", "Reload the current theme file", "theme_reload"},
-	{"picker.toggle-popup-window", "Show or hide the Popup window", "picker_toggle_popup_window"},
+	{"popup.toggle", "Show or hide the Popup window", "popup_toggle"},
 	{"popup.next", "Cycle to the next popup buffer (or picker row)", "popup_next"},
 	{"popup.previous", "Cycle to the previous popup buffer (or picker row)", "popup_previous"},
 }
 
 @(private)
 picker_key_bindings := [?]sdk.Key_Binding {
-	{chord = "f3", command = "picker.commands", scope = .Global, vim_mode = .Any},
-	{chord = "f4", command = "picker.buffers", scope = .Global, vim_mode = .Any},
-	{chord = "f6", command = "picker.open-themes", scope = .Global, vim_mode = .Any},
-	{chord = "alt+x", command = "picker.commands", scope = .Workspace, vim_mode = .Normal},
-	{chord = "ctrl+p", command = "picker.commands", scope = .Workspace, vim_mode = .Any},
+	kb("picker.commands", .Global, .Any, kc(F3)),
+	kb("picker.buffers", .Global, .Any, kc(F4)),
+	kb("picker.open-themes", .Global, .Any, kc(F6)),
+	kb("picker.commands", .Workspace, .Normal, kc('x', MOD_ALT)),
+	kb("picker.commands", .Workspace, .Any, kc('p', MOD_CTRL)),
 	// Match Rust: arrows navigate the picker; Ctrl+n/p are popup.next/previous (picker or hosts).
-	{chord = "down", command = "picker.next", scope = .Popup, vim_mode = .Any},
-	{chord = "up", command = "picker.prev", scope = .Popup, vim_mode = .Any},
-	{chord = "ctrl+n", command = "popup.next", scope = .Popup, vim_mode = .Any},
-	{chord = "ctrl+p", command = "popup.previous", scope = .Popup, vim_mode = .Any},
-	{chord = "enter", command = "picker.select", scope = .Popup, vim_mode = .Any},
-	{chord = "escape", command = "picker.close", scope = .Popup, vim_mode = .Any},
+	kb("picker.next", .Popup, .Any, kc(DOWN)),
+	kb("picker.prev", .Popup, .Any, kc(UP)),
+	kb("popup.next", .Popup, .Any, kc('n', MOD_CTRL)),
+	kb("popup.previous", .Popup, .Any, kc('p', MOD_CTRL)),
+	kb("picker.select", .Popup, .Any, kc(ENTER)),
+	kb("picker.close", .Popup, .Any, kc(ESCAPE)),
+	// workspace.search: export matches to quickfix; other pickers swallow so Global quit does not fire.
+	kb("quickfix.open", .Popup, .Any, kc('q', MOD_CTRL)),
 }
 
 @(private)

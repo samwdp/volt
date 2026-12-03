@@ -55,7 +55,25 @@ play_lsp_install_recipes_become_commands :: proc(t: ^testing.T) {
 	tombi, _ := editor.language_server_by_id("tombi")
 	commands = editor.install_commands(tombi.install, package_dir, "cargo", context.temp_allocator)
 	testing.expect_value(t, len(commands), 1)
-	testing.expect_value(t, strings.join(commands[0].args, " ", context.temp_allocator), "install --root C:/pkg/ts tombi-cli")
+	testing.expect_value(t, strings.join(commands[0].args, " ", context.temp_allocator), "install --root C:/pkg/ts tombi")
+
+	// Catalog parity with Rust user/lsp.rs (40 servers).
+	for id in ([]string{
+		"sqls", "bufls", "texlab", "intelephense", "tailwindcss-language-server",
+		"roslyn-language-server", "cmake-language-server", "makefile-language-server",
+		"graphql-language-service", "perlnavigator", "terraform-ls", "jdtls",
+		"kotlin-language-server", "nil", "r-language-server", "ruby-lsp", "metals",
+		"sourcekit-lsp", "solc-lsp", "elixir-ls", "clojure-lsp", "xml-language-server",
+		"powershell-editor-services", "copilot-language-server",
+	}) {
+		spec, found := editor.language_server_by_id(id)
+		testing.expect(t, found, id)
+		_ = spec
+	}
+	roslyn, _ := editor.language_server_by_id("roslyn-language-server")
+	testing.expect(t, roslyn.enabled && roslyn.install.prerelease, "roslyn is the default C# server")
+	csharp, _ := editor.language_server_by_id("csharp-ls")
+	testing.expect(t, !csharp.enabled, "csharp-ls stays opt-in like Rust")
 
 	for id in ([]string{"yaml-language-server", "bash-language-server"}) {
 		spec, found := editor.language_server_by_id(id)
@@ -323,4 +341,41 @@ when ODIN_OS == .Windows {
 		testing.expect(t, wait_for_install(&p), "the install ends")
 		testing.expect(t, install_logged(&p, "bash-language-server was not found under"), "a package without the program is reported")
 	}
+}
+
+@(test)
+play_dap_install_picker_lists_recipes :: proc(t: ^testing.T) {
+	p, ok := play.open()
+	testing.expect(t, ok, "Play should open the editor")
+	if !ok {
+		return
+	}
+	defer play.close(&p)
+
+	testing.expect(t, play.run_command(&p, "dap.install-server"), "dap.install-server opens")
+	testing.expect(t, editor.picker_open(&p.app.editor) && p.app.editor.picker.source == .Dap_Install, "dap install picker is open")
+	listed := make(map[string]bool, allocator = context.temp_allocator)
+	for row in editor.picker_rows(&p.app.editor) {
+		listed[row.path] = true
+	}
+	testing.expect(t, listed["debugpy"], "debugpy recipe is listed")
+	editor.close_picker(&p.app.editor)
+}
+
+@(test)
+play_dap_install_unknown_id_logs_cleanly :: proc(t: ^testing.T) {
+	p, ok := play.open()
+	testing.expect(t, ok, "Play should open the editor")
+	if !ok {
+		return
+	}
+	defer play.close(&p)
+
+	editor.run_ex(&p.app.editor, ":DapInstall no-such-adapter")
+	testing.expect(t, !p.app.editor.dap_install.active, "nothing is installing")
+	found := false
+	for message in editor.messages(&p.app.editor) {
+		found ||= strings.contains(message, "is not a catalog debug adapter")
+	}
+	testing.expect(t, found, "an unknown id is logged")
 }

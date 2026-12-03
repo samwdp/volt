@@ -146,7 +146,7 @@ git_view_highlight :: proc(b: ^model.Buffer, log_view: bool) {
 	offset := 0
 	span :: proc(b: ^model.Buffer, start, end: int, token: string) {
 		if end > start {
-			append(&b.highlights, model.Highlight_Span{start, end, token})
+			append(&b.highlights, model.Highlight_Span{start = start, end = end, token = token})
 		}
 	}
 	for line in strings.split_lines(text, context.temp_allocator) {
@@ -609,6 +609,12 @@ git_start_op :: proc(e: ^Editor, root: string, args: []string, editor := false, 
 	e.git.op = id
 	e.git.op_alive = true
 	e.git.op_then = then
+	if then != .Open_Workspace {
+		delete(e.git.op_open_path, e.model.allocator)
+		delete(e.git.op_open_name, e.model.allocator)
+		e.git.op_open_path = ""
+		e.git.op_open_name = ""
+	}
 	return true
 }
 
@@ -633,20 +639,48 @@ git_remote_poll :: proc(e: ^Editor) {
 	e.git.op_alive = false
 	git_editor_bridge_reset(e)
 	workspace := model.active_workspace(&e.model)
+	then := e.git.op_then
+	e.git.op_then = .Refresh
 	if owned_process_completed(e, e.git.op, 0) {
-		if workspace != nil && workspace.popup.open && workspace.popup.buffer == e.stream.buffer {
-			model.close_popup(workspace)
-		}
-		if e.git.op_then == .Open_Commit && workspace != nil {
+		// Rust RefreshGitStatusBuffersAndCloseBuffer: destroy the stream Buffer, not only the overlay.
+		close_transient_stream(e)
+		if then == .Open_Commit && workspace != nil {
 			if ctx, ok := git_context(e); ok {
 				git_changed(e, ctx)
 				git_commit_start(e, ctx.workspace)
 				return
 			}
 		}
+		if then == .Open_Workspace && len(e.git.op_open_path) > 0 {
+			path := strings.clone(e.git.op_open_path, context.temp_allocator)
+			delete(e.git.op_open_path, e.model.allocator)
+			delete(e.git.op_open_name, e.model.allocator)
+			e.git.op_open_path = ""
+			e.git.op_open_name = ""
+			_ = open_project_workspace(e, path)
+			return
+		}
+		if then == .Rescan_Projects {
+			project_discovery_for_picker(e)
+		}
+		if then == .Open_Worktree_Branches {
+			open_worktree_branch_picker(e)
+			return
+		}
 	} else {
+		if then == .Open_Worktree_Branches {
+			// Soft-fail like Rust: cached remotes / local branches still usable after auth/network miss.
+			close_transient_stream(e)
+			git_report(e, .Warning, "git: fetch --prune failed; listing branches from what is already fetched")
+			open_worktree_branch_picker(e)
+			return
+		}
 		git_report(e, .Error, "git: the operation failed; see its output")
 	}
+	delete(e.git.op_open_path, e.model.allocator)
+	delete(e.git.op_open_name, e.model.allocator)
+	e.git.op_open_path = ""
+	e.git.op_open_name = ""
 	if workspace != nil {
 		for &b in workspace.buffers {
 			if b.kind == .File {
@@ -849,7 +883,140 @@ GIT_REF_TITLES := [Git_Ref_Action]string {
 @(private)
 git_open_ref_picker :: proc(e: ^Editor, root: string, action: Git_Ref_Action) {
 	e.git.ref_action = action
+	if action != .Worktree {
+		e.git.worktree_oil_buffer = 0
+	}
 	open_picker(e, .Git_Refs)
+}
+
+// Absolute git common dir for `root`, with a trailing `.git` stripped (bare stays as-is).
+@(private)
+git_common_dir :: proc(root: string, allocator := context.allocator) -> (string, bool) {
+	out, ok := git.command(root, {"rev-parse", "--path-format=absolute", "--git-common-dir"}, context.temp_allocator)
+	if !ok {
+		out, ok = git.command(root, {"rev-parse", "--git-common-dir"}, context.temp_allocator)
+	}
+	if !ok {
+		return "", false
+	}
+	path := strings.trim_space(out)
+	if len(path) == 0 {
+		return "", false
+	}
+	if !filepath.is_abs(path) {
+		path = join_path(root, path)
+	}
+	base := path_base(strings.trim_right(path, "/\\"))
+	if base == ".git" {
+		cut := max(strings.last_index_byte(strings.trim_right(path, "/\\"), '/'), strings.last_index_byte(strings.trim_right(path, "/\\"), '\\'))
+		if cut > 0 {
+			return strings.clone(path[:cut], allocator), true
+		}
+	}
+	return strings.clone(path, allocator), true
+}
+
+// Remote/local worktree branch pairs from already-fetched refs (no network).
+// Do not `process.capture` a fetch here — that hides git output and breaks 1Password SSH auth
+// (10s capture timeout + CREATE_NO_WINDOW). Use streamed `git_start_op` instead.
+@(private)
+git_remote_worktree_branches :: proc(root: string, allocator := context.allocator) -> [][2]string {
+	local_set := make(map[string]bool, allocator = context.temp_allocator)
+	if local_out, ok := git.command(root, {"branch", "--format=%(refname:short)"}, context.temp_allocator); ok {
+		for l in strings.split_lines(local_out, context.temp_allocator) {
+			name := strings.trim_space(l)
+			if len(name) > 0 && name != "HEAD" {
+				local_set[name] = true
+			}
+		}
+	}
+	remote_out, remote_ok := git.command(root, {"branch", "-r", "--format=%(refname:short)"}, context.temp_allocator)
+	branches := make([dynamic][2]string, allocator)
+	if remote_ok {
+		for l in strings.split_lines(remote_out, context.temp_allocator) {
+			remote := strings.trim_space(l)
+			if len(remote) == 0 || strings.has_suffix(remote, "/HEAD") {
+				continue
+			}
+			_, branch, split := git_split_ref(remote)
+			if !split {
+				continue
+			}
+			local := branch
+			if local_set[branch] {
+				local, _ = strings.replace_all(remote, "/", "-", context.temp_allocator)
+			}
+			append(&branches, [2]string{strings.clone(remote, allocator), strings.clone(local, allocator)})
+		}
+	}
+	if len(branches) == 0 {
+		for name in local_set {
+			if name == "HEAD" {
+				continue
+			}
+			owned := strings.clone(name, allocator)
+			append(&branches, [2]string{owned, owned})
+		}
+	}
+	return branches[:]
+}
+
+@(private)
+open_worktree_branch_picker :: proc(e: ^Editor) {
+	if e.git.worktree_oil_buffer == 0 {
+		return
+	}
+	e.git.ref_action = .Worktree
+	open_picker(e, .Git_Refs)
+}
+
+// Oil `g w n` / `oil.git-worktree`: start a worktree create from the focused Directory Buffer.
+oil_git_worktree_begin :: proc(e: ^Editor) -> bool {
+	focused := model.focused_buffer(&e.model)
+	if focused == nil || focused.kind != .Directory {
+		git_report(e, .Error, "git: oil.git-worktree needs a directory listing")
+		return false
+	}
+	workspace := model.active_workspace(&e.model)
+	if workspace == nil || len(workspace.root) == 0 {
+		git_report(e, .Error, "git: no Project Workspace root")
+		return false
+	}
+	e.git.worktree_oil_buffer = focused.id
+	e.git.ref_action = .Worktree
+	// One streamed fetch keeps progress visible and lets SSH agents prompt.
+	if git_start_op(e, workspace.root, {"fetch", "--all", "--prune", "--progress"}, then = .Open_Worktree_Branches) {
+		return true
+	}
+	open_worktree_branch_picker(e)
+	return true
+}
+
+// Dashboard "+ new worktree": oil at common dir, streamed `fetch --all --prune` (SSH/1Password can
+// prompt like status-buffer push), then the branch picker.
+@(private)
+open_git_worktree_dashboard_create :: proc(e: ^Editor, root: string) -> bool {
+	base, ok := git_common_dir(root, context.temp_allocator)
+	if !ok {
+		base = root
+	}
+	_ = pane_split(e, .Vertical)
+	if !open_directory(e, base) {
+		git_report(e, .Error, fmt.tprintf("git: cannot open oil at %s", base))
+		return false
+	}
+	focused := model.focused_buffer(&e.model)
+	if focused == nil || focused.kind != .Directory {
+		return false
+	}
+	e.git.worktree_oil_buffer = focused.id
+	e.git.ref_action = .Worktree
+	// One streamed fetch (not per-remote capture): keeps progress visible and lets SSH agents prompt.
+	if git_start_op(e, root, {"fetch", "--all", "--prune", "--progress"}, then = .Open_Worktree_Branches) {
+		return true
+	}
+	open_worktree_branch_picker(e)
+	return true
 }
 
 // Picker rows: branches (local first), recent commits or remotes. `path` holds the ref.
@@ -862,6 +1029,19 @@ fill_git_ref_rows :: proc(e: ^Editor) {
 	root := workspace.root
 	switch git_ref_kind(e.git.ref_action) {
 	case .Branch:
+		if e.git.ref_action == .Worktree && e.git.worktree_oil_buffer != 0 {
+			for pair in git_remote_worktree_branches(root, context.temp_allocator) {
+				remote := picker_own(e, pair[0])
+				local := picker_own(e, pair[1])
+				append(&e.picker.items, Picker_Row{
+					label = remote,
+					icon = GIT_ICON_BRANCH,
+					path = remote,
+					preview = local,
+				})
+			}
+			break
+		}
 		args := []string{"branch", "--all", "--format=%(refname:short)"} if e.git.ref_action != .Checkout else []string{"branch", "--format=%(refname:short)"}
 		out, _ := git.command(root, args, context.temp_allocator)
 		for l in strings.split_lines(out, context.temp_allocator) {
@@ -901,6 +1081,11 @@ select_git_ref_row :: proc(e: ^Editor, row: Picker_Row) -> bool {
 	workspace := model.active_workspace(&e.model)
 	if workspace == nil {
 		return false
+	}
+	if e.git.ref_action == .Worktree && e.git.worktree_oil_buffer != 0 {
+		local := row.preview if len(row.preview) > 0 else row.path
+		finish_oil_worktree_branch_selection(e, e.git.worktree_oil_buffer, row.path, local, false)
+		return true
 	}
 	git_ref_apply(e, workspace.root, e.git.ref_action, row.path)
 	return true
@@ -960,6 +1145,66 @@ git_ref_apply :: proc(e: ^Editor, root: string, action: Git_Ref_Action, ref: str
 	}
 }
 
+// After oil branch pick: append a blank line, enter Insert, and wait for Esc → worktree add.
+@(private)
+finish_oil_worktree_branch_selection :: proc(
+	e: ^Editor,
+	buffer_id: model.Buffer_Id,
+	remote_branch, local_branch: string,
+	create_new_branch: bool,
+) {
+	workspace := model.active_workspace(&e.model)
+	if workspace == nil {
+		return
+	}
+	b := model.find_buffer(workspace, buffer_id)
+	if b == nil || b.kind != .Directory {
+		git_report(e, .Error, "git: oil listing missing for worktree path")
+		return
+	}
+	buffer.set_cursor(&b.text, buffer.length(&b.text))
+	buffer.insert(&b.text, b.text.cursor, "\n")
+	line, _ := buffer.line_col(&b.text, b.text.cursor)
+	clear_pending_worktree(e)
+	e.pending_worktree = {
+		active = true,
+		buffer = buffer_id,
+		line = line,
+		remote_branch = strings.clone(remote_branch, e.model.allocator),
+		local_branch = strings.clone(local_branch, e.model.allocator),
+		create_new_branch = create_new_branch,
+	}
+	e.git.worktree_oil_buffer = 0
+	_ = model.focus_buffer(workspace, buffer_id)
+	enter_insert(e, &b.text, b.text.cursor)
+}
+
+// `b w` / oil Esc: create a worktree at `dir` for the given branches and open it.
+@(private)
+git_create_worktree_at :: proc(
+	e: ^Editor,
+	root, remote_branch, local_branch, dir: string,
+	create_new_branch: bool,
+) -> bool {
+	if os.exists(dir) {
+		git_report(e, .Error, fmt.tprintf("git: worktree path already exists: %s", dir))
+		return false
+	}
+	ok: bool
+	if create_new_branch {
+		ok = git_run(e, root, {"worktree", "add", "-b", local_branch, dir})
+	} else if remote_branch == local_branch {
+		ok = git_run(e, root, {"worktree", "add", dir, local_branch})
+	} else {
+		ok = git_run(e, root, {"worktree", "add", "--track", "-b", local_branch, dir, remote_branch})
+	}
+	if ok {
+		git_report(e, .Success, fmt.tprintf("git: worktree %s", dir))
+		open_project_workspace(e, dir)
+	}
+	return ok
+}
+
 // `b w`: a worktree for `ref` next to the repository (`<repo>-<branch>`), opened as a Workspace.
 // A remote branch (`origin/x`) gets a local branch `x` tracking it.
 @(private)
@@ -977,14 +1222,7 @@ git_create_worktree :: proc(e: ^Editor, root, ref: string) {
 	cut := max(strings.last_index_byte(trimmed, '/'), strings.last_index_byte(trimmed, '\\'))
 	parent := trimmed[:max(cut, 0)]
 	dir := fmt.tprintf("%s/%s-%s", parent, trimmed[cut + 1:], safe)
-	ok: bool
-	if remote_ref {
-		ok = git_run(e, root, {"worktree", "add", "--track", "-b", branch, dir, ref})
-	} else {
-		ok = git_run(e, root, {"worktree", "add", dir, branch})
-	}
-	if ok {
-		git_report(e, .Success, fmt.tprintf("git: worktree %s", dir))
-		open_project_workspace(e, dir)
-	}
+	remote := ref if remote_ref else branch
+	local := branch
+	_ = git_create_worktree_at(e, root, remote, local, dir, false)
 }

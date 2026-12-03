@@ -1,6 +1,6 @@
 package user
 
-import "user:sdk"
+import "sdk"
 
 // The `workspace_dock` Builtin Plugin: the vertical list of open Workspaces. Focusing it enters
 // the Workspace Dock Minor Mode, whose chords override the Workspace (Vim) bindings.
@@ -16,12 +16,12 @@ workspace_dock_specs := [?]Command_Spec {
 
 @(private)
 workspace_dock_key_bindings := [?]sdk.Key_Binding {
-	{chord = "ctrl+h", command = "workspace.dock.focus", scope = .Workspace, vim_mode = .Normal},
-	{chord = "j", command = "workspace.dock.next", scope = .Workspace_Dock, vim_mode = .Any},
-	{chord = "k", command = "workspace.dock.previous", scope = .Workspace_Dock, vim_mode = .Any},
-	{chord = "escape", command = "workspace.dock.leave", scope = .Workspace_Dock, vim_mode = .Any},
-	{chord = "ctrl+l", command = "workspace.dock.leave", scope = .Workspace_Dock, vim_mode = .Any},
-	{chord = "ctrl+d", command = "workspace.delete", scope = .Workspace_Dock, vim_mode = .Any},
+	kb("workspace.dock.focus", .Workspace, .Normal, kc('h', MOD_CTRL)),
+	kb("workspace.dock.next", .Workspace_Dock, .Any, kc('j')),
+	kb("workspace.dock.previous", .Workspace_Dock, .Any, kc('k')),
+	kb("workspace.dock.leave", .Workspace_Dock, .Any, kc(ESCAPE)),
+	kb("workspace.dock.leave", .Workspace_Dock, .Any, kc('l', MOD_CTRL)),
+	kb("workspace.delete", .Workspace_Dock, .Any, kc('d', MOD_CTRL)),
 }
 
 @(private)

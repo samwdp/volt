@@ -71,7 +71,7 @@ Follow-ups:
 - Panes are a flat list with one orientation, and the same Buffer in two Panes shares one scroll position. Move to a split tree with per-Pane scroll.
 - The terminal grid is sized from the focused Pane only.
 - Bracketed paste is tracked but nothing pastes into the terminal yet.
-- ACP has no mode or model pickers and no slash commands.
+- ~~ACP has no mode or model pickers and no slash commands.~~ Done later: `acp.pick-mode` / `acp.pick-model` / `acp.cycle-mode` / `acp.complete-slash` in `user/acp.odin` + `libs/editor/acp_options.odin`.
 
 ## Fixed in pass 5: P1 batch
 
@@ -163,7 +163,7 @@ A plugin-by-plugin sweep of `user/*.rs` and `crates/editor-sdl/src/shell` agains
 | Mouse input | `libs/app/mouse.odin` + `libs/editor/mouse.odin`. Click focuses a Pane and places the cursor; drag selects; Shift+click extends; clicking a Workspace Dock row switches to it. Rust selected the line on double-click; here double-click selects the word and triple-click the line. A drag held past a Pane edge keeps scrolling. The wheel scrolls the Pane under the pointer without taking focus, and keeps touchpad fractions (Rust rounded them away). It also scrolls terminal scrollback (Normal mode) and moves the picker selection. |
 | Scrollbar | `libs/app/scrollbar.odin`. A thumb sized to the visible share of the file. The track also marks errors and warnings, so problems off screen show. |
 | Oil options | `libs/editor/oil.odin`. `g .` hidden entries, `g s` sort (name / name desc / most recent first, a third mode Rust lacked), `g p` preview, `ctrl+\` / `ctrl+|` splits, `g o` open with the system, `g R` refresh, `g ?` help, `g \` Recycle Bin toggle. Deletes go to the Recycle Bin by default (Rust: permanent), so they apply without the second `:w`. Preview reuses the next Pane and keeps focus on the listing (Rust used a popup that covered it). The keys live in a new `Oil` fallthrough keymap scope and never shadow core keys (Rust's `ctrl+p`, `ctrl+l` and `g x` would hide the command picker, window-right and workspace close). `[oil] show_hidden / sort / trash` in global.toml. |
-| Treesitter context header and ghost text | `libs/editor/syntax_context.odin` + `libs/app/syntax_context.odin`. One walk up the syntax tree from the Pane's top line gives both a sticky header (the blocks scrolled out above, outermost first) and ghost labels after visible closing lines whose header is off screen. Rust took both from the cursor, so they went stale while scrolling. Node kinds match by prefix (Rust's `contains("for")` matched `format_*`). |
+| Treesitter context header and ghost text | `libs/editor/syntax_context.odin` + `libs/app/syntax_context.odin`. Both walk ancestors of the Buffer cursor (Rust model): sticky header keeps those whose header scrolled above the Pane top; ghost labels closings of blocks that still enclose the cursor (innermost wins on a shared end line). Reuses the live highlight tree (Rust cold-parses). Control-flow headers strip a leading `}` (`} else if …`). Node kinds match by prefix (Rust's `contains("for")` matched `format_*`). Ghost draws on wrapped Panes after the last wrap segment. |
 | Grammar picker and recompile | `syntax.grammars` lists every registered language with installed ones marked; Enter installs or updates. `syntax.update-grammars` queues a fetch and rebuild of every installed grammar. A repository with `grammar.js` but no `src/parser.c` runs `tree-sitter generate` first (CLI on PATH). On Windows the compile uses MSVC (`cl.exe` on PATH, else Visual Studio via vswhere + `vcvars64.bat` in a generated batch file) unless `CC` is set; otherwise gcc/clang. Code: `libs/editor/grammar_install.odin`. |
 | Language Server installer | `lsp.install-server` (`space l i`) installs the focused file's server, else opens the picker; `lsp.install-picker` (`space l I`) and `:LspInstall [id]` too. Recipes sit on `Language_Server_Spec.install`: npm (typescript, vscode json/html/css, yaml, bash), dotnet tool (csharp-ls), go (gopls), pip in a venv (jedi), cargo (`tombi-cli`: Rust's `tombi` crate is a placeholder). Packages go to `%LOCALAPPDATA%\volt\lsp\packages\<id>`, then a shim into `lsp\bin`; sibling servers of one package (vscode-langservers-extracted) get shims too. No recipe yet (release archives): rust-analyzer, ols, clangd, zls, lua-language-server, marksman. Code: `libs/editor/lsp_install.odin`. |
 
@@ -188,7 +188,7 @@ Every Rust key binding was compared with the Odin bindings. The Rust list came f
 | `space b d` | Added as an alias of `space d b` (buffer close), the Doom Emacs order. |
 | `terminal.popup` emitted a hook nothing handled | Dropped; opening the buffer already shows the popup. |
 
-Git status keys (`q` closes, and the full magit-style key set) are in the git status pass below. Not bound because the feature does not exist in Odin: issues (`space i …`), image zoom, markdown pretty, browser dock, `oil.git-worktree`, ACP model picker and mode cycling. Rust's ACP `ctrl+s` / `ctrl+tab` overrides were left out because they shadow save and the calculator pane switch.
+Git status keys (`q` closes, and the full magit-style key set) are in the git status pass below. Still unbound / missing as packages: browser dock (intentional). Issues (`space i …`), oil `g w n`, image zoom, lean PDF, and .NET NuGet buffers landed (see rescan). Markdown Pretty and ACP mode/model/slash later landed (see rescan below). Rust's ACP `ctrl+s` / `ctrl+tab` overrides were left out because they shadow save and the calculator pane switch.
 
 ## Fixed in the git status pass: full magit-style status
 
@@ -253,6 +253,29 @@ Verified with the Plays `play_git_status_core_loop`, `play_git_status_layout_and
 | Ctrl+V / Ctrl+Shift+V in the `:` line or the inline `/` prompt (`d/`, Visual `/`) cancelled the prompt and dropped what was typed: `handle_pending_chord` sent every chord it did not know to `reset_vim_pending`, and nothing read the clipboard | One branch in `handle_pending_chord` appends `prompt_paste_text` (registers.odin) to `search_input`, which every one-line prompt shares, so `:`, `d/`, Visual `/`, `:rename` and `:debug` all paste; the prompt stays open and Enter runs it. Rust needs a separate paste hook per overlay (command line, input prompt). Rust deletes every newline, gluing the lines of a multi-line copy into one garbled path or pattern; here the first non-empty line is pasted (a yanked line's trailing newline is dropped), and an empty clipboard falls back to the unnamed register like Insert-mode paste. Play: `play_vim_prompt_paste_clipboard`. |
 | The Files picker (`ctrl+.`) could not create a file: Enter with a typed path that matched no row did nothing (`select_picker_row` returned false without a row) | When the Files picker has no matching row, Enter treats the query as a path relative to the Project Workspace root: `workspace_file_path` validates it and `create_workspace_file` (libs/editor/file_io.odin) makes the parent directories and an empty file, then opens it focused; a matching row still just opens. Rust attaches a `submit_action` fallback to every picker overlay for this one picker; here it is one branch in `select_picker_row`. Better than Rust: a refused path (absolute, `..`, outside a Project Workspace) logs why and leaves the picker open with the query, so it can be fixed instead of retyped; drive-relative `C:foo` and any `:` are refused (Rust's `is_absolute` let them through and `join` escaped the root); `\` is accepted as a separator; a trailing `/` is refused instead of creating a file named after the directory; an existing untracked file is opened, never truncated, and an existing directory is refused by name. Plays: `play_files_picker_creates_file_from_unmatched_query`, `play_files_picker_enter_on_match_opens_row`. |
 
+## Rescan 2026-12-02 (code vs this audit)
+
+Plugin-by-plugin check against live Odin. Several open-table rows below were stale; corrected here. Detail for ACP cursor/chrome: `PARITY_GAPS_CURSOR_ACP.md` (also rescanned).
+
+**Rewrite rule (2026-12-02):** capability parity, not lift-and-shift. If Rust design is awkward (hook soup, empty `interactive` buffers, PDF open-mode spaghetti, ACP four-pane structs), Odin keeps a cleaner native model and only preserves familiar commands/keys when they still fit.
+
+| Area | Was | Now | Remaining |
+| --- | --- | --- | --- |
+| ACP mode / model / slash | Missing | **Done** | Prefer not rebinding Rust `ctrl+s` / `ctrl+tab` |
+| ACP sections, Output scroll/yank, mouse, dock logos | Missing in `PARITY_GAPS_*` | **Done** (Plan/Output/Input) | Footer stays status chrome (not navigable); Output markdown/image blit still thinner |
+| `pi` ACP client | Empty args (also empty in Rust) | **Done** — `npx -y pi-acp` in catalog + `global.toml` (better than Rust stub) | Needs `pi` on PATH |
+| Markdown Pretty | Listed missing | **Done** — package + paint + `space m p` | Optional inline images |
+| Statusline icons | P2 open | **Done** (NFM glyphs in segments) | — |
+| LSP server install / watched files / csharp metadata / incremental didChange | Mixed stale claims | **Done** | Copilot opt-in polish; snippet expand on accept; archive install recipes |
+| DAP extras | Logic present, UI unwired | **Commands + Ex wired** (`dap.*`, `:DebugAttach` / `:DebugWatch` / `:DebugEval` / `:DebugBp*`) | Config/recent pickers still stubs; thread picker stub |
+| `oil.git-worktree` | Missing oil chord | **Done** — `g w n` / `oil.git-worktree` → existing oil worktree flow | — |
+| `git.status-open-popup` | Not ported | Still not | Intentional pane-only status |
+| Browser dock/tabs/popup | Not ported | Still not | Intentional Buffer-as-tab. URL entry: `space o b` open / `space o n` navigate (type host in picker); header click → navigate |
+| `issues`, `image`, `pdf`, `db`, `dotnet` | Mixed | **Done** (odinrewrite-review PASS) | Image blit+zoom+SVG. PDF stub+external. DB sqlite3 CLI. Issues board. Dotnet: `space n o` / `space n s` + buffer-local keys. No section-tree clones |
+| Ligatures / FPS overlay / golden-ratio panes | Open | **Done** (lean) — `[ui]` + toggles; ligatures = kerning only (no TextEngine/HB liga) | Honest: no real liga off without TextEngine |
+| Toast clicks + picker row clicks | Open | **Done** — toast dismiss; picker row accept; browser hide under toast | Better than Rust: click accepts; toast MVP dismiss-only |
+| `interactive.*` | Left out | Still left out | Intentional (ACP + calculator cover it) |
+
 ## Editing core
 
 | Pri | Gap | Recommendation |
@@ -263,17 +286,19 @@ Verified with the Plays `play_git_status_core_loop`, `play_git_status_layout_and
 
 | Pri | Gap | Recommendation |
 | --- | --- | --- |
-| P2 | DAP extras: conditional breakpoints, watch expressions, expanding nested variables, attach, multiple threads in the view. | Add on demand. |
+| P2 | ~~DAP Ex/command wiring.~~ Done (`user/compile.odin` `dap.*`, Ex `:DebugAttach` / `:DebugWatch` / `:DebugEval` / `:DebugBp*`). Remaining: config/recent pickers, thread picker UI. | Finish pickers on demand. |
 | P2 | ~~No language injections (code inside markdown or HTML).~~ | Done: load `injections.scm` (with `; inherits:` flatten), resolve `#set! injection.language` / `@injection.language`, highlight nested ranges (depth cap 8). `markdown-inline` registered. Plays: `play_highlight_markdown_fenced_rust`, `play_highlight_html_script_javascript`. |
-| P2 | LSP features still missing: server install, Copilot. | Move the catalog to TOML data. |
-| P2 | Issues board, .NET manager, database client (`user/db.rs`). | Skip the issues board and .NET manager. The DB client needs a driver decision first. |
+| P2 | ~~LSP server install.~~ Done (`lsp.install-server` / recipes). Remaining: Copilot opt-in ghost path polish; archive install recipes for rust-analyzer/ols/clangd/zls/lua-ls/marksman; completion snippet expand on accept. | Catalog → TOML optional. |
+| P2 | ~~Issues / .NET / DB packages.~~ **Done** (review PASS after Wire FIX): same MVP shapes; `dotnet.open`/`dotnet.search` now `space n o` / `space n s`. Remaining: issues place/jump-refs stubs; multi-csproj picker polish; Postgres/SQL Server later. | |
 
 ## UI, rendering & terminal
 
 | Pri | Gap | Recommendation |
 | --- | --- | --- |
-| P2 | Statusline icons and ligatures. | Add after the font fix (icon glyphs need a font that has them). |
-| P2 | Browser pages are not hidden under notification toasts (Rust hid a page a toast overlapped), so a toast over a page is covered by it. | Hide the page while a toast intersects it, once the toast geometry is exposed from `libs/app/overlays.odin`. |
-| P2 | Image/PDF viewers, markdown pretty view, clickable toasts, picker row clicks, ligatures toggle, FPS overlay, golden-ratio panes. | SDL_image for images. Open PDFs in the system app (oil `g x` already can). Toast clicks once the toast geometry is exposed from `overlays.odin`. |
+| P2 | ~~Statusline icons.~~ Done (branch/diag/lang/LSP NFM glyphs). | — |
+| P2 | ~~UI polish lean.~~ **Done** (not Rust `golden_ratio_override` soup): `[ui]` — `ligatures` / `show_fps` / `golden_ratio_panes`; toggles `ui.ligatures-toggle`, `ui.fps-toggle`, `pane.golden-ratio-toggle`. FPS corner overlay; golden = focused of 2 panes gets `total/φ`. Ligatures honest: kerning toggle only (no TextEngine/HB). Play: `ui_polish_test.odin`. | Optional: TextEngine for real liga off. |
+| P2 | ~~Toast clicks / picker row clicks / browser under toast.~~ **Done** (review PASS): one `mouse_down` hit path; `App.toast_hits` → dismiss; `picker_activate_row` accept (Rust still swallows); browser hides when toast rect intersects. Plays: `toast_click_test`, `play_picker_row_click_accepts`, `play_browser_hides_under_toast`. | |
+| P2 | ~~Image/PDF viewers.~~ Image **done** (`Buffer_Kind.Image`, SDL_image blit, zoom Ctrl+=/- /0, SVG toggle Ctrl+c Ctrl+c). PDF **lean MVP**: `Buffer_Kind.Pdf` text stub + `pdf.open-external` (system open); page-nav commands are stubs (no pdftocairo blit, no Latex/Markdown/Rendered open-mode spaghetti). | PDF next: optional pdftocairo page blit, or WebView2 `file:///` if that path is preferred. |
+| P2 | ~~Oil `oil.git-worktree` / `g w n`.~~ Done (reuses oil worktree flow; `g w` still open-workspace via timeout). | — |
 
 The terminal mojibake in the 09:25 screenshot comes from an older build. The current pty → grid → draw path decodes UTF-8 correctly, as tested with nu and starship. `build/volt.exe` predated `grid.odin`, so rebuild before re-testing.

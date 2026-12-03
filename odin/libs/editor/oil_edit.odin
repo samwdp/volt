@@ -4,6 +4,7 @@ import "core:fmt"
 import "core:os"
 import "core:path/filepath"
 import "core:strings"
+import "clients:lsp_client"
 import "libs:buffer"
 import "libs:model"
 
@@ -244,12 +245,48 @@ oil_paste_yank :: proc(e: ^Editor, b: ^model.Buffer) -> bool {
 	return true
 }
 
+// Esc after "+ new worktree" branch pick: typed oil line → `git worktree add`.
+@(private)
+oil_apply_pending_worktree :: proc(e: ^Editor, b: ^model.Buffer) -> bool {
+	if !e.pending_worktree.active || e.pending_worktree.buffer != b.id {
+		return false
+	}
+	pending := e.pending_worktree
+	remote := strings.clone(pending.remote_branch, context.temp_allocator)
+	local := strings.clone(pending.local_branch, context.temp_allocator)
+	create_new := pending.create_new_branch
+	line := pending.line
+	clear_pending_worktree(e)
+	lines := strings.split_lines(buffer.contents(&b.text, context.temp_allocator), context.temp_allocator)
+	name := ""
+	if line >= 0 && line < len(lines) {
+		name = oil_strip_icon(strings.trim_space(lines[line]))
+		name = strings.trim_right(name, "/")
+	}
+	if len(name) == 0 {
+		git_report(e, .Error, "git: worktree directory name is required")
+		return true
+	}
+	workspace := model.active_workspace(&e.model)
+	root := workspace.root if workspace != nil else ""
+	if len(root) == 0 {
+		git_report(e, .Error, "git: no Project Workspace for worktree add")
+		return true
+	}
+	dir := name if filepath.is_abs(name) else join_path(b.path, name)
+	_ = git_create_worktree_at(e, root, remote, local, dir, create_new)
+	return true
+}
+
 // Applies dirty oil edits. When `confirm_deletes` is true and trash is off, the first call with
 // deletes only warns (second identical `:w` applies). Escape/`dd` pass false.
 @(private)
 oil_apply_now :: proc(e: ^Editor, b: ^model.Buffer, confirm_deletes: bool) -> bool {
 	if b == nil || b.kind != .Directory {
 		return false
+	}
+	if oil_apply_pending_worktree(e, b) {
+		return true
 	}
 	after := buffer.contents(&b.text, context.temp_allocator)
 	actions, err := oil_plan(b.path, b.listing, after)
@@ -295,8 +332,41 @@ oil_apply_now :: proc(e: ^Editor, b: ^model.Buffer, confirm_deletes: bool) -> bo
 		log_message(e, strings.concatenate({"oil: ", failure}, context.temp_allocator))
 		return false
 	}
+	lsp_notify_oil_actions(e, actions[:])
 	log_message(e, fmt.tprintf("oil: applied %d change(s)", len(actions)))
+	maybe_finish_workspace_create(e, actions[:])
 	return true
+}
+
+@(private)
+lsp_notify_oil_actions :: proc(e: ^Editor, actions: []Oil_Action) {
+	changes: [dynamic]lsp_client.File_Change
+	changes.allocator = context.temp_allocator
+	for a in actions {
+		switch a.op {
+		case .Create_File, .Create_Dir:
+			append(&changes, lsp_client.File_Change{path = a.to, kind = .Created})
+		case .Delete:
+			append(&changes, lsp_client.File_Change{path = a.from, kind = .Deleted})
+		case .Rename:
+			append(&changes, lsp_client.File_Change{path = a.from, kind = .Deleted})
+			append(&changes, lsp_client.File_Change{path = a.to, kind = .Created})
+		}
+	}
+	lsp_notify_disk_changes(e, changes[:])
+}
+
+// After "+ Create New": a sole Create_Dir triggers `git init` and opens the new Project Workspace.
+@(private)
+maybe_finish_workspace_create :: proc(e: ^Editor, actions: []Oil_Action) {
+	if !e.pending_workspace_create {
+		return
+	}
+	if len(actions) != 1 || actions[0].op != .Create_Dir {
+		return
+	}
+	e.pending_workspace_create = false
+	start_workspace_git_init(e, actions[0].to)
 }
 
 // True when `b` is the text of the focused Directory Buffer.

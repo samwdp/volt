@@ -1,5 +1,6 @@
 package host
 
+import "libs:input"
 import "user:sdk"
 
 // Activated Plugin metadata. Strings and action lists view User Library memory, so a Registry
@@ -26,7 +27,8 @@ Registered_Hook :: struct {
 }
 
 Registered_Key_Binding :: struct {
-	chord:        string,
+	chords:       [sdk.KEY_BINDING_MAX_CHORDS]sdk.Key_Chord,
+	chord_count:  u32,
 	command:      string,
 	scope:        sdk.Keymap_Scope,
 	vim_mode:     sdk.Vim_Mode,
@@ -143,16 +145,18 @@ register_package_bindings :: proc(registry: ^Registry, p: sdk.Package) -> Regist
 		if _, exists := find_command(registry, command); !exists {
 			return Unknown_Command{command, package_name}
 		}
-		append(
-			&registry.key_bindings,
-			Registered_Key_Binding {
-				chord = string(binding.chord),
-				command = command,
-				scope = binding.scope,
-				vim_mode = binding.vim_mode,
-				package_name = package_name,
-			},
-		)
+		registered := Registered_Key_Binding {
+			chord_count = binding.chord_count,
+			command = command,
+			scope = binding.scope,
+			vim_mode = binding.vim_mode,
+			package_name = package_name,
+		}
+		n := min(int(binding.chord_count), sdk.KEY_BINDING_MAX_CHORDS)
+		for i in 0 ..< n {
+			registered.chords[i] = binding.chords[i]
+		}
+		append(&registry.key_bindings, registered)
 	}
 	for binding in sdk.package_hook_bindings(p) {
 		command := string(binding.command_name)
@@ -180,6 +184,29 @@ registry_destroy :: proc(registry: ^Registry) {
 	delete(registry.key_bindings)
 	delete(registry.hook_bindings)
 	registry^ = {}
+}
+
+// Friendly chord sequence for a registered binding (`ctrl+n`, `space g s`).
+registered_chord_spec :: proc(binding: Registered_Key_Binding, allocator := context.temp_allocator) -> string {
+	n := int(binding.chord_count)
+	if n <= 0 {
+		return ""
+	}
+	chords := make([]input.Chord, n, allocator)
+	for i in 0 ..< n {
+		mods: input.Modifiers
+		if binding.chords[i].mods & 1 != 0 {
+			mods += {.Ctrl}
+		}
+		if binding.chords[i].mods & 2 != 0 {
+			mods += {.Shift}
+		}
+		if binding.chords[i].mods & 4 != 0 {
+			mods += {.Alt}
+		}
+		chords[i] = {key = rune(binding.chords[i].key), mods = mods}
+	}
+	return input.format_chord_sequence(chords, allocator)
 }
 
 find_command :: proc(registry: ^Registry, name: string) -> (Registered_Command, bool) {

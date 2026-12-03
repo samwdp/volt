@@ -64,29 +64,97 @@ handle_mouse :: proc(a: ^App) {
 mouse_down :: proc(a: ^App, m: input.Mouse) {
 	a.mouse.dragging = false
 	e := &a.editor
+	// One hit path: toast dismiss (last paint rects) → picker row accept → docks/panes.
+	// Click on a toast dismisses it (MVP). Click on a picker row accepts like Enter.
+	for i := 0; i < len(a.toast_hits); i += 1 {
+		hit := a.toast_hits[i]
+		if !rect_has(hit.rect, m.x, m.y) {
+			continue
+		}
+		key := hit.key
+		// Drop the hit before free — `Toast_Hit.key` views the notification entry.
+		ordered_remove(&a.toast_hits, i)
+		_ = editor.notification_clear(e, key)
+		return
+	}
 	if editor.picker_open(e) {
+		if row, ok := picker_row_at(a, m.x, m.y); ok {
+			_ = editor.picker_activate_row(e, row)
+		}
 		return
 	}
 	ws_dock, acp_dock, area := layout_docks(a)
+	panes_area, popup_area, show_popup := split_for_popup(a, area)
 	if ws_dock.w > 0 && rect_has(ws_dock, m.x, m.y) {
+		if workspace := model.active_workspace(&e.model); workspace != nil && workspace.popup.open {
+			workspace.popup.focused = false
+		}
 		// Rows as draw_dock lays them out.
 		step := line_step(a)
 		first := ws_dock.y + MARGIN + step * 1.5
 		if m.y >= first {
-			model.switch_workspace(&e.model, int((m.y - first) / step))
+			editor.switch_workspace(e, int((m.y - first) / step))
 		}
 		return
 	}
 	if acp_dock.w > 0 && rect_has(acp_dock, m.x, m.y) {
+		if workspace := model.active_workspace(&e.model); workspace != nil && workspace.popup.open {
+			workspace.popup.focused = false
+		}
 		// Cards as draw_acp_dock lays them out: a click opens that session's ACP Buffer.
-		if card, hit := acp_dock_card_at(acp_dock, line_step(a), len(e.acp_sessions), m.x, m.y); hit {
+		if card, hit := acp_dock_card_at(acp_dock, line_step(a), editor.acp_dock_count(e), m.x, m.y); hit {
 			if editor.acp_activate(e, card) {
 				editor.acp_dock_focus(e)
 			}
 		}
 		return
 	}
-	index, r, ok := pane_at(a, area, m.x, m.y)
+	// Rust `in_popup`: click in the bottom band focuses the docked popup.
+	if show_popup && rect_has(popup_area, m.x, m.y) {
+		if workspace := model.active_workspace(&e.model); workspace != nil {
+			workspace.popup.focused = true
+		}
+		b := popup_buffer(a)
+		if b == nil ||
+		   b.kind == .Terminal ||
+		   b.kind == .Picker ||
+		   b.kind == .Browser ||
+		   (b.kind == .Image && b.image_mode == .Rendered) {
+			return
+		}
+		if b.kind == .Acp {
+			mouse_down_acp(a, m, -1, popup_area, b)
+			return
+		}
+		offset := text_offset_at(a, b, popup_area, m.x, m.y)
+		unit := editor.Mouse_Unit.Char
+		switch {
+		case m.clicks >= 3:
+			unit = .Line
+		case m.clicks == 2:
+			unit = .Word
+		}
+		if .Shift in m.mods && editor.mode(e) == .Visual {
+			editor.mouse_select(e, editor.visual_anchor(e), offset, .Char)
+		} else if unit == .Char {
+			editor.mouse_place_cursor(e, offset)
+		} else {
+			editor.mouse_select(e, offset, offset, unit)
+		}
+		a.mouse = {
+			dragging       = true,
+			pane           = -1,
+			buffer         = b.id,
+			anchor         = offset,
+			unit           = unit,
+			x              = m.x,
+			y              = m.y,
+			wheel          = a.mouse.wheel,
+			last_scroll_ms = shell.ticks_ms(),
+		}
+		return
+	}
+	index, r, ok := pane_at(a, panes_area, m.x, m.y)
 	if !ok {
 		return
 	}
@@ -96,7 +164,20 @@ mouse_down :: proc(a: ^App, m: input.Mouse) {
 		mouse_down_acp(a, m, index, r, b)
 		return
 	}
-	if b == nil || b.kind == .Terminal || b.kind == .Picker || b.kind == .Browser {
+	if b != nil && b.kind == .Browser {
+		// Header rows (URL/title): open the URL prompt. Page body: focus the WebView.
+		page := browser_page_rect(a, r)
+		if m.y < f32(page.y) {
+			editor.browser_prompt_url(e, true)
+		} else {
+			editor.browser_focus_page(e)
+		}
+		return
+	}
+	if b == nil ||
+	   b.kind == .Terminal ||
+	   b.kind == .Picker ||
+	   (b.kind == .Image && b.image_mode == .Rendered) {
 		return
 	}
 	offset := text_offset_at(a, b, r, m.x, m.y)
@@ -152,11 +233,12 @@ mouse_down_acp :: proc(a: ^App, m: input.Mouse, pane: int, r: Rect, b: ^model.Bu
 		unit = .Word
 	}
 	if section == .Input {
-		editor.acp_section_focus(e, .Input)
 		anchor = session.transcript_len + editor.acp_input_offset_at(session, editor.acp_input(e, session), lx, ly)
 		if unit == .Char {
-			editor.mouse_place_cursor(e, anchor)
+			// Char click enters Insert so Ctrl+Shift+V, `/`, and `@` hit the ACP input paths.
+			editor.acp_input_enter_insert_at(e, anchor)
 		} else {
+			editor.acp_section_focus(e, .Input)
 			editor.mouse_select(e, anchor, anchor, unit)
 		}
 	} else {
@@ -211,12 +293,33 @@ acp_drag_to :: proc(a: ^App, r: Rect, x, y: f32) {
 mouse_drag_to :: proc(a: ^App, x, y: f32) {
 	e := &a.editor
 	b := editor.focused_buffer(e)
-	if b == nil || b.id != a.mouse.buffer || editor.pane_active_index(e) != a.mouse.pane {
+	if b == nil || b.id != a.mouse.buffer {
 		a.mouse.dragging = false
 		return
 	}
 	_, _, area := layout_docks(a)
-	r := pane_rect(area, a.mouse.pane, max(editor.pane_count(e), 1), editor.pane_split_orientation(e))
+	panes_area, popup_area, show_popup := split_for_popup(a, area)
+	r: Rect
+	if a.mouse.pane < 0 {
+		if !show_popup || !editor.popup_focused(e) {
+			a.mouse.dragging = false
+			return
+		}
+		r = popup_area
+	} else {
+		if editor.pane_active_index(e) != a.mouse.pane {
+			a.mouse.dragging = false
+			return
+		}
+		r = pane_rect(
+			panes_area,
+			a.mouse.pane,
+			max(editor.pane_count(e), 1),
+			editor.pane_split_orientation(e),
+			editor.pane_active_index(e),
+			editor.golden_ratio_panes_enabled(e),
+		)
+	}
 	if b.kind == .Acp {
 		acp_drag_to(a, r, x, y)
 		return
@@ -242,7 +345,23 @@ mouse_drag_autoscroll :: proc(a: ^App) {
 		return
 	}
 	_, _, area := layout_docks(a)
-	r := pane_rect(area, a.mouse.pane, max(editor.pane_count(e), 1), editor.pane_split_orientation(e))
+	panes_area, popup_area, show_popup := split_for_popup(a, area)
+	r: Rect
+	if a.mouse.pane < 0 {
+		if !show_popup {
+			return
+		}
+		r = popup_area
+	} else {
+		r = pane_rect(
+			panes_area,
+			a.mouse.pane,
+			max(editor.pane_count(e), 1),
+			editor.pane_split_orientation(e),
+			editor.pane_active_index(e),
+			editor.golden_ratio_panes_enabled(e),
+		)
+	}
 	if b.kind == .Acp {
 		mouse_drag_autoscroll_acp(a, r)
 		return
@@ -305,7 +424,29 @@ mouse_wheel :: proc(a: ^App, m: input.Mouse) {
 		return
 	}
 	_, _, area := layout_docks(a)
-	index, r, ok := pane_at(a, area, m.x, m.y)
+	panes_area, popup_area, show_popup := split_for_popup(a, area)
+	// Wheel over the docked popup scrolls that Buffer; panes only live above it.
+	if show_popup && rect_has(popup_area, m.x, m.y) {
+		b := popup_buffer(a)
+		if b == nil {
+			return
+		}
+		#partial switch b.kind {
+		case .Terminal:
+			if editor.popup_focused(e) {
+				editor.terminal_wheel(e, lines)
+			}
+		case .Acp:
+			if editor.popup_focused(e) {
+				mouse_wheel_acp(a, m, popup_area, b, lines)
+			}
+		case .Picker, .Browser:
+		case:
+			editor.scroll_buffer_view(e, b, lines)
+		}
+		return
+	}
+	index, r, ok := pane_at(a, panes_area, m.x, m.y)
 	if !ok {
 		return
 	}
@@ -351,8 +492,10 @@ pane_at :: proc(a: ^App, area: Rect, x, y: f32) -> (index: int, r: Rect, ok: boo
 		return
 	}
 	count := max(len(workspace.panes), 1)
+	active := workspace.active_pane
+	golden := editor.golden_ratio_panes_enabled(&a.editor)
 	for i in 0 ..< len(workspace.panes) {
-		pr := pane_rect(area, i, count, workspace.split)
+		pr := pane_rect(area, i, count, workspace.split, active, golden)
 		if rect_has(pr, x, y) {
 			return i, pr, true
 		}
@@ -450,7 +593,16 @@ acp_pane_point :: proc(a: ^App, lx, ly: f32) -> (x, y: f32) {
 // aim clicks with it).
 cell_point :: proc(a: ^App, pane, row, col: int) -> (x, y: f32) {
 	_, _, area := layout_docks(a)
-	r := pane_rect(area, pane, max(editor.pane_count(&a.editor), 1), editor.pane_split_orientation(&a.editor))
+	panes_area, _, _ := split_for_popup(a, area)
+	active := editor.pane_active_index(&a.editor)
+	r := pane_rect(
+		panes_area,
+		pane,
+		max(editor.pane_count(&a.editor), 1),
+		editor.pane_split_orientation(&a.editor),
+		active,
+		editor.golden_ratio_panes_enabled(&a.editor),
+	)
 	workspace := editor.active_workspace(&a.editor)
 	text_x := f32(0)
 	if workspace != nil && pane < len(workspace.panes) {

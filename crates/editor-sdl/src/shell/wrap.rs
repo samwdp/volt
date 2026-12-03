@@ -57,23 +57,24 @@ fn wrap_line_segments(
         if wrap_limit == start {
             wrap_limit = (start + 1).min(len);
         }
+        // Prefer the last whitespace after content starts so the next word moves whole.
+        // Leading whitespace in the window is not a break (keeps tabs with their word).
+        // Tokens wider than max_cols hard-break at wrap_limit (never overflow the row).
+        let content_start = (start..wrap_limit)
+            .find(|&idx| !map.whitespace.get(idx).copied().unwrap_or(false))
+            .unwrap_or(wrap_limit);
         let mut break_at = None;
-        for idx in (start..wrap_limit).rev() {
+        for idx in (content_start..wrap_limit).rev() {
             if map.whitespace.get(idx).copied().unwrap_or(false) {
                 break_at = Some(idx + 1);
                 break;
             }
         }
-        if break_at.is_none() {
-            for idx in wrap_limit..len {
-                if map.whitespace.get(idx).copied().unwrap_or(false) {
-                    break_at = Some(idx + 1);
-                    break;
-                }
-            }
-        }
 
-        let end = break_at.unwrap_or(wrap_limit);
+        let mut end = break_at.unwrap_or(wrap_limit);
+        if end <= start {
+            end = wrap_limit;
+        }
         segments.push(LineWrapSegment {
             start_col: start,
             end_col: end,

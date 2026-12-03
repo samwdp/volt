@@ -9,6 +9,7 @@ import "core:slice"
 import "core:strings"
 import "core:sync"
 import "core:thread"
+import "core:time"
 import "clients:jsonrpc"
 import "libs:model"
 import "libs:settings"
@@ -16,11 +17,14 @@ import "libs:settings"
 // Project discovery: git repositories and git worktrees under the project roots (config
 // `[workspace] roots` / `depth`, default `P:\`, `W:\` and the home directory, 4 levels). The result
 // is kept in `projects.json` in the state dir, in the same format the Rust editor writes, so both
-// editors share one list: what either has found shows at once, and a background rescan refreshes
-// it. `workspace.switch` lists the open Workspaces, then every known project; `workspace.new`
-// lists the projects.
+// editors share one list. Strategy matches Rust: seed from disk, warm on startup, background tick
+// every 2s (rescan when the 5s TTL is stale), and force a rescan when the project picker opens.
+// `workspace.switch` lists open Workspaces, a divider, then "+ Create New" and unopened
+// projects; `workspace.new` lists open projects, then "+ Create New" and unopened ones.
 
 PROJECTS_FILE :: "projects.json"
+PROJECT_DISCOVERY_TTL_MS :: u64(5_000)
+PROJECT_DISCOVERY_TICK_MS :: u64(2_000)
 
 Project_Kind :: enum {
 	Git,
@@ -43,13 +47,26 @@ Project_Root :: struct {
 
 Project_Scan :: struct {
 	// Known projects (Editor allocator), shown immediately.
-	cached:  [dynamic]Project,
-	loaded:  bool,
+	cached:        [dynamic]Project,
+	loaded:        bool,
 	// Background scan (heap memory): `done` flips when `found` is complete.
-	worker:  ^thread.Thread,
-	done:    bool,
-	found:   [dynamic]Project,
-	roots:   []Project_Root,
+	worker:        ^thread.Thread,
+	done:          bool,
+	// Application Quit / destroy sets this so a multi-drive walk does not freeze close.
+	cancel:        bool,
+	found:         [dynamic]Project,
+	roots:         []Project_Root,
+	// Wall-clock ms of the last applied scan (0: never). Used for the 5s TTL.
+	completed_at:  u64,
+	// Throttle for the background tick (Rust: once per 2s).
+	last_tick_ms:  u64,
+	// Request another walk after the in-flight one applies (git worktree remove, etc.).
+	rescan_again:  bool,
+}
+
+@(private)
+project_now_ms :: proc() -> u64 {
+	return u64(time.to_unix_nanoseconds(time.now()) / 1_000_000)
 }
 
 @(private)
@@ -61,19 +78,74 @@ projects_path :: proc(allocator := context.allocator) -> string {
 	return filepath.join({dir, PROJECTS_FILE}, allocator) or_else ""
 }
 
-// Known projects; the first call loads the saved list and starts a rescan.
 @(private)
-known_projects :: proc(e: ^Editor) -> []Project {
+projects_ensure_loaded :: proc(e: ^Editor) {
 	ps := &e.projects
-	if !ps.loaded {
-		ps.loaded = true
-		ps.cached.allocator = e.model.allocator
-		load_projects(e)
+	if ps.loaded {
+		return
 	}
-	if ps.worker == nil {
+	ps.loaded = true
+	ps.cached.allocator = e.model.allocator
+	load_projects(e)
+}
+
+// Starts a background walk when idle. `force` matches Rust `project_discovery_for_picker`
+// (always kick when idle); otherwise only kick when never completed or the TTL is stale.
+@(private)
+project_scan_ensure :: proc(e: ^Editor, force: bool) {
+	projects_ensure_loaded(e)
+	ps := &e.projects
+	if ps.worker != nil {
+		if force {
+			ps.rescan_again = true
+		}
+		return
+	}
+	now := project_now_ms()
+	stale := ps.completed_at == 0 || now - ps.completed_at >= PROJECT_DISCOVERY_TTL_MS
+	if force || stale {
 		project_scan_start(e)
 	}
-	return ps.cached[:]
+}
+
+// Seed from disk and kick a walk when the cache is empty or stale (Rust warm / snapshot).
+project_discovery_warm :: proc(e: ^Editor) {
+	project_scan_ensure(e, false)
+}
+
+// Reloads `projects.json` into the in-memory cache without starting a walk.
+project_discovery_reload_cache :: proc(e: ^Editor) {
+	ps := &e.projects
+	if ps.cached.allocator.procedure == nil {
+		ps.cached.allocator = e.model.allocator
+	}
+	clear_projects(&ps.cached, e.model.allocator)
+	ps.loaded = false
+	projects_ensure_loaded(e)
+}
+
+// Force a walk when the project / workspace picker opens (Rust `project_discovery_for_picker`).
+project_discovery_for_picker :: proc(e: ^Editor) {
+	project_scan_ensure(e, true)
+}
+
+// Throttled freshness keep-alive while the editor runs (Rust `project_discovery_background_tick`).
+@(private)
+project_scan_tick :: proc(e: ^Editor) {
+	now := project_now_ms()
+	ps := &e.projects
+	if ps.last_tick_ms != 0 && now - ps.last_tick_ms < PROJECT_DISCOVERY_TICK_MS {
+		return
+	}
+	ps.last_tick_ms = now
+	project_scan_ensure(e, false)
+}
+
+// Cached projects for picker rows. Does not start a walk: open / warm / tick own that.
+@(private)
+known_projects :: proc(e: ^Editor) -> []Project {
+	projects_ensure_loaded(e)
+	return e.projects.cached[:]
 }
 
 @(private)
@@ -126,30 +198,66 @@ project_roots_list :: proc(e: ^Editor, allocator: runtime.Allocator) -> []Projec
 }
 
 @(private)
+project_roots_match_current :: proc(e: ^Editor, scanned: []Project_Root) -> bool {
+	depth := e.project_depth if e.project_depth > 0 else 4
+	if len(scanned) != len(e.project_roots) {
+		return false
+	}
+	for root, i in e.project_roots {
+		want := model.normalize_path(root, context.temp_allocator)
+		got := model.normalize_path(scanned[i].path, context.temp_allocator)
+		if !paths_equal(want, got) || scanned[i].depth != depth {
+			return false
+		}
+	}
+	return true
+}
+
+@(private)
 project_scan_start :: proc(e: ^Editor) {
 	ps := &e.projects
+	if ps.worker != nil {
+		ps.rescan_again = true
+		return
+	}
 	heap := runtime.heap_allocator()
 	ps.roots = project_roots_list(e, heap)
 	ps.found = make([dynamic]Project, heap)
 	sync.atomic_store(&ps.done, false)
-	ps.worker = thread.create_and_start_with_poly_data(ps, proc(ps: ^Project_Scan) {
-		context.allocator = runtime.heap_allocator()
-		for root in ps.roots {
-			discover_projects(root.path, 0, root.depth, &ps.found)
+	sync.atomic_store(&ps.cancel, false)
+	ps.worker = thread.create_and_start_with_poly_data(ps, project_scan_worker)
+}
+
+@(private)
+project_scan_worker :: proc(ps: ^Project_Scan) {
+	// Heap for both: the thread must not share the caller's temp allocator. Scratch from the
+	// walk is released when the process exits; project strings in `found` are cloned onto the
+	// Editor allocator when the scan is adopted.
+	context.allocator = runtime.heap_allocator()
+	context.temp_allocator = runtime.heap_allocator()
+	for root in ps.roots {
+		if sync.atomic_load(&ps.cancel) {
+			break
 		}
+		discover_projects(ps, root.path, 0, root.depth, &ps.found)
+	}
+	if !sync.atomic_load(&ps.cancel) {
 		slice.sort_by(ps.found[:], proc(a, b: Project) -> bool {
 			la := strings.to_lower(a.name, context.temp_allocator)
 			lb := strings.to_lower(b.name, context.temp_allocator)
 			return la < lb if la != lb else a.root < b.root
 		})
-		sync.atomic_store(&ps.done, true)
-	})
+	}
+	sync.atomic_store(&ps.done, true)
 }
 
 // Walks `dir` (scan thread; heap allocations). A directory with a `.git` directory is a repository,
 // one with a `.git` file a worktree; neither is descended into.
 @(private)
-discover_projects :: proc(dir: string, depth, max_depth: int, found: ^[dynamic]Project) {
+discover_projects :: proc(ps: ^Project_Scan, dir: string, depth, max_depth: int, found: ^[dynamic]Project) {
+	if sync.atomic_load(&ps.cancel) {
+		return
+	}
 	normalized := model.normalize_path(dir, context.temp_allocator)
 	marker := join_path(normalized, ".git")
 	if info, err := os.stat(marker, context.temp_allocator); err == nil {
@@ -178,10 +286,13 @@ discover_projects :: proc(dir: string, depth, max_depth: int, found: ^[dynamic]P
 		return
 	}
 	for info in infos {
+		if sync.atomic_load(&ps.cancel) {
+			return
+		}
 		if info.type != .Directory || skip_project_dir(info.name) {
 			continue
 		}
-		discover_projects(join_path(normalized, info.name), depth + 1, max_depth, found)
+		discover_projects(ps, join_path(normalized, info.name), depth + 1, max_depth, found)
 	}
 }
 
@@ -221,14 +332,27 @@ project_scan_poll :: proc(e: ^Editor) {
 	thread.join(ps.worker)
 	thread.destroy(ps.worker)
 	ps.worker = nil
+	// Roots changed while this walk ran (Rust superseded request): drop it and walk again.
+	if !project_roots_match_current(e, ps.roots) {
+		ps.rescan_again = false
+		free_scan(ps)
+		project_scan_start(e)
+		return
+	}
+	again := ps.rescan_again
+	ps.rescan_again = false
 	clear_projects(&ps.cached, e.model.allocator)
 	for p in ps.found {
 		append(&ps.cached, clone_project(p, e.model.allocator))
 	}
 	save_projects(e)
 	free_scan(ps)
+	ps.completed_at = project_now_ms()
 	if e.picker.open && (e.picker.source == .Projects || e.picker.source == .Workspaces) {
 		picker_refill(e)
+	}
+	if again {
+		project_scan_start(e)
 	}
 }
 
@@ -320,8 +444,12 @@ free_scan :: proc(ps: ^Project_Scan) {
 projects_destroy :: proc(e: ^Editor) {
 	ps := &e.projects
 	if ps.worker != nil {
+		// Cancel first: a warm scan of P:\ / W:\ can take minutes; joining without cancel
+		// froze Application Quit (UI "Not Responding" on window close).
+		sync.atomic_store(&ps.cancel, true)
 		thread.join(ps.worker)
 		thread.destroy(ps.worker)
+		ps.worker = nil
 		free_scan(ps)
 	}
 	clear_projects(&ps.cached, e.model.allocator)
@@ -355,26 +483,49 @@ workspace_open_for :: proc(e: ^Editor, root: string) -> (int, bool) {
 	return -1, false
 }
 
-// workspace.new: every known project, open ones first.
+@(private)
+create_new_workspace_row :: proc(e: ^Editor) -> Picker_Row {
+	return Picker_Row{
+		label = picker_own(e, CREATE_NEW_WORKSPACE_LABEL),
+		icon = SETI_FOLDER,
+		index = CREATE_NEW_WORKSPACE_INDEX,
+		workspace = -1,
+	}
+}
+
+@(private)
+picker_divider_row :: proc() -> Picker_Row {
+	return Picker_Row{label = "", line = -1, index = -1, workspace = -1, divider = true}
+}
+
+// workspace.new: open projects first, then "+ Create New" and unopened projects.
 @(private)
 fill_project_rows :: proc(e: ^Editor) {
 	projects := known_projects(e)
+	placed_create := false
 	for pass in 0 ..< 2 {
 		for p in projects {
 			_, open := workspace_open_for(e, p.root)
 			if open != (pass == 0) {
 				continue
 			}
+			if !open && !placed_create {
+				append(&e.picker.items, create_new_workspace_row(e))
+				placed_create = true
+			}
 			label := project_label(e, p, open)
 			append(&e.picker.items, Picker_Row{label = label, icon = SETI_FOLDER_GIT, path = picker_own(e, p.root), workspace = -1})
 		}
 	}
-	if len(e.picker.items) == 0 && e.projects.worker != nil {
+	if !placed_create {
+		append(&e.picker.items, create_new_workspace_row(e))
+	}
+	if len(projects) == 0 && e.projects.worker != nil {
 		append(&e.picker.items, Picker_Row{label = "(scanning for projects…)", line = -1, index = -1, workspace = -1})
 	}
 }
 
-// workspace.switch: the open Workspaces, then every known project that is not open.
+// workspace.switch: open Workspaces, divider, then "+ Create New" and unopened projects.
 @(private)
 fill_workspace_switch_rows :: proc(e: ^Editor) {
 	for &w, i in e.model.window.workspaces {
@@ -382,6 +533,10 @@ fill_workspace_switch_rows :: proc(e: ^Editor) {
 		label := picker_own(e, fmt.tprintf("%s  open · %s", w.name, location))
 		append(&e.picker.items, Picker_Row{label = label, icon = SETI_FOLDER, workspace = i})
 	}
+	if len(e.picker.items) > 0 {
+		append(&e.picker.items, picker_divider_row())
+	}
+	append(&e.picker.items, create_new_workspace_row(e))
 	projects := known_projects(e)
 	for p in projects {
 		if _, open := workspace_open_for(e, p.root); open {

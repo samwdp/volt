@@ -4,6 +4,7 @@ import "core:fmt"
 import "core:os"
 import "core:path/filepath"
 import "core:strings"
+import "clients:lsp_client"
 import "libs:buffer"
 import "libs:model"
 
@@ -38,7 +39,13 @@ write_file_buffer :: proc(b: ^model.Buffer) -> bool {
 	if b.crlf {
 		contents, _ = strings.replace_all(contents, "\n", "\r\n", context.temp_allocator)
 	}
-	temp := fmt.tprintf("%s.volt-save~", b.path)
+	// Temp lives under the OS temp dir — never beside the file. A sibling `*.volt-save~`
+	// trips Roslyn's project file watcher (and other LSPs) while the real path is renamed.
+	temp_dir := os.temp_directory(context.temp_allocator) or_else "."
+	temp := filepath.join(
+		{temp_dir, fmt.tprintf("volt-save-%d-%s", int(b.id), filepath.base(b.path))},
+		context.temp_allocator,
+	) or_else fmt.tprintf("%s.volt-save~", b.path)
 	if os.write_entire_file(temp, contents) != nil {
 		os.remove(temp)
 		return false
@@ -143,6 +150,7 @@ create_workspace_file :: proc(e: ^Editor, path, rel: string) -> bool {
 			return false
 		}
 		log_message(e, fmt.tprintf("files: created %s", rel))
+		lsp_notify_disk_changes(e, {lsp_client.File_Change{path = path, kind = .Created}})
 	}
 	return open_file(e, path)
 }

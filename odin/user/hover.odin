@@ -1,9 +1,9 @@
 package user
 
-import "user:sdk"
+import "sdk"
 
-// The `hover` Builtin Plugin: multi-provider hover overlay (LSP, Signature, Diagnostics,
-// Calculator, Token) with tab cycling. ctrl+n / ctrl+p use Hover scope so they beat
+// The `hover` Builtin Plugin: multi-provider hover overlay in Rust providers() order
+// (LSP, Signature, Diagnostics, Calculator, Token). ctrl+n / ctrl+p use Hover scope so they beat
 // Workspace picker.commands (also on ctrl+p).
 
 @(private)
@@ -16,8 +16,9 @@ hover_specs := [?]Command_Spec {
 
 @(private)
 hover_key_bindings := [?]sdk.Key_Binding {
-	{chord = "ctrl+n", command = "hover.next", scope = .Hover, vim_mode = .Any},
-	{chord = "ctrl+p", command = "hover.previous", scope = .Hover, vim_mode = .Any},
+	kb("hover.next", .Hover, .Any, kc('n', MOD_CTRL)),
+	kb("hover.previous", .Hover, .Any, kc('p', MOD_CTRL)),
+	kb("hover.focus", .Hover, .Any, kc(TAB)),
 }
 
 @(private)

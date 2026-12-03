@@ -1,6 +1,6 @@
 // Package webview hosts web pages as child views of the editor window (ADR 0014). On Windows it
-// drives the WebView2 runtime over COM directly; elsewhere, or when the runtime is missing, every
-// host reports Unavailable and callers keep their text-only fallback.
+// drives the WebView2 runtime over COM directly; on Linux/macOS it loads vendor libvolt_webview
+// (WebKitGTK / WKWebView). When the runtime or library is missing, hosts report Unavailable.
 //
 // The caller describes the wanted pages each frame (`sync`); the host creates, moves, shows,
 // hides, navigates and destroys its views to match. Page activity comes back as `Event`s.

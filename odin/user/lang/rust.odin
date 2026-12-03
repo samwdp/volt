@@ -1,7 +1,7 @@
 // Package lang holds the User Library's tree-sitter language registrations (treesitter/lang).
 package lang
 
-import "user:sdk"
+import "../sdk"
 
 RUST_HIGHLIGHT_QUERY :: `
 [

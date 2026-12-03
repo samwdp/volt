@@ -3,17 +3,20 @@ package editor
 import "core:fmt"
 import "core:math"
 import "core:strings"
+import "core:time"
 import "core:unicode/utf8"
 import "clients:acp_client"
 import "libs:buffer"
+import nfs "libs:editor/nerd_font_symbols"
 import "libs:input"
 import "libs:model"
 
 // ACP Buffer sections. The ACP Buffer is painted as Plan (when the agent sent one), Output (the
-// chat) and Input (the typed prompt). Input is the Buffer's own text, edited by the normal Vim
-// engine. Plan and Output are read-only: they keep their own cursor and Visual selection here and
-// are navigated with a small Vim subset (h j k l w b e 0 $ gg G ctrl+d ctrl+u v V y yy).
-// ctrl+j / ctrl+k (workspace.window-down / -up) and ctrl+tab move between sections.
+// chat), and Input (the typed prompt). The status strip under Input is chrome only — not a
+// section (no focus, no cycle, no mouse hit). Input is the Buffer's own text, edited by the
+// normal Vim engine. Plan and Output are read-only: they keep their own cursor and Visual
+// selection and are navigated with a small Vim subset (h j k l w b e 0 $ gg G ctrl+d ctrl+u v V
+// y yy). ctrl+n / ctrl+p and ctrl+tab move between sections (ctrl+j / ctrl+k stay pane moves).
 
 Acp_Section :: enum {
 	Input,
@@ -106,13 +109,85 @@ Acp_Layout :: struct {
 
 ACP_DEFAULT_COLS :: 80
 ACP_DEFAULT_BUBBLE_COLS :: 60
-// Columns the Output keeps free right of a tool title for its status icon.
-ACP_TOOL_STATUS_COLS :: 2
+// Nest pad before tool body / diff rows (Rust `ACP_TOOL_NEST_PAD`).
+ACP_TOOL_NEST_PAD :: "  "
 // Lines of a tool call's text / diff the Output shows before "… N more lines".
 ACP_TOOL_CONTENT_LINES :: 8
 ACP_TOOL_DIFF_LINES :: 16
 // Most rows the Input section grows to.
 ACP_INPUT_MAX_ROWS :: 10
+
+// Live spinner frame (Rust `SPINNER_FRAMES`). Layout rebuilds each paint so this animates.
+acp_spinner_frame :: proc() -> string {
+	frames := [6]string{"◜", "◠", "◝", "◞", "◡", "◟"}
+	ms := time.to_unix_nanoseconds(time.now()) / 1_000_000
+	return frames[int((ms / 120) % len(frames))]
+}
+
+// Status glyph for a tool-call title (Rust `acp_status_segments`).
+acp_tool_status_glyph :: proc(status: string) -> string {
+	switch status {
+	case "completed":
+		return nfs.FA_CHECK
+	case "failed", "error":
+		return nfs.COD_ERROR
+	case "in_progress":
+		return acp_spinner_frame()
+	case "pending":
+		return nfs.DEV_CIRCLECI
+	}
+	return nfs.COD_WARNING
+}
+
+// Kind glyph for a tool-call title (Rust `acp_tool_kind_icon`).
+acp_tool_kind_glyph :: proc(kind: string) -> string {
+	switch strings.to_lower(kind, context.temp_allocator) {
+	case "read":
+		return nfs.COD_NOTEBOOK
+	case "edit":
+		return nfs.COD_EDIT
+	case "delete":
+		return nfs.COD_DIFF_REMOVED
+	case "move":
+		return nfs.COD_ARROW_SWAP
+	case "search":
+		return nfs.COD_SEARCH
+	case "execute":
+		return nfs.COD_TERMINAL
+	case "think":
+		return nfs.COD_LIGHTBULB
+	case "fetch":
+		return nfs.COD_CLOUD_DOWNLOAD
+	case "switch_mode", "switchmode":
+		return nfs.COD_SYNC
+	}
+	return nfs.COD_TOOLS
+}
+
+@(private)
+acp_prefix_nested_lines :: proc(text, prefix: string, allocator := context.temp_allocator) -> string {
+	body := strings.trim_right_space(text)
+	if len(body) == 0 {
+		return ""
+	}
+	b := strings.builder_make(allocator)
+	start := 0
+	for start <= len(body) {
+		nl := strings.index_byte(body[start:], '\n')
+		line_end := len(body) if nl < 0 else start + nl
+		strings.write_string(&b, prefix)
+		strings.write_string(&b, body[start:line_end])
+		if nl < 0 {
+			break
+		}
+		strings.write_byte(&b, '\n')
+		start = line_end + 1
+		if start >= len(body) {
+			break
+		}
+	}
+	return strings.to_string(b)
+}
 
 // Plan text: the plan entries of the client, one per line.
 acp_plan_text :: proc(client: ^acp_client.Session, allocator := context.temp_allocator) -> string {
@@ -189,16 +264,31 @@ acp_read_layout :: proc(
 				add(&text, &blocks, &rows, .Agent, strings.trim_space(string(item.text[:])), bubble_cols, i)
 			case .Tool:
 				title := item.title if len(item.title) > 0 else "tool"
+				status := item.status if len(item.status) > 0 else "pending"
+				// Rust: status icon + kind icon + title (no bullet, no right-side status paint).
+				title_line := fmt.aprintf(
+					"%s %s %s",
+					acp_tool_status_glyph(status),
+					acp_tool_kind_glyph(item.tool_kind),
+					title,
+					allocator = allocator,
+				)
 				content := acp_clip_lines(string(item.content[:]), ACP_TOOL_CONTENT_LINES, allocator)
 				diff := acp_clip_lines(string(item.diff[:]), ACP_TOOL_DIFF_LINES, allocator)
+				if len(content) > 0 {
+					content = acp_prefix_nested_lines(
+						content,
+						fmt.tprintf("%s%s ", ACP_TOOL_NEST_PAD, nfs.COD_CHEVRON_RIGHT),
+						allocator,
+					)
+				}
+				if len(diff) > 0 {
+					diff = acp_prefix_nested_lines(diff, ACP_TOOL_NEST_PAD, allocator)
+				}
 				has_body := len(content) > 0 || len(diff) > 0
-				// Room on the right for the `| [in_progress]` status the painter draws.
-				add(
-					&text, &blocks, &rows, .Tool, fmt.aprintf("• %s", title, allocator = allocator),
-					max(wrap_cols - ACP_TOOL_STATUS_COLS, 8), i, has_body,
-				)
-				add(&text, &blocks, &rows, .Tool_Body, content, max(wrap_cols - 2, 8), i, len(diff) > 0)
-				add(&text, &blocks, &rows, .Tool_Diff, diff, max(wrap_cols - 2, 8), i)
+				add(&text, &blocks, &rows, .Tool, title_line, wrap_cols, i, has_body)
+				add(&text, &blocks, &rows, .Tool_Body, content, wrap_cols, i, len(diff) > 0)
+				add(&text, &blocks, &rows, .Tool_Diff, diff, wrap_cols, i)
 			case .Notice:
 				note := fmt.aprintf("[%s]", strings.trim_space(string(item.text[:])), allocator = allocator)
 				add(&text, &blocks, &rows, .Notice, note, wrap_cols, i)
@@ -224,32 +314,38 @@ acp_read_layout :: proc(
 	return Acp_Layout{text = strings.to_string(text), blocks = blocks[:], rows = rows[:]}
 }
 
-// Splits `piece` (at byte `base` of the section text) into rows of at most `cols` runes; a
-// newline also ends a row.
+// Splits `piece` (at byte `base` of the section text) into rows of at most `cols` display
+// columns. Prefer word boundaries (same rules as Buffer soft-wrap); hard-break only when a
+// single token is wider than `cols`. Newlines always end a row.
 @(private)
 append_wrapped_rows :: proc(rows: ^[dynamic]Acp_Row, piece: string, base, cols: int, block: int) {
 	limit := max(cols, 1)
-	row_start := 0
-	count := 0
+	line_start := 0
 	i := 0
-	for i < len(piece) {
-		r, size := utf8.decode_rune_in_string(piece[i:])
-		if r == '\n' {
-			append(rows, Acp_Row{base + row_start, base + i, block})
-			i += size
-			row_start = i
-			count = 0
-			continue
+	for i <= len(piece) {
+		at_end := i >= len(piece)
+		nl_size := 0
+		if !at_end {
+			r, size := utf8.decode_rune_in_string(piece[i:])
+			if r != '\n' {
+				i += size
+				continue
+			}
+			nl_size = size
 		}
-		if count >= limit {
-			append(rows, Acp_Row{base + row_start, base + i, block})
-			row_start = i
-			count = 0
+		line := piece[line_start:i]
+		segs: [dynamic]Wrap_Segment
+		segs.allocator = context.temp_allocator
+		wrap_line_into(line, limit, limit, &segs, context.temp_allocator)
+		for seg in segs {
+			append(rows, Acp_Row{base + line_start + seg.start_byte, base + line_start + seg.end_byte, block})
 		}
-		count += 1
-		i += size
+		if at_end {
+			break
+		}
+		i += nl_size
+		line_start = i
 	}
-	append(rows, Acp_Row{base + row_start, base + len(piece), block})
 }
 
 // The first `limit` lines of `text`, then "… N more lines" when there are others.
@@ -350,16 +446,23 @@ acp_read_offset_at :: proc(session: ^Acp_Session, section: Acp_Section, x, y: f3
 }
 
 // Offset of the character at pixel `dx` into `row` (clamped onto a character of the row).
+// Columns are display columns so a Tab covers the same cells as when drawn.
 @(private)
 acp_offset_in_row :: proc(text: string, row: Acp_Row, dx, cw: f32) -> int {
-	col := max(int(math.floor(dx / max(cw, 1))), 0)
+	target := max(int(math.floor(dx / max(cw, 1))), 0)
 	offset := row.start
-	for _ in 0 ..< col {
-		if offset >= row.end {
+	col := 0
+	for offset < row.end {
+		r, size := utf8.decode_rune_in_string(text[offset:])
+		width := display_columns_for_rune(r, col, TAB_WIDTH)
+		if col + width > target {
 			break
 		}
-		_, size := utf8.decode_rune_in_string(text[offset:])
+		col += width
 		offset += size
+		if col >= target {
+			break
+		}
 	}
 	if row.end > row.start && offset >= row.end {
 		return last_char_start(text[:row.end])
@@ -386,18 +489,11 @@ acp_input_offset_at :: proc(session: ^Acp_Session, input_text: string, x, y: f32
 	}
 	cols := session.wrap_cols if session.wrap_cols > 0 else ACP_DEFAULT_COLS
 	rows := acp_wrap_rows(input_text, cols)
-	row_index := clamp(session.input_first + int(math.floor((y - geom.bodies[.Input].y) / geom.step)), 0, len(rows) - 1)
-	row := rows[row_index]
-	col := max(int(math.floor((x - geom.body_x) / max(geom.cw, 1))), 0)
-	offset := row.start
-	for _ in 0 ..< col {
-		if offset >= row.end {
-			break
-		}
-		_, size := utf8.decode_rune_in_string(input_text[offset:])
-		offset += size
+	if len(rows) == 0 {
+		return 0
 	}
-	return min(offset, row.end)
+	row_index := clamp(session.input_first + int(math.floor((y - geom.bodies[.Input].y) / geom.step)), 0, len(rows) - 1)
+	return acp_offset_in_row(input_text, rows[row_index], x - geom.body_x, geom.cw)
 }
 
 // Offset of the header of subagent `index` in the Output layout.
@@ -485,6 +581,23 @@ acp_section_focus :: proc(e: ^Editor, section: Acp_Section) -> bool {
 	return true
 }
 
+// Click into Input: focus the section and enter Insert at `offset` so typing / paste / @ / slash work.
+acp_input_enter_insert_at :: proc(e: ^Editor, offset: int) {
+	session := focused_acp_session(e)
+	focused := model.focused_buffer(&e.model)
+	if session == nil || focused == nil {
+		return
+	}
+	acp_read_clear_selection(session)
+	session.section = .Input
+	e.acp_dock.focused = false
+	if e.vim.mode == .Visual {
+		exit_visual(e, &focused.text)
+	}
+	floor := session.transcript_len
+	enter_insert(e, &focused.text, max(offset, floor))
+}
+
 // Moves to the neighbouring section: `step` 1 is down (toward Input), -1 up. `wrap` cycles.
 acp_section_step :: proc(e: ^Editor, step: int, wrap: bool) -> bool {
 	session := focused_acp_session(e)
@@ -528,11 +641,25 @@ acp_section_key :: proc(e: ^Editor, focused: ^model.Buffer, chord: input.Chord) 
 	if focused.kind != .Acp || e.picker.open || e.acp_dock.focused {
 		return false
 	}
-	if e.vim.mode == .Insert || e.vim.pending_kind != .None || e.vim.pending_count > 0 {
-		return false
-	}
 	session := focused_acp_session(e)
 	if session == nil {
+		return false
+	}
+	// ctrl+n / ctrl+p step sections in any non-Insert mode so Workspace ctrl+j / ctrl+k keep
+	// moving Panes. Insert keeps autocomplete (ctrl+n / ctrl+p) and the command picker free.
+	if e.vim.mode != .Insert &&
+	   e.vim.pending_kind == .None &&
+	   e.vim.pending_count == 0 &&
+	   .Ctrl in chord.mods &&
+	   (chord.mods - {.Shift, .Ctrl}) == {} {
+		switch chord.key {
+		case 'n':
+			return acp_section_step(e, 1, wrap = true)
+		case 'p':
+			return acp_section_step(e, -1, wrap = true)
+		}
+	}
+	if e.vim.mode == .Insert || e.vim.pending_kind != .None || e.vim.pending_count > 0 {
 		return false
 	}
 	if session.section == .Input {
@@ -648,7 +775,9 @@ acp_section_key :: proc(e: ^Editor, focused: ^model.Buffer, chord: input.Chord) 
 		acp_read_leave_visual(e, view)
 	case 'i', 'a', 'I', 'A', 'o', 'O', 'c', 'C', 's', 'S':
 		acp_focus_input(e)
-	case ' ', ':', '[', ']', 'z', '/', '?', input.KEY_TAB:
+	// Workspace chrome / search that must reach the keymap (not section motions).
+	// `\` `|` splits, `-` `_` oil, `n` `N` `*` `#` search — same class as `/` `:` space.
+	case ' ', ':', '[', ']', 'z', '/', '?', '\\', '|', '-', '_', 'n', 'N', '*', '#', input.KEY_TAB:
 		return false
 	case:
 		// Read-only: unmapped printable keys (d, x, p, …) do nothing.
@@ -793,7 +922,8 @@ acp_col_of :: proc(layout: Acp_Layout, offset: int) -> int {
 		return 0
 	}
 	row := layout.rows[acp_row_of(layout.rows, offset)]
-	return utf8.rune_count_in_string(layout.text[row.start:min(offset, row.end)])
+	line := layout.text[row.start:row.end]
+	return display_col_for_byte(line, min(offset, row.end) - row.start)
 }
 
 // Index of the wrapped row holding `offset` (the later row at a wrap boundary).
@@ -824,11 +954,14 @@ acp_read_to_row :: proc(view: ^Acp_Read_View, layout: Acp_Layout, row_index: int
 	row := layout.rows[row_index]
 	line := layout.text[row.start:row.end]
 	offset := row.start
-	for _ in 0 ..< view.want_col {
-		if offset >= row.end {
+	col := 0
+	for offset < row.end && col < view.want_col {
+		r, size := utf8.decode_rune_in_string(layout.text[offset:])
+		width := display_columns_for_rune(r, col, TAB_WIDTH)
+		if col + width > view.want_col {
 			break
 		}
-		_, size := utf8.decode_rune_in_string(layout.text[offset:])
+		col += width
 		offset += size
 	}
 	if len(line) > 0 && offset >= row.end {

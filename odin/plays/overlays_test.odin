@@ -2,6 +2,7 @@ package plays
 
 import "core:testing"
 import "core:time"
+import "libs:editor"
 import "libs:model"
 import "libs:play"
 
@@ -128,6 +129,69 @@ play_hover_panel_shows_until_cursor_moves :: proc(t: ^testing.T) {
 	testing.expect(t, play.chord(&p, "l"), "l should inject")
 	play.assert_cursor(t, &p, 0, 1)
 	play.assert_hover_visible(t, &p, false)
+}
+
+@(test)
+play_hover_providers_follow_rust_order :: proc(t: ^testing.T) {
+	path, fixture_ok := play.write_fixture("hover_order_fixture.odin", "print\nsecond")
+	testing.expect(t, fixture_ok, "source fixture should be written")
+	defer delete(path)
+	defer play.remove_fixture(path)
+
+	p, ok := play.open()
+	testing.expect(t, ok, "Play should open the editor")
+	if !ok {
+		return
+	}
+	defer play.close(&p)
+
+	testing.expect(t, play.open_file(&p, path), "Play should open the source fixture")
+	_, started := play.start_fixture_language_server(&p, path)
+	testing.expect(t, started, "Language Server Session should start")
+	if !started {
+		return
+	}
+	testing.expect(t, play.wait_for_diagnostics(&p, 1, 8 * time.Second), "server should publish diagnostics")
+	play.chord(&p, "K")
+	play.assert_hover_visible(t, &p, true)
+	// Prefer LSP when the fixture answers; Token/Diagnostics alone still prove relative order.
+	_ = play.wait_for_hover(&p, "fixture hover", 2 * time.Second) ||
+		play.wait_for_hover(&p, "configuration request unanswered", 2 * time.Second)
+
+	// Rust providers(): LSP, Signature, Diagnostics, Calculator, Token (empty tabs omitted).
+	n := editor.hover_provider_count(&p.app.editor)
+	testing.expect(t, n >= 2, "hover should expose multiple providers")
+	prev_ok := false
+	prev: editor.Hover_Provider_Id
+	diag_i := -1
+	token_i := -1
+	for i in 0 ..< n {
+		prov, prov_ok := editor.hover_provider_at(&p.app.editor, i)
+		testing.expect(t, prov_ok, "provider slot should exist")
+		if prov.id == .Lsp {
+			testing.expect_value(t, i, 0)
+		}
+		if prov.id == .Diagnostics {
+			diag_i = i
+		}
+		if prov.id == .Test {
+			token_i = i
+		}
+		if prev_ok {
+			testing.expectf(
+				t,
+				prov.id > prev,
+				"provider order: %v should come after %v (Rust providers() order)",
+				prov.id,
+				prev,
+			)
+		}
+		prev = prov.id
+		prev_ok = true
+	}
+	testing.expect(t, diag_i >= 0, "Diagnostics tab should be present under the fixture squiggle")
+	testing.expect(t, token_i >= 0, "Token tab should be present")
+	testing.expect(t, diag_i < token_i, "Diagnostics should precede Token (Rust providers() order)")
 }
 
 @(test)

@@ -4,6 +4,7 @@ import "core:strings"
 import "core:testing"
 import "core:time"
 import "libs:editor"
+import nfs "libs:editor/nerd_font_symbols"
 import "libs:model"
 import "libs:play"
 
@@ -26,7 +27,7 @@ STUB_COMMANDS :: [?]string {
 	"lsp.implementation",
 	"lsp.references",
 	"picker.open-icon-fonts",
-	"picker.toggle-popup-window",
+	"popup.toggle",
 	"quickfix.next",
 	"quickfix.open",
 	"quickfix.previous",
@@ -41,6 +42,7 @@ STUB_COMMANDS :: [?]string {
 	"workspace.marks",
 	"workspace.new",
 	"workspace.save",
+	"workspace.scratch",
 	"workspace.search",
 	"workspace.unmark",
 	"workspace.window-down",
@@ -179,6 +181,43 @@ play_workspace_window_moves_between_panes_and_docks :: proc(t: ^testing.T) {
 	play.assert_pane_layout(t, &p, 2, 1, .Horizontal)
 }
 
+@(test)
+play_workspace_window_enters_and_leaves_popup :: proc(t: ^testing.T) {
+	p, ok := play.open()
+	testing.expect(t, ok, "Play should open through the User Library")
+	if !ok {
+		return
+	}
+	defer play.close(&p)
+
+	testing.expect(t, play.run_command(&p, "terminal.popup"), "terminal.popup should open")
+	play.assert_terminal_popup(t, &p)
+	// Terminal opens in Insert; window nav chords are Normal-only.
+	testing.expect(t, play.chord(&p, "escape"), "escape -> Normal in terminal Popup")
+	play.assert_mode(t, &p, .Normal)
+
+	// Command path first: leave and re-enter the open Popup.
+	testing.expect(t, play.run_command(&p, "workspace.window-up"), "window-up should leave Popup")
+	play.assert_popup_open(t, &p, true)
+	testing.expect(t, !editor.popup_focused(&p.app.editor), "Popup should not hold focus after window-up")
+	testing.expect(t, play.run_command(&p, "workspace.window-down"), "window-down should enter Popup")
+	play.assert_terminal_popup(t, &p)
+
+	// Chord path: ctrl+k / ctrl+j match the Normal Popup bindings.
+	testing.expect(t, play.chord(&p, "ctrl+k"), "ctrl+k should leave the Popup")
+	play.assert_popup_open(t, &p, true)
+	testing.expect(t, !editor.popup_focused(&p.app.editor), "Popup should not hold focus after ctrl+k")
+	testing.expect(t, play.chord(&p, "ctrl+j"), "ctrl+j should enter the Popup")
+	play.assert_terminal_popup(t, &p)
+
+	// Left also leaves, matching Rust move_workspace_window.
+	play.run_command(&p, "workspace.window-left")
+	play.assert_popup_open(t, &p, true)
+	testing.expect(t, !editor.popup_focused(&p.app.editor), "Popup should not hold focus after window-left")
+	play.run_command(&p, "workspace.window-down")
+	play.assert_terminal_popup(t, &p)
+}
+
 // --- Project discovery, worktrees, search, save, delete -------------------------------------
 
 @(test)
@@ -203,10 +242,12 @@ play_workspace_new_lists_discovered_git_projects :: proc(t: ^testing.T) {
 	testing.expect(t, play.run_command(&p, "workspace.new"), "workspace.new should run")
 	play.assert_picker_focus(t, &p, .Projects)
 	// The scan runs in the background; the picker refreshes when it finishes.
-	testing.expect(t, play.wait_for_picker_rows(&p, 2, 8 * time.Second), "background scan should list both projects")
-	play.assert_picker_row_count(t, &p, 2)
-	play.assert_picker_row_path(t, &p, 0, alpha)
-	play.assert_picker_row_path(t, &p, 1, beta)
+	// Rows: "+ Create New", then the two discovered projects.
+	testing.expect(t, play.wait_for_picker_rows(&p, 3, 8 * time.Second), "background scan should list both projects")
+	play.assert_picker_row_count(t, &p, 3)
+	play.assert_picker_row(t, &p, 0, editor.CREATE_NEW_WORKSPACE_LABEL)
+	play.assert_picker_row_path(t, &p, 1, alpha)
+	play.assert_picker_row_path(t, &p, 2, beta)
 	testing.expect(t, play.picker_select_path(&p, beta), "beta row should be reachable")
 	play.chord(&p, "enter")
 	play.assert_project_workspace(t, &p, beta)
@@ -240,23 +281,24 @@ play_workspace_dashboard_search_and_save :: proc(t: ^testing.T) {
 
 	testing.expect(t, play.open_project_workspace(&p, root), "worktree should open as a Project Workspace")
 
-	// The dashboard lists the git worktrees.
+	// The dashboard lists "+ new worktree" then the git worktrees.
 	testing.expect(t, play.run_command(&p, "workspace.dashboard"), "workspace.dashboard should run")
 	play.assert_picker_focus(t, &p, .Worktrees)
-	play.assert_picker_row_count(t, &p, 1)
+	play.assert_picker_row_count(t, &p, 2)
 	rows := editor.picker_rows(&p.app.editor)
-	testing.expectf(t, strings.has_prefix(rows[0].label, "main  "), "worktree row should name the branch, got %q", rows[0].label)
+	testing.expect_value(t, rows[0].label, editor.WORKTREE_CREATE_LABEL)
+	testing.expectf(t, strings.has_prefix(rows[1].label, "main  "), "worktree row should name the branch, got %q", rows[1].label)
 	play.chord(&p, "escape")
 	play.assert_picker_closed(t, &p)
 
-	// Search runs `git grep` for the typed query in the background; selecting jumps to the line.
+	// Search runs `rg --vimgrep` for the typed query in the background; selecting jumps to the line.
 	testing.expect(t, play.run_command(&p, "workspace.search"), "workspace.search should run")
 	play.assert_picker_focus(t, &p, .Search)
 	play.assert_picker_row(t, &p, 0, "(type to search the project)")
 	play.type_text(&p, "needle")
-	testing.expect(t, play.wait_for_picker_label(&p, 0, "notes.txt:2: needle here", 8 * time.Second), "search should answer")
+	testing.expect(t, play.wait_for_picker_label(&p, 0, "notes.txt:2:1: needle here", 8 * time.Second), "search should answer")
 	play.assert_picker_row_count(t, &p, 1)
-	play.assert_picker_row(t, &p, 0, "notes.txt:2: needle here")
+	play.assert_picker_row(t, &p, 0, "notes.txt:2:1: needle here")
 	play.chord(&p, "enter")
 	play.assert_picker_closed(t, &p)
 	play.assert_focus_buffer_named(t, &p, "notes.txt")
@@ -414,31 +456,39 @@ play_popup_window_toggle_and_icon_fonts :: proc(t: ^testing.T) {
 	defer play.close(&p)
 
 	// Nothing to show yet.
-	play.run_command(&p, "picker.toggle-popup-window")
+	play.run_command(&p, "popup.toggle")
 	play.assert_message_count(t, &p, "no popup window to show", 1)
 
 	play.run_command(&p, "help")
 	play.assert_help_popup(t, &p)
-	play.run_command(&p, "picker.toggle-popup-window")
+	play.run_command(&p, "popup.toggle")
 	play.assert_popup_open(t, &p, false)
-	play.run_command(&p, "picker.toggle-popup-window")
+	play.run_command(&p, "popup.toggle")
 	play.assert_popup_open(t, &p, true)
 	play.assert_help_popup(t, &p)
-	play.run_command(&p, "picker.toggle-popup-window")
+	// Escape is sticky: Normal mode, popup stays open.
+	play.chord(&p, "i")
+	play.chord(&p, "escape")
+	play.assert_popup_open(t, &p, true)
+	play.assert_mode(t, &p, .Normal)
+	play.run_command(&p, "popup.toggle")
 	play.assert_popup_open(t, &p, false)
 
 	// An open picker closes instead.
 	play.run_command(&p, "picker.commands")
 	play.assert_picker_focus(t, &p, .Commands)
-	play.run_command(&p, "picker.toggle-popup-window")
+	play.run_command(&p, "popup.toggle")
 	play.assert_picker_closed(t, &p)
 
 	testing.expect(t, play.run_command(&p, "picker.open-icon-fonts"), "picker.open-icon-fonts should run")
 	play.assert_picker_focus(t, &p, .Icon_Fonts)
-	testing.expect(t, len(editor.picker_rows(&p.app.editor)) > 0, "bundled icon fonts should be listed")
+	testing.expect(t, len(editor.picker_rows(&p.app.editor)) > 100, "bundled icon symbols should be listed")
+	testing.expect(t, play.type_text(&p, "COD_ACCOUNT"), "filter icons by name")
+	testing.expect(t, len(editor.picker_rows(&p.app.editor)) >= 1, "COD_ACCOUNT matches")
 	play.chord(&p, "enter")
 	play.assert_picker_closed(t, &p)
-	play.assert_icon_font_chosen(t, &p)
+	play.assert_icon_copied(t, &p)
+	testing.expect(t, play.clipboard_text() == nfs.COD_ACCOUNT, "copied glyph is COD_ACCOUNT")
 }
 
 @(test)

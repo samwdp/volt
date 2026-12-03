@@ -1,6 +1,6 @@
 package lang
 
-import "user:sdk"
+import "../sdk"
 
 PHP_HIGHLIGHT_QUERY :: #load("../../assets/grammars/queries/php/highlights.scm", cstring)
 

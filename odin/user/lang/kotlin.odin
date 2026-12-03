@@ -1,6 +1,6 @@
 package lang
 
-import "user:sdk"
+import "../sdk"
 
 KOTLIN_HIGHLIGHT_QUERY :: #load("../../assets/grammars/queries/kotlin/highlights.scm", cstring)
 

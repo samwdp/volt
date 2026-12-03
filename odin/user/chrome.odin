@@ -1,6 +1,6 @@
 package user
 
-import "user:sdk"
+import "sdk"
 
 // Shell chrome exports: statusline layout and theme colours (0xRRGGBBAA).
 // The keymap export is the `key_bindings` of the packages.

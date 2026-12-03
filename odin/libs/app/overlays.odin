@@ -166,6 +166,104 @@ clip_cols :: proc(s: string, cols: int) -> string {
 	return s
 }
 
+// Rust `truncate_text_to_width_preserving_end`: keep the tail so filenames stay visible.
+@(private)
+truncate_text_preserving_end :: proc(text: string, max_cols: int, allocator := context.allocator) -> string {
+	if len(text) == 0 || max_cols <= 0 {
+		return ""
+	}
+	n := utf8.rune_count_in_string(text)
+	if n <= max_cols {
+		return text
+	}
+	ellipsis := "..."
+	ellipsis_cols := 3
+	if max_cols <= ellipsis_cols {
+		return ellipsis
+	}
+	keep := max_cols - ellipsis_cols
+	// Walk from the end by runes to find the byte start of the kept suffix.
+	skip := n - keep
+	seen := 0
+	start := 0
+	for _, i in text {
+		if seen == skip {
+			start = i
+			break
+		}
+		seen += 1
+	}
+	return strings.concatenate({ellipsis, text[start:]}, allocator)
+}
+
+@(private)
+path_separator_for :: proc(path: string) -> u8 {
+	if strings.index_byte(path, '\\') >= 0 && strings.index_byte(path, '/') < 0 {
+		return '\\'
+	}
+	return '/'
+}
+
+@(private)
+path_is_like :: proc(path: string) -> bool {
+	return strings.index_byte(path, '/') >= 0 || strings.index_byte(path, '\\') >= 0
+}
+
+// Rust `shrink_path_directories`: `src/dir1/dir2/test.rs` → `s/d/d/test.rs`.
+@(private)
+shrink_path_directories :: proc(path_str: string, allocator := context.allocator) -> (string, bool) {
+	if !path_is_like(path_str) {
+		return "", false
+	}
+	sep := path_separator_for(path_str)
+	sep_str := "/" if sep == '/' else "\\"
+	raw := strings.split(path_str, sep_str, context.temp_allocator)
+	segments := make([dynamic]string, 0, len(raw), context.temp_allocator)
+	for part in raw {
+		if len(part) == 0 {
+			continue
+		}
+		append(&segments, part)
+	}
+	if len(segments) == 0 {
+		return "", false
+	}
+	if len(segments) == 1 {
+		return strings.clone(segments[0], allocator), true
+	}
+	b := strings.builder_make(allocator)
+	for seg, i in segments {
+		if i > 0 {
+			strings.write_byte(&b, sep)
+		}
+		if i == len(segments) - 1 {
+			strings.write_string(&b, seg)
+		} else if strings.has_suffix(seg, ":") || seg == ".." {
+			strings.write_string(&b, seg)
+		} else {
+			r, _ := utf8.decode_rune_in_string(seg)
+			strings.write_rune(&b, r)
+		}
+	}
+	return strings.to_string(b), true
+}
+
+// Rust default `PickerTruncateStrategy::Auto`: full label, else fish-shrink dirs, else `...tail`.
+truncate_picker_label :: proc(text: string, max_cols: int, allocator := context.allocator) -> string {
+	if max_cols <= 0 {
+		return ""
+	}
+	if utf8.rune_count_in_string(text) <= max_cols {
+		return text
+	}
+	if shrunk, ok := shrink_path_directories(text, allocator); ok {
+		if utf8.rune_count_in_string(shrunk) <= max_cols {
+			return shrunk
+		}
+	}
+	return truncate_text_preserving_end(text, max_cols, allocator)
+}
+
 @(private)
 Wrap_Iter :: struct {
 	text:  string,
@@ -329,16 +427,16 @@ draw_autocomplete :: proc(a: ^App, focused: ^model.Buffer) {
 			text_x += f32(utf8.rune_count_in_string(entry.item_icon) + 1) * cw
 		}
 		label := clip_cols(entry.label, max(label_cols - utf8.rune_count_in_string(entry.item_icon) - 1, 4))
-		shell.draw_text(&a.shell, text_x, row_y, label, fg)
+		draw_plain_line(a, label, text_x, row_y, fg)
 		label_w := f32(utf8.rune_count_in_string(label)) * cw
 		if len(entry.detail) > 0 && detail_cols > 0 {
 			detail := clip_cols(entry.detail, detail_cols)
-			shell.draw_text(&a.shell, text_x + label_w + cw, row_y, detail, muted)
+			draw_plain_line(a, detail, text_x + label_w + cw, row_y, muted)
 		}
 		if len(entry.kind_label) > 0 {
 			kind := fmt.tprintf("(%s)", entry.kind_label)
 			kind_w := f32(utf8.rune_count_in_string(kind)) * cw
-			shell.draw_text(&a.shell, x + 10 + list_w - 24 - kind_w, row_y, kind, icon_color)
+			draw_plain_line(a, kind, x + 10 + list_w - 24 - kind_w, row_y, icon_color)
 		}
 		row_y += step
 	}
@@ -351,7 +449,7 @@ draw_autocomplete :: proc(a: ^App, focused: ^model.Buffer) {
 			}
 			color := fg if i == 0 else muted
 			if len(line) > 0 {
-				shell.draw_text(&a.shell, x + list_w + 11, doc_y, clip_cols(line, 46), color)
+				draw_plain_line(a, clip_cols(line, 46), x + list_w + 11, doc_y, color)
 			}
 			doc_y += step
 		}
@@ -367,10 +465,12 @@ draw_hover :: proc(a: ^App, focused: ^model.Buffer) {
 	if n == 0 {
 		return
 	}
-	provider, ok := editor.hover_current_provider(e)
+	provider_ptr, ok := editor.hover_current_provider_ptr(e)
 	if !ok {
 		return
 	}
+	provider := provider_ptr^
+	editor.ensure_hover_provider_spans(e, provider_ptr)
 	width, _ := shell.output_size(&a.shell)
 	cw := glyph_w(a)
 	step := line_step(a)
@@ -465,21 +565,50 @@ draw_hover :: proc(a: ^App, focused: ^model.Buffer) {
 	case .Test:
 		body_color = muted
 	}
+	// LSP / signature markdown: cached treesitter spans (Rust hover parity).
+	use_spans := len(provider_ptr.spans) > 0
 	row_y := title_y + step
 	for line in lines {
 		if len(line) > 0 {
-			shell.draw_text(&a.shell, x + 12, row_y, line, body_color)
+			if use_spans {
+				line_start := int(uintptr(raw_data(line)) - uintptr(raw_data(provider.text)))
+				if line_start < 0 || line_start > len(provider.text) {
+					line_start = 0
+				}
+				draw_spans_line(a, line, line_start, x + 12, row_y, body_color, provider_ptr.spans[:])
+			} else {
+				draw_plain_line(a, line, x + 12, row_y, body_color)
+			}
 		}
 		row_y += step
 	}
 	footer := "Esc returns to the buffer" if focused_panel else "Run hover.focus to enter the panel"
-	shell.draw_text(&a.shell, x + 12, row_y, footer, muted)
+	draw_plain_line(a, footer, x + 12, row_y, muted)
 }
 
-// --- Notifications (Rust render_notification_overlay) ---------------------------------------
+// --- Notifications (toast stack) -------------------------------------------------------------
+// Rewrite choice: paint records hit rects on App once; mouse dismisses by key; browser hides
+// under those rects. MVP click = dismiss (no Rust action-enum maze). Action/path hooks later.
+
+// One drawn toast card. `key` views the notification center entry until that toast is cleared.
+Toast_Hit :: struct {
+	key:  string,
+	rect: Rect,
+}
+
+// Window point at the middle of the toast with `key` (Plays aim clicks with it).
+toast_point :: proc(a: ^App, key: string) -> (x, y: f32, ok: bool) {
+	for hit in a.toast_hits {
+		if hit.key == key {
+			return hit.rect.x + hit.rect.w * 0.5, hit.rect.y + hit.rect.h * 0.5, true
+		}
+	}
+	return 0, 0, false
+}
 
 @(private)
 draw_notifications :: proc(a: ^App) {
+	clear(&a.toast_hits)
 	items := editor.notifications_visible(&a.editor)
 	if len(items) == 0 {
 		return
@@ -511,6 +640,8 @@ draw_notifications :: proc(a: ^App) {
 			break
 		}
 		x := width - card_w - 12
+		append(&a.toast_hits, Toast_Hit{key = entry.key, rect = {x, y, card_w, card_h}})
+
 		accent := theme_color(a, editor.notification_severity_token(entry.severity), default_info)
 		radius := a.settings.corner_radius
 		shell.fill_rounded_rect(&a.shell, x - 1, y - 1, card_w + 2, card_h + 2, radius, border)

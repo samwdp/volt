@@ -13,6 +13,8 @@ import "libs:process"
 Terminal :: struct {
 	open:      bool,
 	process:   process.Owned_Process_Id,
+	// Owning Workspace: Buffer_Id is per-Workspace, so sync/paint must key both.
+	workspace: model.Workspace_Id,
 	buffer:    model.Buffer_Id,
 	grid:      Grid,
 	g_pending: bool, // Normal-mode `g` prefix for `gg`

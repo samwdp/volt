@@ -1,6 +1,7 @@
 package plays
 
 import "core:testing"
+import "libs:app"
 import "libs:editor"
 import "libs:play"
 
@@ -38,6 +39,23 @@ play_indent_and_comments :: proc(t: ^testing.T) {
 	play.keys(&p, "gcc")
 	play.assert_buffer_text(t, &p, "fn main() {\n    let x = 1;\n        // y\n}\n")
 	play.keys(&p, "gcc")
+	play.assert_buffer_text(t, &p, "fn main() {\n    let x = 1;\n        y\n}\n")
+
+	// Real typing pauses after `g` (> ambiguous 250ms). Prefix must survive so `gcc` still runs.
+	play.chord(&p, "g")
+	for _ in 0 ..< 20 {
+		editor.tick_key_sequence(&p.app.editor, 16)
+		testing.expect(t, app.frame(p.app), "frame during g-prefix pause")
+	}
+	play.keys(&p, "cc")
+	play.assert_buffer_text(t, &p, "fn main() {\n    let x = 1;\n        // y\n}\n")
+	play.keys(&p, "gcc")
+	play.assert_buffer_text(t, &p, "fn main() {\n    let x = 1;\n        y\n}\n")
+
+	// Visual `gc` comments the selected lines with the language token.
+	play.keys(&p, "kVgc")
+	play.assert_buffer_text(t, &p, "fn main() {\n    // let x = 1;\n        y\n}\n")
+	play.keys(&p, "Vgc")
 	play.assert_buffer_text(t, &p, "fn main() {\n    let x = 1;\n        y\n}\n")
 
 	// A tab-indented file keeps tabs even though the config says spaces for rust.

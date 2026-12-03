@@ -1,6 +1,6 @@
 package lang
 
-import "user:sdk"
+import "../sdk"
 
 // Bundled highlights query (same asset the Rust tree uses), embedded at build time.
 TOML_HIGHLIGHT_QUERY :: #load("../../assets/grammars/queries/toml/highlights.scm", cstring)

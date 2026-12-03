@@ -1,6 +1,6 @@
 package lang
 
-import "user:sdk"
+import "../sdk"
 
 PYTHON_HIGHLIGHT_QUERY :: #load("../../assets/grammars/queries/python/highlights.scm", cstring)
 

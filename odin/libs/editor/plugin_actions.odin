@@ -33,6 +33,12 @@ apply_plugin_action :: proc(e: ^Editor, b: ^buffer.Buffer, action: Action) {
 		pane_focus_next(e)
 	case .Pane_Switch:
 		pane_switch(e)
+	case .Pane_Golden_Ratio_Toggle:
+		golden_ratio_panes_toggle(e)
+	case .Ui_Ligatures_Toggle:
+		ligatures_toggle(e)
+	case .Ui_Fps_Toggle:
+		fps_overlay_toggle(e)
 	case .Help_Open:
 		open_help(e)
 	case .Compile_Run:
@@ -47,5 +53,19 @@ apply_plugin_action :: proc(e: ^Editor, b: ^buffer.Buffer, action: Action) {
 		markdown_pretty_toggle(e)
 	case .Undo_Tree_Open:
 		open_picker(e, .Undo_Tree)
+	case .Image_Zoom_In:
+		_ = image_zoom_in(e)
+	case .Image_Zoom_Out:
+		_ = image_zoom_out(e)
+	case .Image_Zoom_Reset:
+		_ = image_zoom_reset(e)
+	case .Image_Toggle_Mode:
+		_ = image_toggle_mode(e)
+	case .Pdf_Open_External:
+		_ = pdf_open_external(e)
+	case .Pdf_Next_Page:
+		_ = pdf_next_page(e)
+	case .Pdf_Previous_Page:
+		_ = pdf_previous_page(e)
 	}
 }

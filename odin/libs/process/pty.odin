@@ -8,13 +8,6 @@ import win32 "core:sys/windows"
 
 foreign import kernel32 "system:Kernel32.lib"
 
-// Match Rust editor-terminal: ConPTY children must not inherit host TERM=dumb
-// (Cursor agent shells, CI, redirected stdio) or starship/nu disable rich prompts.
-TERMINAL_TERM :: "xterm-256color"
-TERMINAL_COLORTERM :: "truecolor"
-TERMINAL_TERM_PROGRAM :: "volt"
-TERMINAL_TERM_PROGRAM_VERSION :: "odin"
-
 @(private)
 HPCON :: win32.HANDLE
 

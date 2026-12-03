@@ -5,8 +5,17 @@ import "base:runtime"
 import "core:os"
 import "core:path/filepath"
 import "core:strings"
+import "core:sync"
+import "core:thread"
 import "core:time"
 import win32 "core:sys/windows"
+
+// Match Rust editor-terminal: PTY children must not inherit host TERM=dumb
+// (Cursor agent shells, CI, redirected stdio) or starship/nu disable rich prompts.
+TERMINAL_TERM :: "xterm-256color"
+TERMINAL_COLORTERM :: "truecolor"
+TERMINAL_TERM_PROGRAM :: "volt"
+TERMINAL_TERM_PROGRAM_VERSION :: "odin"
 
 // Primary key of an Owned Process in the Process Registry.
 Owned_Process_Id :: distinct int
@@ -28,6 +37,10 @@ Process_Registry :: struct {
 	entries:   [dynamic]Owned_Process,
 	next_id:   Owned_Process_Id,
 	allocator: runtime.Allocator,
+	// Protects stdin_pending steal/append so the UI thread never WriteFile-blocks.
+	stdin_mu:    sync.Mutex,
+	stdin_writer: ^thread.Thread,
+	stdin_stop:  bool,
 }
 
 Owned_Process :: struct {
@@ -43,19 +56,32 @@ Owned_Process :: struct {
 	stderr:    win32.HANDLE,
 	// Pseudo console of a terminal; nil for pipe-backed processes.
 	pty:       win32.HANDLE,
+	// Bytes waiting for the stdin writer thread. UI never blocks on a full pipe.
+	stdin_pending: [dynamic]u8,
 	running:   bool,
 	exited:    bool,
 	exit_code: int,
 }
+
+// Soft cap on queued stdin. Past this, write fails instead of growing forever when a child stalls.
+STDIN_PENDING_MAX :: 8 * 1024 * 1024
+// Hint for CreatePipe so full-document LSP didChange fits more often before the outbox kicks in.
+PIPE_BUFFER_HINT :: 256 * 1024
 
 init :: proc(r: ^Process_Registry, allocator := context.allocator) {
 	r^ = {
 		allocator = allocator,
 	}
 	r.entries.allocator = allocator
+	start_stdin_writer(r)
 }
 
 destroy :: proc(r: ^Process_Registry) {
+	// Kill children before joining the writer so a WriteFile stuck on a full pipe unblocks.
+	for &entry in r.entries {
+		kill_process_tree(&entry)
+	}
+	stop_stdin_writer(r)
 	for &entry in r.entries {
 		release(&entry)
 		forget(r, &entry)
@@ -76,6 +102,10 @@ quit :: proc(r: ^Process_Registry) -> (terminated: int) {
 		if entry.running {
 			terminated += 1
 		}
+		kill_process_tree(&entry)
+	}
+	stop_stdin_writer(r)
+	for &entry in r.entries {
 		release(&entry)
 		forget(r, &entry)
 	}
@@ -132,10 +162,10 @@ launch :: proc(r: ^Process_Registry, spec: Process_Launch) -> (id: Owned_Process
 	if shared, joined := join_shared(r, spec); joined {
 		return shared, true
 	}
-	when ODIN_OS != .Windows {
-		return 0, false
-	} else {
+	when ODIN_OS == .Windows {
 		return launch_windows(r, spec)
+	} else {
+		return launch_unix(r, spec)
 	}
 }
 
@@ -156,22 +186,22 @@ launch_terminal :: proc(
 	if shared, joined := join_shared(r, spec); joined {
 		return shared, true
 	}
-	when ODIN_OS != .Windows {
-		return 0, false
-	} else {
+	when ODIN_OS == .Windows {
 		return launch_pty_windows(r, spec, cols, rows)
+	} else {
+		return launch_pty_unix(r, spec, cols, rows)
 	}
 }
 
-// Resizes a live terminal's ConPTY. No-op / false when the process is not a PTY.
+// Resizes a live terminal PTY. No-op / false when the process is not a PTY.
 resize_terminal :: proc(r: ^Process_Registry, id: Owned_Process_Id, cols, rows: int) -> bool {
 	if r == nil {
 		return false
 	}
-	when ODIN_OS != .Windows {
-		return false
-	} else {
+	when ODIN_OS == .Windows {
 		return resize_pty_windows(r, id, cols, rows)
+	} else {
+		return resize_pty_unix(r, id, cols, rows)
 	}
 }
 
@@ -181,6 +211,7 @@ capture :: proc(
 	args: []string,
 	timeout := 10 * time.Second,
 	allocator := context.allocator,
+	cwd := "",
 ) -> (
 	text: string,
 	exit_code: int,
@@ -189,7 +220,7 @@ capture :: proc(
 	r: Process_Registry
 	init(&r, allocator)
 	defer destroy(&r)
-	id := launch(&r, {program = program, args = args}) or_return
+	id := launch(&r, {program = program, args = args, cwd = cwd}) or_return
 	builder := strings.builder_make(allocator)
 	start := time.now()
 	for time.since(start) < timeout {
@@ -231,13 +262,21 @@ drain :: proc(
 	when ODIN_OS == .Windows {
 		read_pipe(entry.stdout, &chunk)
 		read_pipe(entry.stderr, &chunk)
-		if !entry.exited {
-			observe_exit(entry)
-			if entry.exited {
+	} else {
+		read_fd_nonblock(entry.stdout, &chunk)
+		read_fd_nonblock(entry.stderr, &chunk)
+	}
+	if !entry.exited {
+		observe_exit(entry)
+		if entry.exited {
+			when ODIN_OS == .Windows {
 				read_pipe(entry.stdout, &chunk)
 				read_pipe(entry.stderr, &chunk)
-				close_pipes(entry)
+			} else {
+				read_fd_nonblock(entry.stdout, &chunk)
+				read_fd_nonblock(entry.stderr, &chunk)
 			}
+			close_pipes(entry)
 		}
 	}
 	if len(chunk) == 0 {
@@ -249,32 +288,35 @@ drain :: proc(
 	return text, true
 }
 
-// Writes bytes to an Owned Process stdin. The Process Registry remains sole owner of the pipe.
+// Queues bytes for an Owned Process stdin. The writer thread performs the write off the UI thread
+// so a stalled child (slow LSP) cannot freeze input.
 write :: proc(r: ^Process_Registry, id: Owned_Process_Id, text: string) -> bool {
 	entry := find(r, id)
-	if entry == nil || !entry.running || entry.stdin == nil {
+	if entry == nil || !entry.running || !stdin_open(entry) {
 		return false
 	}
-	when ODIN_OS != .Windows {
-		return false
-	} else {
-		offset := 0
-		for offset < len(text) {
-			written: u32
-			remaining := len(text) - offset
-			if win32.WriteFile(
-				entry.stdin,
-				raw_data(text[offset:]),
-				u32(remaining),
-				&written,
-				nil,
-			) == false || written == 0 {
-				return false
-			}
-			offset += int(written)
-		}
+	if len(text) == 0 {
 		return true
 	}
+	sync.mutex_lock(&r.stdin_mu)
+	defer sync.mutex_unlock(&r.stdin_mu)
+	if len(entry.stdin_pending) + len(text) > STDIN_PENDING_MAX {
+		return false
+	}
+	append(&entry.stdin_pending, ..transmute([]u8)text)
+	return true
+}
+
+// Bytes still waiting to reach the child (Plays assert the outbox stays bounded / drains).
+pending_stdin :: proc(r: ^Process_Registry, id: Owned_Process_Id) -> int {
+	entry := find(r, id)
+	if entry == nil {
+		return 0
+	}
+	sync.mutex_lock(&r.stdin_mu)
+	n := len(entry.stdin_pending)
+	sync.mutex_unlock(&r.stdin_mu)
+	return n
 }
 
 // Reads protocol stdout without mixing stderr into the byte stream.
@@ -301,13 +343,21 @@ drain_stdout :: proc(
 	when ODIN_OS == .Windows {
 		read_pipe(entry.stdout, &chunk)
 		read_pipe(entry.stderr, errors)
-		if !entry.exited {
-			observe_exit(entry)
-			if entry.exited {
+	} else {
+		read_fd_nonblock(entry.stdout, &chunk)
+		read_fd_nonblock(entry.stderr, errors)
+	}
+	if !entry.exited {
+		observe_exit(entry)
+		if entry.exited {
+			when ODIN_OS == .Windows {
 				read_pipe(entry.stdout, &chunk)
 				read_pipe(entry.stderr, errors)
-				close_pipes(entry)
+			} else {
+				read_fd_nonblock(entry.stdout, &chunk)
+				read_fd_nonblock(entry.stderr, errors)
 			}
+			close_pipes(entry)
 		}
 	}
 	if len(chunk) == 0 {
@@ -398,13 +448,16 @@ register :: proc(r: ^Process_Registry, spec: Process_Launch, entry: Owned_Proces
 	r.next_id += 1
 	registered.id = r.next_id
 	registered.tags.allocator = r.allocator
+	registered.stdin_pending.allocator = r.allocator
 	if spec.workspace != 0 {
 		append(&registered.tags, spec.workspace)
 	}
 	if len(spec.share_key) > 0 {
 		registered.share_key = strings.clone(spec.share_key, r.allocator)
 	}
+	sync.mutex_lock(&r.stdin_mu)
 	append(&r.entries, registered)
+	sync.mutex_unlock(&r.stdin_mu)
 	return registered.id
 }
 
@@ -413,13 +466,17 @@ register :: proc(r: ^Process_Registry, spec: Process_Launch, entry: Owned_Proces
 forget :: proc(r: ^Process_Registry, entry: ^Owned_Process) {
 	delete(entry.tags)
 	entry.tags = nil
+	sync.mutex_lock(&r.stdin_mu)
+	delete(entry.stdin_pending)
+	entry.stdin_pending = nil
+	sync.mutex_unlock(&r.stdin_mu)
 	if len(entry.share_key) > 0 {
 		delete(entry.share_key, r.allocator)
 		entry.share_key = ""
 	}
 }
 
-// Kills the Job Object tree (every descendant), then the root process.
+// Kills the process tree, then closes pipes.
 @(private)
 release :: proc(entry: ^Owned_Process) {
 	when ODIN_OS == .Windows {
@@ -434,6 +491,17 @@ release :: proc(entry: ^Owned_Process) {
 			entry.process = nil
 		}
 		close_pipes(entry)
+	} else {
+		release_unix(entry)
+	}
+}
+
+@(private)
+stdin_open :: proc(entry: ^Owned_Process) -> bool {
+	when ODIN_OS == .Windows {
+		return entry.stdin != nil
+	} else {
+		return entry.stdin >= 0
 	}
 }
 
@@ -494,16 +562,14 @@ write_quoted_arg :: proc(b: ^strings.Builder, arg: string) {
 	strings.write_byte(b, '"')
 }
 
-@(private)
-open_pipe :: proc() -> (read, write: win32.HANDLE, ok: bool) {
-	when ODIN_OS != .Windows {
-		return nil, nil, false
-	} else {
+when ODIN_OS == .Windows {
+	@(private)
+	open_pipe :: proc() -> (read, write: win32.HANDLE, ok: bool) {
 		sa := win32.SECURITY_ATTRIBUTES {
 			nLength        = size_of(win32.SECURITY_ATTRIBUTES),
 			bInheritHandle = true,
 		}
-		if win32.CreatePipe(&read, &write, &sa, 0) == false {
+		if win32.CreatePipe(&read, &write, &sa, PIPE_BUFFER_HINT) == false {
 			return nil, nil, false
 		}
 		if win32.SetHandleInformation(read, win32.HANDLE_FLAG_INHERIT, 0) == false {
@@ -513,13 +579,51 @@ open_pipe :: proc() -> (read, write: win32.HANDLE, ok: bool) {
 		}
 		return read, write, true
 	}
-}
 
-@(private)
-close_handle :: proc(handle: win32.HANDLE) {
-	when ODIN_OS == .Windows {
+	@(private)
+	close_handle :: proc(handle: win32.HANDLE) {
 		if handle != nil && handle != win32.INVALID_HANDLE_VALUE {
 			win32.CloseHandle(handle)
+		}
+	}
+
+	@(private)
+	open_input_pipe :: proc() -> (read, write: win32.HANDLE, ok: bool) {
+		sa := win32.SECURITY_ATTRIBUTES {
+			nLength        = size_of(win32.SECURITY_ATTRIBUTES),
+			bInheritHandle = true,
+		}
+		if win32.CreatePipe(&read, &write, &sa, PIPE_BUFFER_HINT) == false {
+			return nil, nil, false
+		}
+		if win32.SetHandleInformation(write, win32.HANDLE_FLAG_INHERIT, 0) == false {
+			close_handle(read)
+			close_handle(write)
+			return nil, nil, false
+		}
+		return read, write, true
+	}
+
+	@(private)
+	read_pipe :: proc(handle: win32.HANDLE, dst: ^[dynamic]u8) {
+		if handle == nil {
+			return
+		}
+		for {
+			available: u32
+			if win32.PeekNamedPipe(handle, nil, 0, nil, &available, nil) == false {
+				return
+			}
+			if available == 0 {
+				return
+			}
+			buf: [512]u8
+			want := available if available < len(buf) else u32(len(buf))
+			n: u32
+			if win32.ReadFile(handle, raw_data(buf[:]), want, &n, nil) == false || n == 0 {
+				return
+			}
+			append(dst, ..buf[:int(n)])
 		}
 	}
 }
@@ -544,51 +648,112 @@ close_pipes :: proc(entry: ^Owned_Process) {
 			close_pseudo_console(entry.pty)
 			entry.pty = nil
 		}
-	}
-}
-
-@(private)
-open_input_pipe :: proc() -> (read, write: win32.HANDLE, ok: bool) {
-	when ODIN_OS != .Windows {
-		return nil, nil, false
 	} else {
-		sa := win32.SECURITY_ATTRIBUTES {
-			nLength        = size_of(win32.SECURITY_ATTRIBUTES),
-			bInheritHandle = true,
-		}
-		if win32.CreatePipe(&read, &write, &sa, 0) == false {
-			return nil, nil, false
-		}
-		if win32.SetHandleInformation(write, win32.HANDLE_FLAG_INHERIT, 0) == false {
-			close_handle(read)
-			close_handle(write)
-			return nil, nil, false
-		}
-		return read, write, true
+		close_pipes_unix(entry)
+	}
+}
+
+when ODIN_OS == .Windows {
+	Stdin_Job :: struct {
+		handle: win32.HANDLE,
+		data:   [dynamic]u8,
+	}
+} else {
+	Stdin_Job :: struct {
+		handle: posix.FD,
+		data:   [dynamic]u8,
 	}
 }
 
 @(private)
-read_pipe :: proc(handle: win32.HANDLE, dst: ^[dynamic]u8) {
+start_stdin_writer :: proc(r: ^Process_Registry) {
+	if r.stdin_writer != nil {
+		return
+	}
+	r.stdin_stop = false
+	r.stdin_writer = thread.create_and_start_with_poly_data(r, stdin_writer_loop)
+}
+
+@(private)
+stop_stdin_writer :: proc(r: ^Process_Registry) {
+	if r.stdin_writer == nil {
+		return
+	}
+	sync.atomic_store(&r.stdin_stop, true)
+	thread.join(r.stdin_writer)
+	thread.destroy(r.stdin_writer)
+	r.stdin_writer = nil
+}
+
+// Terminates the process tree without closing pipes yet (writer may still hold stdin).
+@(private)
+kill_process_tree :: proc(entry: ^Owned_Process) {
 	when ODIN_OS == .Windows {
-		if handle == nil {
+		if entry.job != nil {
+			job_kill(entry.job)
+		} else if entry.process != nil {
+			win32.TerminateProcess(entry.process, 1)
+		}
+	} else {
+		kill_process_tree_unix(entry)
+	}
+}
+
+// Steals pending stdin off each live process and blocks on write here — never on the UI thread.
+@(private)
+stdin_writer_loop :: proc(r: ^Process_Registry) {
+	context.allocator = runtime.heap_allocator()
+	for !sync.atomic_load(&r.stdin_stop) {
+		jobs: [dynamic]Stdin_Job
+		jobs.allocator = context.allocator
+		sync.mutex_lock(&r.stdin_mu)
+		for &entry in r.entries {
+			if len(entry.stdin_pending) == 0 || !stdin_open(&entry) || !entry.running {
+				continue
+			}
+			job := Stdin_Job {
+				handle = entry.stdin,
+				data   = entry.stdin_pending,
+			}
+			entry.stdin_pending = {}
+			entry.stdin_pending.allocator = r.allocator
+			append(&jobs, job)
+		}
+		sync.mutex_unlock(&r.stdin_mu)
+
+		for &job in jobs {
+			when ODIN_OS == .Windows {
+				write_stdin_blocking(job.handle, job.data[:])
+			} else {
+				write_fd_blocking(job.handle, job.data[:])
+			}
+			delete(job.data)
+		}
+		delete(jobs)
+		time.sleep(1 * time.Millisecond)
+	}
+}
+
+when ODIN_OS == .Windows {
+	@(private)
+	write_stdin_blocking :: proc(handle: win32.HANDLE, data: []u8) {
+		if handle == nil || len(data) == 0 {
 			return
 		}
-		for {
-			available: u32
-			if win32.PeekNamedPipe(handle, nil, 0, nil, &available, nil) == false {
+		offset := 0
+		for offset < len(data) {
+			written: u32
+			remaining := len(data) - offset
+			if win32.WriteFile(
+				handle,
+				raw_data(data[offset:]),
+				u32(remaining),
+				&written,
+				nil,
+			) == false || written == 0 {
 				return
 			}
-			if available == 0 {
-				return
-			}
-			buf: [512]u8
-			want := available if available < len(buf) else u32(len(buf))
-			n: u32
-			if win32.ReadFile(handle, raw_data(buf[:]), want, &n, nil) == false || n == 0 {
-				return
-			}
-			append(dst, ..buf[:int(n)])
+			offset += int(written)
 		}
 	}
 }
@@ -612,18 +777,20 @@ observe_exit :: proc(entry: ^Owned_Process) {
 		entry.running = false
 		win32.CloseHandle(entry.process)
 		entry.process = nil
+	} else {
+		observe_exit_unix(entry)
 	}
 }
 
-// Resolves a bare program name on PATH (PATHEXT) plus well-known ACP shims.
+// Resolves a bare program name on PATH (PATHEXT on Windows) plus well-known ACP shims.
 // Caller owns the result when `ok` (temp allocator when called from launch).
 resolve_program :: proc(program: string, allocator := context.allocator) -> (resolved: string, ok: bool) {
-	when ODIN_OS != .Windows {
-		return program, len(program) > 0
-	} else {
+	when ODIN_OS == .Windows {
 		if len(program) == 0 {
 			return "", false
 		}
+		// GUI hosts often lack fnm/nvm Node on PATH; enrich once before lookup.
+		ensure_host_path_enriched()
 		// Absolute / relative path with separators: use as-is when the file exists.
 		if strings.contains_any(program, "/\\") || (len(program) >= 2 && program[1] == ':') {
 			native, _ := strings.replace_all(program, "/", "\\", context.temp_allocator)
@@ -645,14 +812,14 @@ resolve_program :: proc(program: string, allocator := context.allocator) -> (res
 			}
 		}
 		return "", false
+	} else {
+		return resolve_program_unix(program, allocator)
 	}
 }
 
-@(private)
-search_path_program :: proc(program: string, allocator := context.allocator) -> string {
-	when ODIN_OS != .Windows {
-		return ""
-	} else {
+when ODIN_OS == .Windows {
+	@(private)
+	search_path_program :: proc(program: string, allocator := context.allocator) -> string {
 		path_env, ok := os.lookup_env("PATH", context.temp_allocator)
 		if !ok || path_env == "" {
 			return ""
@@ -703,6 +870,14 @@ launch_windows :: proc(r: ^Process_Registry, spec: Process_Launch) -> (id: Owned
 		}
 		program := resolved
 		args := spec.args
+		// npm.cmd lifecycle scripts need sibling node.exe on a short PATH.
+		previous_path, had_path := "", false
+		path_overridden := false
+		if sibling := sibling_node_path_for_program(resolved, context.temp_allocator); len(sibling) > 0 {
+			previous_path, had_path = os.lookup_env("PATH", context.temp_allocator)
+			_ = os.set_env("PATH", sibling)
+			path_overridden = true
+		}
 		// Batch files need cmd.exe when stdin/stdout are redirected pipes.
 		lower := strings.to_lower(program, context.temp_allocator)
 		if strings.has_suffix(lower, ".cmd") || strings.has_suffix(lower, ".bat") {
@@ -723,16 +898,25 @@ launch_windows :: proc(r: ^Process_Registry, spec: Process_Launch) -> (id: Owned
 
 		stdin_r, stdin_w, stdin_ok := open_input_pipe()
 		if !stdin_ok {
+			if path_overridden {
+				restore_host_path(previous_path, had_path)
+			}
 			return 0, false
 		}
 		stdout_r, stdout_w, stdout_ok := open_pipe()
 		if !stdout_ok {
+			if path_overridden {
+				restore_host_path(previous_path, had_path)
+			}
 			close_handle(stdin_r)
 			close_handle(stdin_w)
 			return 0, false
 		}
 		stderr_r, stderr_w, stderr_ok := open_pipe()
 		if !stderr_ok {
+			if path_overridden {
+				restore_host_path(previous_path, had_path)
+			}
 			close_handle(stdin_r)
 			close_handle(stdin_w)
 			close_handle(stdout_r)
@@ -766,6 +950,9 @@ launch_windows :: proc(r: ^Process_Registry, spec: Process_Launch) -> (id: Owned
 			&si,
 			&pi,
 		)
+		if path_overridden {
+			restore_host_path(previous_path, had_path)
+		}
 		close_handle(stdin_r)
 		close_handle(stdout_w)
 		close_handle(stderr_w)

@@ -84,6 +84,12 @@ lsp_format :: proc(e: ^Editor, save_after := false) {
 		}
 		return
 	}
+	if !server.session.document_formatting {
+		if !save_after {
+			log_message(e, "format: language server does not support document formatting")
+		}
+		return
+	}
 	focused := model.focused_buffer(&e.model)
 	ind := buffer_indent(e, focused)
 	lsp_track(e, server, lsp_client.request_formatting(&server.session, b.path, ind.width, !ind.tabs), .Format)
@@ -92,12 +98,17 @@ lsp_format :: proc(e: ^Editor, save_after := false) {
 	}
 }
 
-// lsp.format in Visual mode: formats the selected lines (offsets of their starts).
+// lsp.format in Visual mode / `=` operator: rangeFormatting when the server has it, else the
+// whole document (OLS and others only advertise documentFormattingProvider).
 @(private)
 lsp_format_lines :: proc(e: ^Editor, first, last: int) {
 	server, b, _, _ := lsp_focused(e)
 	if server == nil {
 		log_message(e, lsp_unavailable_message(e))
+		return
+	}
+	if !server.session.document_range_formatting {
+		lsp_format(e)
 		return
 	}
 	focused := model.focused_buffer(&e.model)
@@ -124,29 +135,41 @@ lsp_code_actions :: proc(e: ^Editor) {
 		log_message(e, lsp_unavailable_message(e))
 		return
 	}
-	// Diagnostics on the cursor line, re-encoded for the request context.
+	// Diagnostics on the cursor line from every attached server, re-encoded for the request.
+	workspace := model.active_workspace(&e.model)
 	diags := strings.builder_make(context.temp_allocator)
 	strings.write_byte(&diags, '[')
 	first := true
-	for d in server.session.diagnostics {
-		if d.line > line || d.end_line < line || !lsp_client.uri_matches_path(d.uri, b.path) {
-			continue
+	if workspace != nil {
+		for &doc in e.lsp_documents {
+			if doc.workspace != workspace.id || doc.buffer != b.id {
+				continue
+			}
+			attached := lsp_server_by_serial(e, doc.server)
+			if attached == nil {
+				continue
+			}
+			for d in attached.session.diagnostics {
+				if d.line > line || d.end_line < line || !lsp_client.uri_matches_path(d.uri, b.path) {
+					continue
+				}
+				if !first {
+					strings.write_byte(&diags, ',')
+				}
+				first = false
+				fmt.sbprintf(
+					&diags,
+					`{{"range":{{"start":{{"line":%d,"character":%d}},"end":{{"line":%d,"character":%d}}}},"severity":%d,"message":`,
+					d.line,
+					d.start,
+					d.end_line,
+					d.end,
+					int(d.severity),
+				)
+				jsonrpc.write_quoted(&diags, d.message)
+				strings.write_byte(&diags, '}')
+			}
 		}
-		if !first {
-			strings.write_byte(&diags, ',')
-		}
-		first = false
-		fmt.sbprintf(
-			&diags,
-			`{{"range":{{"start":{{"line":%d,"character":%d}},"end":{{"line":%d,"character":%d}}}},"severity":%d,"message":`,
-			d.line,
-			d.start,
-			d.end_line,
-			d.end,
-			int(d.severity),
-		)
-		jsonrpc.write_quoted(&diags, d.message)
-		strings.write_byte(&diags, '}')
 	}
 	strings.write_byte(&diags, ']')
 	id := lsp_client.request_code_actions(&server.session, b.path, line, col, strings.to_string(diags))
@@ -237,8 +260,13 @@ lsp_handle_answer :: proc(e: ^Editor, server: ^Lsp_Server, kind: Lsp_Pending_Kin
 		}
 	case .Format:
 		focused := model.focused_buffer(&e.model)
-		if !ok || focused == nil {
+		if focused == nil {
 			log_message(e, "format: nothing to change")
+			return
+		}
+		if !ok {
+			// Session messages already carry the LSP error (e.g. -32601); avoid a misleading
+			// "nothing to change" when the server refused the request.
 			return
 		}
 		edits := lsp_client.parse_text_edits(result)

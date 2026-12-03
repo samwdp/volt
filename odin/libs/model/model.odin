@@ -30,6 +30,21 @@ Buffer_Kind :: enum {
 	Calculator_Output,
 	// A web page: its header (URL, title) is text; the page itself is a WebView over the Pane.
 	Browser,
+	// Raster or SVG image: painted centered in the Pane (SVG source mode is plain text).
+	Image,
+	// PDF stub Buffer: path + open-externally hint; page preview later (pdftocairo).
+	Pdf,
+}
+
+Image_Format :: enum u8 {
+	None,
+	Raster,
+	Svg,
+}
+
+Image_Mode :: enum u8 {
+	Rendered,
+	Source,
 }
 
 Git_Fringe_Kind :: enum {
@@ -40,10 +55,16 @@ Git_Fringe_Kind :: enum {
 }
 
 // A highlighted byte range [start, end) and its theme token (a view into User Library memory).
+// `capture` is the raw tree-sitter capture name (no leading `@`); empty for non-syntax spans.
+// `pattern_index` is the highlight-query pattern that produced the span; equal-width ties keep
+// higher indices (later / more specific patterns such as JSX `@tag.attribute` over ECMA
+// `@variable.member`) so attribute colors stay stable across a prop list.
 Highlight_Span :: struct {
-	start: int,
-	end:   int,
-	token: string,
+	start:         int,
+	end:           int,
+	token:         string,
+	capture:       string,
+	pattern_index: u16,
 }
 
 Buffer :: struct {
@@ -87,6 +108,15 @@ Buffer :: struct {
 	// Directory Buffer: dot entries are listed, and the row order.
 	oil_hidden:       bool,
 	oil_sort:         Oil_Sort,
+	// Image Buffer viewer state (ignored for other kinds).
+	image_format:     Image_Format,
+	image_mode:       Image_Mode,
+	image_zoom:       f32,
+	image_w:          int,
+	image_h:          int,
+	// Pdf Buffer: 1-based page cursor for future preview (stubs bump this today).
+	pdf_page:         int,
+	pdf_page_count:   int,
 }
 
 // Row order of an oil listing; directories always come first.
@@ -294,6 +324,16 @@ default_line_wrap :: proc(kind: Buffer_Kind) -> bool {
 find_file_buffer :: proc(w: ^Workspace, path: string) -> ^Buffer {
 	for &b in w.buffers {
 		if b.kind == .File && b.path == path {
+			return &b
+		}
+	}
+	return nil
+}
+
+// Finds a path-backed Buffer (File, Image, or Pdf), or nil.
+find_path_buffer :: proc(w: ^Workspace, path: string) -> ^Buffer {
+	for &b in w.buffers {
+		if (b.kind == .File || b.kind == .Image || b.kind == .Pdf) && b.path == path {
 			return &b
 		}
 	}

@@ -1,6 +1,6 @@
 package lang
 
-import "user:sdk"
+import "../sdk"
 
 MAKE_HIGHLIGHT_QUERY :: #load("../../assets/grammars/queries/make/highlights.scm", cstring)
 

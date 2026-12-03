@@ -1,6 +1,6 @@
 package user
 
-import "user:sdk"
+import "sdk"
 
 // The `multicursor` Builtin Plugin: linked cursors on exact matches of the word under the cursor.
 // `g n` / `g N` start Multicursor Mode; while it is active, bare `n` / `p` add the next / previous
@@ -16,15 +16,15 @@ multicursor_specs := [?]Command_Spec {
 
 @(private)
 multicursor_key_bindings := [?]sdk.Key_Binding {
-	{chord = "g n", command = "multicursor.add-next-match", scope = .Workspace, vim_mode = .Normal},
-	{chord = "g n", command = "multicursor.add-next-match", scope = .Workspace, vim_mode = .Visual},
-	{chord = "g N", command = "multicursor.select-all-matches", scope = .Workspace, vim_mode = .Normal},
-	{chord = "g N", command = "multicursor.select-all-matches", scope = .Workspace, vim_mode = .Visual},
-	{chord = "n", command = "multicursor.add-next-match", scope = .Multicursor, vim_mode = .Normal},
-	{chord = "n", command = "multicursor.add-next-match", scope = .Multicursor, vim_mode = .Visual},
-	{chord = "p", command = "multicursor.add-previous-match", scope = .Multicursor, vim_mode = .Normal},
-	{chord = "p", command = "multicursor.add-previous-match", scope = .Multicursor, vim_mode = .Visual},
-	{chord = "escape", command = "multicursor.clear", scope = .Multicursor, vim_mode = .Normal},
+	kb("multicursor.add-next-match", .Workspace, .Normal, kc('g'), kc('n')),
+	kb("multicursor.add-next-match", .Workspace, .Visual, kc('g'), kc('n')),
+	kb("multicursor.select-all-matches", .Workspace, .Normal, kc('g'), kc('n', MOD_SHIFT)),
+	kb("multicursor.select-all-matches", .Workspace, .Visual, kc('g'), kc('n', MOD_SHIFT)),
+	kb("multicursor.add-next-match", .Multicursor, .Normal, kc('n')),
+	kb("multicursor.add-next-match", .Multicursor, .Visual, kc('n')),
+	kb("multicursor.add-previous-match", .Multicursor, .Normal, kc('p')),
+	kb("multicursor.add-previous-match", .Multicursor, .Visual, kc('p')),
+	kb("multicursor.clear", .Multicursor, .Normal, kc(ESCAPE)),
 }
 
 @(private)

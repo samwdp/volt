@@ -1,6 +1,6 @@
 package lang
 
-import "user:sdk"
+import "../sdk"
 
 DIFF_HIGHLIGHT_QUERY :: #load("../../assets/grammars/queries/diff/highlights.scm", cstring)
 

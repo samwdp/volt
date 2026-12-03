@@ -1,6 +1,6 @@
 package user
 
-import "user:sdk"
+import "sdk"
 
 // The `pane` Builtin Plugin: split, close and swap the Panes of the active Workspace.
 
@@ -11,6 +11,7 @@ pane_specs := [?]Command_Spec {
 	{"pane.close", "Close the focused Pane", "pane_close"},
 	{"pane.switch-split", "Swap the focused Pane with the next one", "pane_switch"},
 	{"pane.focus-next", "Focus the next Pane", "pane_focus_next"},
+	{"pane.golden-ratio-toggle", "Toggle golden-ratio sizing for two Panes", "pane_golden_ratio_toggle"},
 }
 
 @(private)

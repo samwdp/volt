@@ -55,24 +55,30 @@ play_browser_page_lifecycle_and_layout :: proc(t: ^testing.T) {
 	testing.expectf(t, s.y > 0 && s.y + s.h < i32(height), "page sits below the header and above the statusline: %v", s)
 	full_w := s.w
 
-	// Split: the page follows its (now narrower) Pane.
+	// Split: focused Pane takes the golden (~61.8%) share, so the page narrows but stays > half.
 	testing.expect(t, play.run_command(&p, "pane.split-vertical"), "split")
 	s, visible, _ = only_surface(t, &p)
-	testing.expectf(t, visible && s.w < full_w / 2 + 2, "page shrinks with the split: %v", s)
+	testing.expectf(t, visible && s.w < full_w, "page shrinks with the split: %v", s)
+	testing.expectf(t, s.w > full_w * 55 / 100, "focused golden share: %v of %v", s.w, full_w)
 
-	// The picker and Popups cover the Panes: the page hides, and comes back after.
+	// The picker covers Panes; a docked popup only shrinks the Pane band (Rust layout).
 	testing.expect(t, play.run_command(&p, "browser.open"), "picker opens")
 	_, visible, _ = only_surface(t, &p)
 	testing.expect(t, !visible, "page hidden under the picker")
 	play.chord(&p, "escape")
 	play.frames(&p, 1)
-	_, visible, _ = only_surface(t, &p)
+	s, visible, _ = only_surface(t, &p)
 	testing.expect(t, visible, "page visible again after the picker")
+	pane_h := s.h
 	testing.expect(t, play.run_command(&p, "help"), "help popup")
-	_, visible, _ = only_surface(t, &p)
-	testing.expect(t, !visible, "page hidden under the help Popup")
-	play.chord(&p, "escape")
+	s, visible, _ = only_surface(t, &p)
+	testing.expect(t, visible, "page stays visible above the docked help Popup")
+	testing.expectf(t, s.h < pane_h, "page height shrinks for the popup band: was %v now %v", pane_h, s.h)
+	// Docked popup is sticky: Escape stays in Normal; popup.toggle hides it.
+	testing.expect(t, play.run_command(&p, "popup.toggle"), "popup.toggle closes help")
 	play.frames(&p, 1)
+	play.assert_popup_closed(t, &p)
+	play.assert_focus_kind(t, &p, .Browser)
 
 	// Entering Insert hands the keyboard to the page instead of editing the header.
 	before := play.buffer_text(&p)
@@ -86,7 +92,7 @@ play_browser_page_lifecycle_and_layout :: proc(t: ^testing.T) {
 	play.run_command(&p, "browser.back")
 	play.assert_message_count(t, &p, "browser.back: no embedded WebView", 1)
 
-	// browser.navigate points the same Buffer elsewhere.
+	// browser.navigate / space o n: same Buffer, typed URL (bookmark picker as prompt).
 	testing.expect(t, play.run_command(&p, "browser.navigate"), "browser.navigate")
 	play.type_text(&p, "localhost:8080/x")
 	play.chord(&p, "enter")
@@ -101,6 +107,40 @@ play_browser_page_lifecycle_and_layout :: proc(t: ^testing.T) {
 	play.frames(&p, 1)
 	testing.expect(t, len(editor.browser_pages(&p.app.editor)) == 0, "page dropped with its Buffer")
 	testing.expect(t, len(app.browser_surfaces(p.app, context.temp_allocator)) == 0, "no surfaces left")
+}
+
+// Full-width page: a toast card from the last paint hides the intersecting surface.
+@(test)
+play_browser_hides_under_toast :: proc(t: ^testing.T) {
+	p, ok := play.open()
+	testing.expect(t, ok, "Play should open through the User Library")
+	if !ok {
+		return
+	}
+	defer play.close(&p)
+
+	testing.expect(t, play.run_command(&p, "browser.open"), "browser.open")
+	play.type_text(&p, "example.com")
+	play.chord(&p, "enter")
+	play.frames(&p, 1)
+	_, visible, found := only_surface(t, &p)
+	if !found {
+		return
+	}
+	testing.expect(t, visible, "page visible before toast")
+
+	editor.notify_simple(&p.app.editor, "browser-toast", .Info, "Cover", "hide page")
+	play.frames(&p, 1)
+	testing.expect(t, len(p.app.toast_hits) > 0, "toast rect recorded")
+	play.frames(&p, 1)
+	_, visible, _ = only_surface(t, &p)
+	testing.expect(t, !visible, "page hidden under toast")
+
+	_ = editor.notification_clear(&p.app.editor, "browser-toast")
+	clear(&p.app.toast_hits)
+	play.frames(&p, 1)
+	_, visible, _ = only_surface(t, &p)
+	testing.expect(t, visible, "page visible after toast cleared")
 }
 
 // Bookmarks persist in the state dir's `browser-bookmarks.json` in the Rust editor's format and

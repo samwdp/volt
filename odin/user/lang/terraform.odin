@@ -1,6 +1,6 @@
 package lang
 
-import "user:sdk"
+import "../sdk"
 
 TERRAFORM_HIGHLIGHT_QUERY :: #load("../../assets/grammars/queries/terraform/highlights.scm", cstring)
 

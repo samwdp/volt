@@ -178,22 +178,24 @@ wrap_map_into :: proc(m: ^Line_Char_Map, first_cols, cont_cols: int, out: ^[dyna
 		if wrap_limit == start {
 			wrap_limit = min(start + 1, n)
 		}
+		// Prefer the last whitespace after content starts so the next word moves whole.
+		// Leading whitespace in the window is not a break (keeps tabs with their word).
+		// Tokens wider than max_cols hard-break at wrap_limit (never overflow the row).
+		content_start := start
+		for content_start < wrap_limit && m.whitespace[content_start] {
+			content_start += 1
+		}
 		break_at := -1
-		for idx := wrap_limit - 1; idx >= start; idx -= 1 {
+		for idx := wrap_limit - 1; idx >= content_start; idx -= 1 {
 			if m.whitespace[idx] {
 				break_at = idx + 1
 				break
 			}
 		}
-		if break_at < 0 {
-			for idx in wrap_limit ..< n {
-				if m.whitespace[idx] {
-					break_at = idx + 1
-					break
-				}
-			}
-		}
 		end := break_at if break_at >= 0 else wrap_limit
+		if end <= start {
+			end = wrap_limit
+		}
 		append(out, make_segment(m, start, end))
 		start = end
 		max_cols = cont

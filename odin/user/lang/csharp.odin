@@ -1,6 +1,6 @@
 package lang
 
-import "user:sdk"
+import "../sdk"
 
 CSHARP_HIGHLIGHT_QUERY :: #load("../../assets/grammars/queries/csharp/highlights.scm", cstring)
 

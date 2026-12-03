@@ -1,6 +1,6 @@
 package lang
 
-import "user:sdk"
+import "../sdk"
 
 VIM_HIGHLIGHT_QUERY :: #load("../../assets/grammars/queries/vim/highlights.scm", cstring)
 

@@ -85,7 +85,7 @@ user_library_reload_candidates :: proc(a: ^App, allocator := context.allocator) 
 	if env, found := os.lookup_env("VOLT_USER_LIBRARY", context.temp_allocator); found && env != "" {
 		append(&out, strings.clone(env, allocator))
 	}
-	append(&out, sibling_path("user.dll"))
+	append(&out, sibling_path(host.USER_LIBRARY_FILE))
 	return out[:]
 }
 
@@ -94,6 +94,9 @@ user_library_reload_candidates :: proc(a: ^App, allocator := context.allocator) 
 apply_user_library :: proc(a: ^App, grammar_dir := "") {
 	editor.install_plugins(&a.editor, &a.plugins)
 	editor.set_snippets(&a.editor, a.user.snippets)
+	if a.user.has_markdown_pretty {
+		editor.set_markdown_pretty_config(&a.editor, a.user.markdown_pretty)
+	}
 	editor.emit_hook(&a.editor, USER_LOADED_HOOK)
 	if len(a.user.languages) > 0 {
 		runtime_path := sibling_path(TREE_SITTER_RUNTIME)
@@ -196,10 +199,10 @@ built_user_library_path :: proc(root: string, allocator := context.allocator) ->
 	sdk_here, _ := filepath.join({root, "sdk", "sdk.odin"}, context.temp_allocator)
 	if os.exists(sdk_here) {
 		parent := filepath.dir(root)
-		candidate, _ := filepath.join({parent, "user.dll"}, allocator)
+		candidate, _ := filepath.join({parent, host.USER_LIBRARY_FILE}, allocator)
 		return candidate, os.exists(candidate) && !os.is_dir(candidate)
 	}
-	candidate, _ := filepath.join({root, "build", "user.dll"}, allocator)
+	candidate, _ := filepath.join({root, "build", host.USER_LIBRARY_FILE}, allocator)
 	return candidate, os.exists(candidate) && !os.is_dir(candidate)
 }
 
@@ -211,7 +214,7 @@ editor_hot_reload_after_compile_cb :: proc(data: rawptr, workspace_root: string)
 	}
 	built, found := built_user_library_path(workspace_root)
 	if !found {
-		editor.log_message(&a.editor, "compile: finished but no user.dll artifact to hot-reload")
+		editor.log_message(&a.editor, "compile: finished but no user library artifact to hot-reload")
 		return false
 	}
 	defer delete(built)

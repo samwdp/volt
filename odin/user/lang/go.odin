@@ -1,6 +1,6 @@
 package lang
 
-import "user:sdk"
+import "../sdk"
 
 GO_HIGHLIGHT_QUERY :: #load("../../assets/grammars/queries/go/highlights.scm", cstring)
 

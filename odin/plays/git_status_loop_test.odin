@@ -372,6 +372,7 @@ play_git_status_push_and_tracking :: proc(t: ^testing.T) {
 	play.keys(&p, "u")
 	testing.expect(t, !editor.notification_has_key(&p.app.editor, editor.GIT_PREFIX_NOTICE), "prefix hint cleared")
 	testing.expect(t, wait_for_git_op(&p), "push finishes")
+	play.assert_popup_closed(t, &p)
 	pushed, _ := git.command(remote, {"log", "-1", "--format=%s", "main"}, context.temp_allocator)
 	testing.expect_value(t, strings.trim_space(pushed), "ahead")
 	testing.expect(t, play.run_command(&p, "git.status"), "status again")

@@ -1,6 +1,6 @@
 package lang
 
-import "user:sdk"
+import "../sdk"
 
 // Bundled highlights query (same asset the Rust tree uses).
 ODIN_HIGHLIGHT_QUERY :: `; Preprocs

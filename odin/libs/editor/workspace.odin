@@ -32,7 +32,11 @@ dock_leave :: proc(e: ^Editor) {
 
 // Cycles through every open Workspace (the Default Workspace included), wrapping.
 dock_cycle :: proc(e: ^Editor, forward: bool) -> bool {
-	return model.cycle_dock_workspace(&e.model, forward)
+	if !model.cycle_dock_workspace(&e.model, forward) {
+		return false
+	}
+	acp_dock_sync_active(e)
+	return true
 }
 
 dock_open :: proc(e: ^Editor) -> bool {
@@ -51,15 +55,109 @@ active_workspace :: proc(e: ^Editor) -> ^model.Workspace {
 }
 
 cycle_project_workspace :: proc(e: ^Editor, forward: bool) -> bool {
-	return model.cycle_project_workspace(&e.model, forward)
+	if !model.cycle_project_workspace(&e.model, forward) {
+		return false
+	}
+	acp_dock_sync_active(e)
+	return true
+}
+
+// Switches the active Workspace and rebinds ACP Dock selection to that Workspace's sessions.
+switch_workspace :: proc(e: ^Editor, index: int) -> bool {
+	if !model.switch_workspace(&e.model, index) {
+		return false
+	}
+	acp_dock_sync_active(e)
+	return true
+}
+
+// Ensures the Workspace has a `*scratch*` Scratch Buffer; creates one when missing. Returns its id.
+ensure_workspace_scratch :: proc(e: ^Editor, workspace: ^model.Workspace) -> model.Buffer_Id {
+	if workspace == nil {
+		return model.NO_BUFFER
+	}
+	for &b in workspace.buffers {
+		if b.kind == .Scratch && b.name == SCRATCH_NAME {
+			return b.id
+		}
+	}
+	return model.create_buffer(&e.model, workspace, SCRATCH_NAME, .Scratch)
+}
+
+// Focuses the active Workspace's `*scratch*` Buffer, creating it when the user closed the last one.
+open_workspace_scratch :: proc(e: ^Editor) -> bool {
+	workspace := model.active_workspace(&e.model)
+	if workspace == nil {
+		return false
+	}
+	id := ensure_workspace_scratch(e, workspace)
+	return id != model.NO_BUFFER && model.focus_buffer(workspace, id)
 }
 
 // Opens `root` as a Project Workspace (reusing an open one with the same root), switches to it, and
-// shows an oil listing of the root in its Pane.
+// shows an oil listing of the root in its Pane. A new Workspace always gets a Scratch Buffer.
 open_project_workspace :: proc(e: ^Editor, root: string) -> bool {
-	model.open_project_workspace(&e.model, root)
+	_, created := model.open_project_workspace(&e.model, root)
 	workspace := model.active_workspace(&e.model)
+	if workspace == nil {
+		return false
+	}
+	if created {
+		_ = ensure_workspace_scratch(e, workspace)
+	}
+	acp_dock_sync_active(e)
 	return open_directory(e, workspace.root)
+}
+
+// Oil "+ new worktree": Esc on the typed directory line runs `git worktree add` (Rust pending_worktree).
+Pending_Worktree :: struct {
+	active:            bool,
+	buffer:            model.Buffer_Id,
+	line:              int,
+	remote_branch:     string, // owned
+	local_branch:      string, // owned
+	create_new_branch: bool,
+}
+
+clear_pending_worktree :: proc(e: ^Editor) {
+	delete(e.pending_worktree.remote_branch, e.model.allocator)
+	delete(e.pending_worktree.local_branch, e.model.allocator)
+	e.pending_worktree = {}
+}
+
+// "+ Create New" from workspace.switch / workspace.new: oil at the first project root; creating
+// one directory there runs `git init` and opens it as a Project Workspace (Rust workspace.create).
+@(private)
+begin_workspace_create :: proc(e: ^Editor) -> bool {
+	root := ""
+	if len(e.project_roots) > 0 {
+		root = e.project_roots[0]
+	} else {
+		roots := project_roots_list(e, context.temp_allocator)
+		if len(roots) > 0 {
+			root = roots[0].path
+		}
+	}
+	if len(root) == 0 {
+		log_message(e, "workspace.create: no project root configured")
+		return false
+	}
+	e.pending_workspace_create = true
+	return open_directory(e, root)
+}
+
+@(private)
+start_workspace_git_init :: proc(e: ^Editor, path: string) {
+	delete(e.git.op_open_path, e.model.allocator)
+	delete(e.git.op_open_name, e.model.allocator)
+	e.git.op_open_path = strings.clone(path, e.model.allocator)
+	e.git.op_open_name = strings.clone(path_base(path), e.model.allocator)
+	if !git_start_op(e, path, {"init"}, then = .Open_Workspace) {
+		delete(e.git.op_open_path, e.model.allocator)
+		delete(e.git.op_open_name, e.model.allocator)
+		e.git.op_open_path = ""
+		e.git.op_open_name = ""
+	}
 }
 
 workspace_count :: proc(e: ^Editor) -> int {

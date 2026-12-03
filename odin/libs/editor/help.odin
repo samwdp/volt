@@ -36,10 +36,10 @@ open_help :: proc(e: ^Editor) -> bool {
 	return model.open_popup(&e.model, workspace, "help", id, .Help)
 }
 
-// Closes any focused Popup except a terminal (Escape there is vim Normal, not dismiss).
+// Closes the focused docked Popup when a command asks (Escape never calls this — popup is sticky).
 close_popup_focused :: proc(e: ^Editor) {
 	workspace := model.active_workspace(&e.model)
-	if workspace == nil || !model.popup_focused(workspace) || workspace.popup.kind == .Terminal {
+	if workspace == nil || !model.popup_focused(workspace) {
 		return
 	}
 	model.close_popup(workspace)

@@ -18,7 +18,10 @@ import ttf "vendor:sdl3/ttf"
 // next begin_frame (never mid-frame: queued draws still reference old page pixels).
 
 ATLAS_PAGE_SIZE :: 2048
-ATLAS_MAX_PAGES :: 2
+// ACP Output packs many unique icon+color runs. Two pages filled once, then every miss set
+// `reset_pending` and the next frame wiped the atlas — perpetual TTF re-rasterize (looked like
+// ~0.6–1.5 MB/s disk against the memory-mapped NFM.ttf). Keep headroom for dense sessions.
+ATLAS_MAX_PAGES :: 8
 ATLAS_MAX_ENTRIES :: 16384
 ATLAS_PAD :: 1
 // Runs larger than this are not worth packing; drawn through a one-shot texture.
@@ -52,7 +55,7 @@ Text_Atlas :: struct {
 	uncached: u64,
 }
 
-// Frame-time log, enabled with VOLT_FPS_LOG=1.
+// Frame timing. stderr log when VOLT_FPS_LOG=1; `fps` always updated for the overlay.
 @(private)
 Frame_Stats :: struct {
 	enabled: bool,
@@ -60,6 +63,7 @@ Frame_Stats :: struct {
 	window_start: u64,
 	frames: u64,
 	worst: u64,
+	fps: f32,
 	hits_at_start: u64,
 	misses_at_start: u64,
 }
@@ -325,9 +329,6 @@ pack_rgba :: proc(c: Color) -> u32 {
 @(private)
 frame_stats_present :: proc(s: ^Shell) {
 	st := &s.stats
-	if !st.enabled {
-		return
-	}
 	now := sdl.GetPerformanceCounter()
 	freq := sdl.GetPerformanceFrequency()
 	if st.window_start == 0 {
@@ -342,19 +343,29 @@ frame_stats_present :: proc(s: ^Shell) {
 	st.frames += 1
 	if now - st.window_start >= freq {
 		secs := f64(now - st.window_start) / f64(freq)
-		fmt.printfln(
-			"shell: %.1f fps, worst frame %.2f ms, atlas entries=%d hits=%d misses=%d uncached=%d",
-			f64(st.frames) / secs,
-			f64(st.worst) * 1000 / f64(freq),
-			len(s.atlas.entries),
-			s.atlas.hits - st.hits_at_start,
-			s.atlas.misses - st.misses_at_start,
-			s.atlas.uncached,
-		)
+		st.fps = f32(f64(st.frames) / secs) if secs > 0 else 0
+		if st.enabled {
+			fmt.printfln(
+				"shell: %.1f fps, worst frame %.2f ms, atlas entries=%d pages=%d hits=%d misses=%d uncached=%d reset=%v",
+				f64(st.fps),
+				f64(st.worst) * 1000 / f64(freq),
+				len(s.atlas.entries),
+				len(s.atlas.pages),
+				s.atlas.hits - st.hits_at_start,
+				s.atlas.misses - st.misses_at_start,
+				s.atlas.uncached,
+				s.atlas.reset_pending,
+			)
+		}
 		st.window_start = now
 		st.frames = 0
 		st.worst = 0
 		st.hits_at_start = s.atlas.hits
 		st.misses_at_start = s.atlas.misses
 	}
+}
+
+// Latest one-second FPS sample (0 until the first window completes).
+current_fps :: proc(s: ^Shell) -> f32 {
+	return s.stats.fps
 }

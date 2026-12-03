@@ -11,6 +11,7 @@ import "libs:buffer"
 import "libs:command_stream"
 import "libs:host"
 import "libs:input"
+import "libs:markdown"
 import "libs:model"
 import "libs:settings"
 import "libs:process"
@@ -47,7 +48,8 @@ Editor :: struct {
 	picker:        Picker,
 	// Browser Buffers' Pages and the requests for the App's WebView host.
 	browser:       Browser_State,
-	terminal:      pty.Terminal,
+	// Live ConPTY sessions (many Terminal buffers per Workspace).
+	terminals:        [dynamic]pty.Terminal,
 	// ConPTY program from settings (owned). Empty → platform default in open_terminal.
 	terminal_program: string,
 	terminal_args:    [dynamic]string,
@@ -65,6 +67,12 @@ Editor :: struct {
 	rainbow_parens_off:  bool,
 	show_paren_off:      bool,
 	markdown_pretty_off: bool,
+	// Shell polish from `[ui]` (toggles flip session state; config reload resets from file).
+	ligatures:           bool,
+	show_fps:            bool,
+	golden_ratio_panes:  bool,
+	// Script-owned Pretty style copied from the User Library (icons map owned here).
+	markdown_pretty_cfg: markdown.Config,
 	// Visible rows and scrolloff reported by the shell; each Buffer owns its `scroll_line`.
 	viewport:           Viewport,
 	// Mark List: normalized Project Workspace roots (owned), persisted to `marks_path` when set.
@@ -85,6 +93,16 @@ Editor :: struct {
 	lsp_wanted:         lsp_client.Location_Kind,
 	lsp_wanted_server:  int,
 	lsp_seen:           int,
+	// Pending jump into a fetched non-file URI (csharp:/ metadata, …).
+	lsp_external_server: int,
+	lsp_external_line:   int,
+	lsp_external_col:    int,
+	lsp_external_utf8:   bool,
+	// Copilot-style ghost text (owned); no background worker — refresh from the session poll.
+	inline_ghost:        string,
+	inline_ghost_command: string,
+	inline_ghost_server: int,
+	inline_ghost_seq:    int,
 	// Catalog ids already logged as missing this session (owned); avoids spam on open_file.
 	lsp_missing_ids:    [dynamic]string,
 	// Servers stopped with `lsp.stop` (owned ids): no autostart until `lsp.start`.
@@ -119,6 +137,8 @@ Editor :: struct {
 	grammar_queue:      [dynamic]string,
 	// Running `lsp.install-server`.
 	lsp_install:        Lsp_Install_State,
+	// Running `dap.install-server`.
+	dap_install:        Dap_Install_State,
 	// Debug Adapter session and breakpoints.
 	debug:              Debug_State,
 	// `[langs]` from the config (owned ids).
@@ -136,6 +156,10 @@ Editor :: struct {
 	oil_confirm:        Buffer_Ref,
 	// Absolute paths from the last oil `yy`/`dd` (FS copy target for `p` in another listing).
 	oil_yank:           [dynamic]Oil_Yank_Entry,
+	// "+ Create New" from workspace.switch/new: next sole directory create runs `git init`.
+	pending_workspace_create: bool,
+	// "+ new worktree" oil flow: Esc on the typed directory line runs `git worktree add`.
+	pending_worktree:         Pending_Worktree,
 	// Dot repeat and macro recording.
 	recorder:           Recorder,
 	registers:          Registers,
@@ -155,8 +179,17 @@ Editor :: struct {
 	notifications:      Notification_Center,
 	// Last calculator results (owned): what libs/app draws under the calculator Input.
 	calc_text:          string,
+	// NuGet package list/search rows (dotnet.odin).
+	dotnet:             Dotnet_State,
+	dotnet_prefix:      u8,
+	// Issue board rows (issues.odin).
+	issues:             Issues_State,
+	// SQLite connection path (db.odin).
+	db:                 Db_State,
+	// Active one-line prompt (Line_Prompt pending).
+	line_prompt:        Line_Prompt_Kind,
+	line_prompt_label:  string,
 	// Last icon font picked by `picker.open-icon-fonts` (owned).
-	icon_font:          string,
 	// Host-owned User Library reload (App). Nil when the editor has no host.
 	reload_user_library:     proc(data: rawptr) -> bool,
 	reload_user_library_ctx: rawptr,
@@ -176,6 +209,9 @@ init :: proc(e: ^Editor, allocator := context.allocator) {
 	id := model.create_buffer(&e.model, workspace, SCRATCH_NAME, .Scratch)
 	model.focus_buffer(workspace, id)
 	e.oil = OIL_DEFAULTS
+	e.ligatures = true
+	e.show_fps = false
+	e.golden_ratio_panes = true
 }
 
 // Fills the focused Scratch Buffer with the Rust-parity welcome text (cursor at start).
@@ -207,6 +243,8 @@ destroy :: proc(e: ^Editor) {
 	delete(e.hover_text, e.model.allocator)
 	delete(e.hover_lsp_text, e.model.allocator)
 	delete(e.hover_signature_text, e.model.allocator)
+	delete(e.inline_ghost, e.model.allocator)
+	delete(e.inline_ghost_command, e.model.allocator)
 	clear_hover_providers(e)
 	delete(e.hover_providers)
 	for id in e.lsp_missing_ids {
@@ -220,16 +258,22 @@ destroy :: proc(e: ^Editor) {
 	clear_autocomplete_entries(e)
 	delete(e.autocomplete.entries)
 	delete(e.calc_text, e.model.allocator)
+	dotnet_state_destroy(e)
+	issues_state_destroy(e)
+	db_state_destroy(e)
+	delete(e.line_prompt_label, e.model.allocator)
 	for &session in e.acp_sessions {
 		acp_session_release(e, &session)
 	}
 	delete(e.acp_sessions)
 	destroy_commands_state(e)
+	clear_pending_worktree(e)
 	delete(e.snippet.points)
 	multicursor_clear(e)
 	delete(e.multicursor.ranges)
 	destroy_compile(e)
 	delete(e.compile_watch.root, e.model.allocator)
+	markdown.destroy_config(&e.markdown_pretty_cfg)
 	lsp_actions_destroy(e)
 	clear_lang_options(e)
 	delete(e.langs)
@@ -239,11 +283,14 @@ destroy :: proc(e: ^Editor) {
 	git_state_destroy(e)
 	grammar_destroy(e)
 	lsp_install_destroy(e)
+	dap_install_destroy(e)
 	snippets_destroy(e)
 	debug_destroy(e)
 	browser_destroy(e)
 	projects_destroy(e)
 	process.destroy(&e.processes)
+	destroy_all_terminals(e)
+	delete(e.terminals)
 	delete(e.terminal_program, e.model.allocator)
 	set_terminal_args(e, {})
 	delete(e.terminal_args)
@@ -269,17 +316,17 @@ handle_input_event :: proc(e: ^Editor, event: input.Event) {
 	if focused == nil {
 		return
 	}
-	if focused.kind == .Terminal && focused.id == e.terminal.buffer && terminal_input(e, event) {
+	if focused.kind == .Terminal && focused_terminal(e) != nil && terminal_input(e, event) {
 		return
 	}
 	minor := active_minor_mode(e, focused)
 	before_len, before_cursor := buffer.length(&focused.text), focused.text.cursor
 	before_id, before_gen := focused.id, focused.text.edit_gen
 	defer browser_after_input(e, before_id, before_gen)
-	acp_slash_inline := e.picker.open && e.picker.source == .Acp_Slash
+	acp_inline := e.picker.open && (e.picker.source == .Acp_Slash || e.picker.source == .Acp_File)
 	switch ev in event {
 	case input.Text:
-		if e.picker.open && !acp_slash_inline {
+		if e.picker.open && !acp_inline {
 			// Picker filter must receive typed characters even when a KEY_DOWN also queued.
 			e.vim.suppress_text = 0
 			picker_append_query(e, ev.text)
@@ -288,15 +335,15 @@ handle_input_event :: proc(e: ^Editor, event: input.Event) {
 		if consume_suppressed_text(e, ev.text) {
 			break
 		}
-		// Acp_Slash is inline: keep typing into the ACP input even while the picker Buffer is focused.
-		if acp_slash_inline {
+		// Acp_Slash / Acp_File are inline: keep typing into the ACP input while the picker is focused.
+		if acp_inline {
 			if session := acp_picker_target(e); session != nil {
 				if target := model.find_buffer(acp_workspace(e, session.workspace), session.buffer); target != nil {
 					was_mode := e.vim.mode
 					e.vim.mode = .Insert
 					handle_text(e, &target.text, ev.text)
 					e.vim.mode = was_mode if was_mode != .Insert else .Insert
-					maybe_open_acp_slash_picker(e)
+					maybe_open_acp_input_completion(e)
 					break
 				}
 			}
@@ -312,7 +359,7 @@ handle_input_event :: proc(e: ^Editor, event: input.Event) {
 		} else if minor == .None || minor == .Snippet || minor == .Multicursor || minor == .Oil {
 			handle_text(e, &focused.text, ev.text)
 		}
-		maybe_open_acp_slash_picker(e)
+		maybe_open_acp_input_completion(e)
 	case input.Chord:
 		if ev.key == input.KEY_ESCAPE && ev.mods == {} {
 			// Esc dismisses the hover panel (and still reaches Vim).
@@ -321,11 +368,11 @@ handle_input_event :: proc(e: ^Editor, event: input.Event) {
 		if e.picker.open &&
 		   ev.key == input.KEY_BACKSPACE &&
 		   ev.mods == {} &&
-		   !acp_slash_inline {
+		   !acp_inline {
 			picker_backspace_query(e)
 			break
 		}
-		if acp_slash_inline &&
+		if acp_inline &&
 		   ev.key == input.KEY_BACKSPACE &&
 		   ev.mods == {} {
 			if session := acp_picker_target(e); session != nil {
@@ -334,7 +381,7 @@ handle_input_event :: proc(e: ^Editor, event: input.Event) {
 					e.vim.mode = .Insert
 					apply(e, &target.text, .Insert_Backspace)
 					e.vim.mode = was_mode if was_mode != .Insert else .Insert
-					maybe_open_acp_slash_picker(e)
+					maybe_open_acp_input_completion(e)
 					break
 				}
 			}
@@ -352,6 +399,14 @@ handle_input_event :: proc(e: ^Editor, event: input.Event) {
 			}
 			if ev.key == input.KEY_PAGEUP {
 				picker_page(e, -1)
+				break
+			}
+		}
+		// Filter pickers: printable KEY_DOWN must not run Workspace vim (`a`/`i`/`d`/…).
+		// TEXT_INPUT alone updates the query (Rust overlay input). Ctrl/Alt chords still bind.
+		if e.picker.open && !acp_inline {
+			norm := normalize_chord(ev)
+			if (norm.mods - {.Shift}) == {} && norm.key >= 0x20 && norm.key <= 0x7e {
 				break
 			}
 		}
@@ -475,15 +530,21 @@ focus_in_default_workspace :: proc(e: ^Editor) -> bool {
 	return workspace != nil && workspace.is_default && model.focused_buffer(&e.model) != nil
 }
 
-// Opens `path` into a File Buffer in the active Workspace and focuses it.
+// Opens `path` into a File / Image / Pdf Buffer in the active Workspace and focuses it.
 // An already-open path is refocused without reloading. False if the file cannot be read.
 open_file :: proc(e: ^Editor, path: string) -> bool {
 	workspace := model.active_workspace(&e.model)
 	if workspace == nil {
 		return false
 	}
-	if existing := model.find_file_buffer(workspace, path); existing != nil {
+	if existing := model.find_path_buffer(workspace, path); existing != nil {
 		return model.focus_buffer(workspace, existing.id)
+	}
+	if format, ok := image_format_for_path(path); ok {
+		return open_image_file(e, path, format)
+	}
+	if is_pdf_path(path) {
+		return open_pdf_file(e, path)
 	}
 	data, err := os.read_entire_file(path, context.temp_allocator)
 	if err != nil {
@@ -554,6 +615,36 @@ launch_external_command :: proc(
 	return id, true
 }
 
+// Destroys the live Command Stream Buffer (Rust streamed CloseBuffer). Overlay hosts drop it too.
+@(private)
+close_transient_stream :: proc(e: ^Editor) {
+	if !e.stream.open {
+		return
+	}
+	workspace := model.active_workspace(&e.model)
+	id := e.stream.buffer
+	e.stream = {}
+	if workspace == nil || id == model.NO_BUFFER {
+		return
+	}
+	fallback := model.NO_BUFFER
+	if pane := model.active_pane(workspace); pane != nil && pane.buffer != id {
+		fallback = pane.buffer
+	}
+	if fallback == model.NO_BUFFER {
+		for &b in workspace.buffers {
+			if b.id != id && b.kind != .Picker && b.kind != .Command_Stream {
+				fallback = b.id
+				break
+			}
+		}
+	}
+	if fallback == model.NO_BUFFER {
+		fallback = model.create_buffer(&e.model, workspace, SCRATCH_NAME, .Scratch)
+	}
+	_ = model.remove_buffer(&e.model, workspace, id, fallback)
+}
+
 popup_focused :: proc(e: ^Editor) -> bool {
 	workspace := model.active_workspace(&e.model)
 	return model.popup_focused(workspace)
@@ -567,6 +658,11 @@ owned_process_running :: proc(e: ^Editor, id: Owned_Process_Id) -> bool {
 owned_process_exited :: proc(e: ^Editor, id: Owned_Process_Id) -> bool {
 	_, exited, _, ok := process.query(&e.processes, id)
 	return ok && exited
+}
+
+owned_process_exit_code :: proc(e: ^Editor, id: Owned_Process_Id) -> (code: int, ok: bool) {
+	_, exited, exit_code, found := process.query(&e.processes, id)
+	return exit_code, found && exited
 }
 
 owned_process_completed :: proc(e: ^Editor, id: Owned_Process_Id, exit_code: int) -> bool {
@@ -588,12 +684,14 @@ poll_streams :: proc(e: ^Editor) {
 	poll_command_stream(e)
 	compile_watch_poll(e)
 	search_poll(e)
+	project_scan_tick(e)
 	project_scan_poll(e)
 	theme_preview_poll(e)
 	prune_syntax_documents(e)
 	git_remote_poll(e)
 	grammar_install_poll(e)
 	lsp_install_poll(e)
+	dap_install_poll(e)
 	debug_poll(e)
 	_ = notifications_prune(e)
 }

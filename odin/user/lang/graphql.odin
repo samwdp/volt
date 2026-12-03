@@ -1,6 +1,6 @@
 package lang
 
-import "user:sdk"
+import "../sdk"
 
 GRAPHQL_HIGHLIGHT_QUERY :: #load("../../assets/grammars/queries/graphql/highlights.scm", cstring)
 

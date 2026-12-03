@@ -35,6 +35,8 @@ Pending_Kind :: enum {
 	Register_Name,
 	// `:` command line being typed (text in `search_input`).
 	Ex_Command,
+	// One-line titled prompt (label in `Editor.line_prompt_label`; text in `search_input`).
+	Line_Prompt,
 	Inner_Object,
 	Around_Object,
 }
@@ -201,6 +203,8 @@ vim_pending_prompt :: proc(e: ^Editor) -> (prompt: string, ok: bool) {
 		return "\"", true
 	case .Ex_Command:
 		return strings.concatenate({":", string(e.vim.search_input[:])}, context.temp_allocator), true
+	case .Line_Prompt:
+		return strings.concatenate({e.line_prompt_label, string(e.vim.search_input[:])}, context.temp_allocator), true
 	case .Inner_Object:
 		return "i", true
 	case .Around_Object:
@@ -315,6 +319,15 @@ handle_chord :: proc(e: ^Editor, raw: input.Chord, minor: Minor_Mode) {
 
 	// The git status, git view and commit message Buffers own some keys (see git_status.odin).
 	if focused := model.focused_buffer(&e.model); focused != nil && git_buffer_key(e, focused, chord) {
+		return
+	}
+	if focused := model.focused_buffer(&e.model); focused != nil && dotnet_buffer_key(e, focused, chord) {
+		return
+	}
+	if focused := model.focused_buffer(&e.model); focused != nil && issues_buffer_key(e, focused, chord) {
+		return
+	}
+	if focused := model.focused_buffer(&e.model); focused != nil && db_buffer_key(e, focused, chord) {
 		return
 	}
 
@@ -467,6 +480,11 @@ flush_ambiguous_keys :: proc(e: ^Editor) {
 // Drops every half-typed Vim command: chord prefix, operator, awaited character, search query.
 @(private)
 reset_vim_pending :: proc(e: ^Editor) {
+	if e.vim.pending_kind == .Line_Prompt {
+		e.line_prompt = .None
+		delete(e.line_prompt_label, e.model.allocator)
+		e.line_prompt_label = ""
+	}
 	clear_pending(e)
 	e.vim.pending_kind = .None
 	e.vim.operator = .None
@@ -488,10 +506,12 @@ handle_pending_chord :: proc(e: ^Editor, chord: input.Chord) {
 		reset_vim_pending(e)
 		return
 	}
-	if kind == .Search_Forward || kind == .Search_Backward || kind == .Ex_Command {
+	if kind == .Search_Forward || kind == .Search_Backward || kind == .Ex_Command || kind == .Line_Prompt {
 		if plain && chord.key == input.KEY_ENTER {
 			if kind == .Ex_Command {
 				ex_commit(e)
+			} else if kind == .Line_Prompt {
+				line_prompt_commit(e)
 			} else {
 				commit_search(e)
 			}
@@ -535,12 +555,23 @@ pop_last_rune :: proc(bytes: ^[dynamic]u8) {
 	}
 }
 
+// True when Visual mode's anchor/cursor belong to `b` (the focused Buffer's text).
+// Anchor is a bare byte offset — applying it to another Pane's Buffer paints a ghost selection.
+@(private)
+visual_owns_buffer :: proc(e: ^Editor, b: ^buffer.Buffer) -> bool {
+	if e.vim.mode != .Visual || b == nil {
+		return false
+	}
+	focused := model.focused_buffer(&e.model)
+	return focused != nil && b == &focused.text
+}
+
 // Byte range [start, end) covered by the Visual selection (inclusive of the cursor character;
 // whole lines including the trailing newline in line-wise Visual).
 // Block Visual returns the char-wise span from the first to the last corner; the operators use
 // block_spans and paint uses `selection_display_cols`, which both follow block_rect.
 selection :: proc(e: ^Editor, b: ^buffer.Buffer) -> (start, end: int, ok: bool) {
-	if e.vim.mode != .Visual {
+	if !visual_owns_buffer(e, b) {
 		return 0, 0, false
 	}
 	floor := insert_edit_floor(e)
@@ -568,7 +599,7 @@ selection_display_cols :: proc(
 	start_col, end_col: int,
 	ok: bool,
 ) {
-	if e.vim.mode != .Visual {
+	if !visual_owns_buffer(e, b) {
 		return 0, 0, false
 	}
 	if e.vim.visual_block {
@@ -812,7 +843,9 @@ apply :: proc(e: ^Editor, b: ^buffer.Buffer, action: Action) {
 	case .Insert_Newline:
 		insert_newline_indented(e, b)
 	case .Insert_Tab:
-		insert_indent_unit(e, b)
+		if !accept_inline_ghost(e) {
+			insert_indent_unit(e, b)
+		}
 	case .Save:
 		save_focused(e)
 	case .Picker_Commands:
@@ -828,12 +861,10 @@ apply :: proc(e: ^Editor, b: ^buffer.Buffer, action: Action) {
 	case .Picker_Close:
 		if e.picker.open {
 			close_picker(e)
-		} else if focused := model.focused_buffer(&e.model);
-		   focused != nil && focused.kind == .Terminal {
-			// Popup Terminal: Escape is Normal, not dismiss (Rust parity).
-			apply(e, b, .Normal_Enter)
 		} else {
-			close_popup_focused(e)
+			// Docked popup is sticky (Rust `picker.cancel` with no picker): Escape enters
+			// Normal mode and never closes the popup — `popup.toggle` does that.
+			apply(e, b, .Normal_Enter)
 		}
 	case .Popup_Next:
 		popup_cycle(e, true)
@@ -857,6 +888,8 @@ apply :: proc(e: ^Editor, b: ^buffer.Buffer, action: Action) {
 		oil_open_parent(e)
 	case .Oil_Open_Workspace:
 		oil_open_workspace(e)
+	case .Oil_Git_Worktree:
+		oil_git_worktree_begin(e)
 	case .Oil_Toggle_Hidden:
 		oil_toggle_hidden(e)
 	case .Oil_Cycle_Sort:
@@ -923,19 +956,29 @@ apply :: proc(e: ^Editor, b: ^buffer.Buffer, action: Action) {
 	     .Pane_Close,
 	     .Pane_Switch,
 	     .Pane_Focus_Next,
+	     .Pane_Golden_Ratio_Toggle,
+	     .Ui_Ligatures_Toggle,
+	     .Ui_Fps_Toggle,
 	     .Help_Open,
 	     .Compile_Run,
 	     .Compile_Rerun,
 	     .Rainbow_Parens_Toggle,
 	     .Show_Paren_Toggle,
 	     .Markdown_Pretty_Toggle,
-	     .Undo_Tree_Open:
+	     .Undo_Tree_Open,
+	     .Image_Zoom_In,
+	     .Image_Zoom_Out,
+	     .Image_Zoom_Reset,
+	     .Image_Toggle_Mode,
+	     .Pdf_Open_External,
+	     .Pdf_Next_Page,
+	     .Pdf_Previous_Page:
 		apply_plugin_action(e, b, action)
 	case .Vim_Noop ..= .Command_Line:
 		apply_vim_action(e, b, action)
 	case .Acp_Dock_Toggle ..= .Workspace_Window_Up:
 		apply_command_action(e, action)
-	case .Autocomplete_Trigger ..= .Acp_Complete_Slash:
+	case .Autocomplete_Trigger ..= .Db_Tables:
 		apply_overlay_action(e, action)
 	}
 }

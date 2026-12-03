@@ -16,7 +16,8 @@ SCROLLBAR_TICK_H :: f32(2)
 
 @(private)
 draw_scrollbar :: proc(a: ^App, b: ^model.Buffer) {
-	if b.kind == .Picker || b.kind == .Terminal || b.kind == .Acp {
+	if b.kind == .Picker || b.kind == .Terminal || b.kind == .Acp ||
+	   (b.kind == .Image && b.image_mode == .Rendered) {
 		return
 	}
 	page := visible_page_lines(a)

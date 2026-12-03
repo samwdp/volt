@@ -1,6 +1,6 @@
 package user
 
-import "user:sdk"
+import "sdk"
 
 // The `rainbow_parens` Builtin Plugin: depth-colored delimiters, toggled for the editor.
 

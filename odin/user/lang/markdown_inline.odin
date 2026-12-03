@@ -1,7 +1,7 @@
 package lang
 
 import "core:c"
-import "user:sdk"
+import "../sdk"
 
 MARKDOWN_INLINE_HIGHLIGHT_QUERY :: #load("../../assets/grammars/queries/markdown-inline/highlights.scm", cstring)
 

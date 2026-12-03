@@ -8,7 +8,7 @@ import "user:sdk"
 
 @(test)
 play_user_library_boots :: proc(t: ^testing.T) {
-	path := play.user_library_path("user.dll")
+	path := play.user_library_path()
 	defer delete(path)
 
 	p, err := play.open_with_user_library(path)
@@ -82,7 +82,7 @@ play_user_library_missing_hard_fails :: proc(t: ^testing.T) {
 
 @(test)
 play_user_library_reload_restages :: proc(t: ^testing.T) {
-	path := play.user_library_path("user.dll")
+	path := play.user_library_path()
 	defer delete(path)
 
 	p, err := play.open_with_user_library(path)

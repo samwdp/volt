@@ -1,18 +1,16 @@
 package editor
 
 import "core:fmt"
-import "core:os"
 import "core:strings"
+import "libs:editor/nerd_font_symbols"
 import "libs:model"
 import "libs:process"
-import "libs:pty"
-import "libs:settings"
 
 UNSAVED_CLOSE_FMT :: "%s has unsaved changes: save it, or close again to discard them"
 UNSAVED_QUIT_FMT :: "%d buffer(s) have unsaved changes: save them, or close the window again to quit"
 
 // Buffer and Popup commands: `buffer.close`, `buffer.close-picker`, `buffer.toggle_line_wrap`,
-// `picker.toggle-popup-window` and the icon font picker.
+// `popup.toggle` and the icon symbol picker (search → clipboard).
 
 // buffer.toggle_line_wrap: flips soft wrap on the focused Buffer.
 @(private)
@@ -104,10 +102,9 @@ close_buffer_id :: proc(e: ^Editor, id: model.Buffer_Id) -> bool {
 		delete(e.picker.restore_title)
 		e.picker.restore_title = ""
 	}
-	// Kill the ConPTY when closing the live terminal Buffer (Rust close_terminal_buffer).
-	if kind == .Terminal && e.terminal.open && e.terminal.buffer == id {
-		process.terminate(&e.processes, e.terminal.process)
-		pty.destroy_terminal(&e.terminal)
+	// Kill the ConPTY when closing a live terminal Buffer (Rust close_terminal_buffer).
+	if kind == .Terminal {
+		close_terminal_session(e, workspace.id, id)
 	}
 	if e.stream.open && e.stream.buffer == id {
 		process.terminate(&e.processes, e.stream.process)
@@ -133,21 +130,14 @@ close_acp_buffer_session :: proc(e: ^Editor, workspace: model.Workspace_Id, buff
 	if index < 0 {
 		return
 	}
+	acp_dock_forget_global(e, index)
 	acp_session_release(e, &e.acp_sessions[index])
 	ordered_remove(&e.acp_sessions, index)
-	if len(e.acp_sessions) == 0 {
-		e.acp_dock.active = 0
-		e.acp_dock.focused = false
-		return
-	}
-	if e.acp_dock.active > index {
-		e.acp_dock.active -= 1
-	}
-	e.acp_dock.active = min(e.acp_dock.active, len(e.acp_sessions) - 1)
+	acp_dock_sync_active(e)
 }
 
-// picker.toggle-popup-window: hides the open Popup, or shows the last Popup again. A picker Popup
-// is not restored: its rows are gone once it closes. Hosted multi-buffer list is kept.
+// popup.toggle: hides the open Popup, or shows the last Popup again. A picker Popup is not
+// restored: its rows are gone once it closes. Hosted multi-buffer list is kept.
 @(private)
 popup_window_toggle :: proc(e: ^Editor) {
 	workspace := model.active_workspace(&e.model)
@@ -216,24 +206,26 @@ popup_cycle :: proc(e: ^Editor, forward: bool) {
 	_ = model.cycle_popup_buffer(workspace, forward)
 }
 
-// Last icon font chosen from the picker; empty before any choice.
-icon_font :: proc(e: ^Editor) -> string {
-	return e.icon_font
+@(private)
+fill_icon_font_rows :: proc(e: ^Editor) {
+	for symbol in nerd_font_symbols.ICON_SYMBOLS {
+		// `glyph`/`name` are package constants — valid for the picker's life without cloning.
+		label := picker_own_printf(
+			e,
+			"%s  (%s | %s)",
+			symbol.name,
+			nerd_font_symbols.icon_category_label(symbol.category),
+			icon_codepoint_label(symbol.glyph),
+		)
+		append(&e.picker.items, Picker_Row{label = label, icon = symbol.glyph, path = symbol.glyph})
+	}
 }
 
 @(private)
-fill_icon_font_rows :: proc(e: ^Editor) {
-	dir := settings.fonts_dir()
-	defer delete(dir)
-	infos, err := os.read_all_directory_by_path(dir, context.temp_allocator)
-	if err != nil {
-		return
+icon_codepoint_label :: proc(glyph: string) -> string {
+	parts := make([dynamic]string, context.temp_allocator)
+	for r in glyph {
+		append(&parts, fmt.tprintf("U+%04X", r))
 	}
-	for info in infos {
-		if info.type == .Directory || !strings.has_suffix(strings.to_lower(info.name, context.temp_allocator), ".ttf") {
-			continue
-		}
-		label := picker_own(e, info.name[:len(info.name) - len(".ttf")])
-		append(&e.picker.items, Picker_Row{label = label})
-	}
+	return strings.join(parts[:], " ", context.temp_allocator)
 }

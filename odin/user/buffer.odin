@@ -1,6 +1,6 @@
 package user
 
-import "user:sdk"
+import "sdk"
 
 // The `buffer` Builtin Plugin: text editing and file commands that work in any Vim mode
 // (saving, undo, Insert-mode editing keys, arrow movement).
@@ -37,21 +37,21 @@ buffer_specs := [?]Command_Spec {
 
 @(private)
 buffer_key_bindings := [?]sdk.Key_Binding {
-	{chord = "ctrl+s", command = "buffer.save", scope = .Workspace, vim_mode = .Any},
-	{chord = "backspace", command = "buffer.backspace", scope = .Workspace, vim_mode = .Insert},
-	{chord = "delete", command = "buffer.delete-forward", scope = .Workspace, vim_mode = .Insert},
-	{chord = "enter", command = "buffer.newline", scope = .Workspace, vim_mode = .Insert},
-	{chord = "tab", command = "buffer.tab", scope = .Workspace, vim_mode = .Insert},
-	{chord = "left", command = "buffer.cursor-left", scope = .Workspace, vim_mode = .Any},
-	{chord = "right", command = "buffer.cursor-right", scope = .Workspace, vim_mode = .Any},
-	{chord = "up", command = "buffer.cursor-up", scope = .Workspace, vim_mode = .Any},
-	{chord = "down", command = "buffer.cursor-down", scope = .Workspace, vim_mode = .Any},
+	kb("buffer.save", .Workspace, .Any, kc('s', MOD_CTRL)),
+	kb("buffer.backspace", .Workspace, .Insert, kc(BACKSPACE)),
+	kb("buffer.delete-forward", .Workspace, .Insert, kc(DELETE)),
+	kb("buffer.newline", .Workspace, .Insert, kc(ENTER)),
+	kb("buffer.tab", .Workspace, .Insert, kc(TAB)),
+	kb("buffer.cursor-left", .Workspace, .Any, kc(LEFT)),
+	kb("buffer.cursor-right", .Workspace, .Any, kc(RIGHT)),
+	kb("buffer.cursor-up", .Workspace, .Any, kc(UP)),
+	kb("buffer.cursor-down", .Workspace, .Any, kc(DOWN)),
 	// PageDown/PageUp move one page in every mode, like ctrl+f/ctrl+b. Rust scrolls the view
 	// and leaves the cursor behind; moving the cursor (the view follows through scrolloff)
 	// keeps the two together, so the next key edits what is on screen. The picker and the
 	// Terminal Buffer catch these keys before the keymap, so they keep their own paging.
-	{chord = "pagedown", command = "buffer.page-down", scope = .Workspace, vim_mode = .Any},
-	{chord = "pageup", command = "buffer.page-up", scope = .Workspace, vim_mode = .Any},
+	kb("buffer.page-down", .Workspace, .Any, kc(PAGEDOWN)),
+	kb("buffer.page-up", .Workspace, .Any, kc(PAGEUP)),
 }
 
 @(private)

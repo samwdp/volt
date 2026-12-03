@@ -95,6 +95,44 @@ apply_overlay_action :: proc(e: ^Editor, action: Action) {
 		acp_pick_option(e, .Acp_Models)
 	case .Acp_Complete_Slash:
 		acp_complete_slash(e)
+	case .Dotnet_Open:
+		dotnet_open(e)
+	case .Dotnet_Refresh:
+		dotnet_refresh(e)
+	case .Dotnet_Search:
+		dotnet_search_prompt(e)
+	case .Dotnet_Add:
+		dotnet_add(e)
+	case .Dotnet_Update:
+		dotnet_update(e)
+	case .Dotnet_Delete:
+		dotnet_delete(e)
+	case .Dotnet_Activate:
+		dotnet_activate(e)
+	case .Issues_Open_Board:
+		issues_open_board(e)
+	case .Issues_Create:
+		issues_create_prompt(e)
+	case .Issues_Scan:
+		issues_scan(e)
+	case .Issues_Activate_Line:
+		issues_activate_line(e)
+	case .Issues_Capture_Focused:
+		issues_capture_focused(e)
+	case .Issues_Place:
+		issues_place(e)
+	case .Issues_Jump_Refs:
+		issues_jump_refs(e)
+	case .Issues_Open_From_Ref:
+		issues_open_from_ref(e)
+	case .Db_Connect:
+		db_connect(e)
+	case .Db_Open_Query:
+		db_open_query(e)
+	case .Db_Execute:
+		db_execute(e)
+	case .Db_Tables:
+		db_tables(e)
 	}
 }
 
@@ -276,6 +314,7 @@ autocomplete_after_input :: proc(e: ^Editor) {
 	if !typed {
 		return
 	}
+	clear_inline_ghost(e)
 	if trigger_char || is_word_byte(prev) {
 		e.autocomplete.anchor = word_start(b)
 		e.autocomplete.buffer = focused.id
@@ -286,6 +325,9 @@ autocomplete_after_input :: proc(e: ^Editor) {
 		}
 		autocomplete_rebuild_entries(e, focused)
 		e.autocomplete.open = len(e.autocomplete.entries) > 0 || e.autocomplete.pending
+	}
+	if !e.autocomplete.open {
+		_ = request_inline_ghost(e)
 	}
 }
 
@@ -320,6 +362,24 @@ autocomplete_step :: proc(e: ^Editor, delta: int) {
 	} else if state.selected >= state.scroll + AUTOCOMPLETE_ROWS {
 		state.scroll = state.selected - AUTOCOMPLETE_ROWS + 1
 	}
+	autocomplete_resolve_selected(e)
+}
+
+@(private)
+autocomplete_resolve_selected :: proc(e: ^Editor) {
+	state := &e.autocomplete
+	if !state.open || state.selected < 0 || state.selected >= len(state.entries) {
+		return
+	}
+	entry := state.entries[state.selected]
+	if entry.provider != .Lsp || entry.lsp_index < 0 {
+		return
+	}
+	server := lsp_server_by_serial(e, state.server)
+	if server == nil {
+		return
+	}
+	_ = lsp_client.request_resolve_completion(&server.session, entry.lsp_index)
 }
 
 // autocomplete.accept: inserts the selected completion in place of the typed word and closes.

@@ -1,6 +1,6 @@
 package lang
 
-import "user:sdk"
+import "../sdk"
 
 NIX_HIGHLIGHT_QUERY :: #load("../../assets/grammars/queries/nix/highlights.scm", cstring)
 

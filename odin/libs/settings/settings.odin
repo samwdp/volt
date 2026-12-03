@@ -29,6 +29,15 @@ Lang_Options :: struct {
 	format_on_save: bool,
 }
 
+// One ACP agent from `[[acp.clients]]` (owned). `command` in the file maps to `program`.
+Acp_Client_Config :: struct {
+	id:      string,
+	label:   string,
+	program: string,
+	args:    [dynamic]string,
+	logo:    string,
+}
+
 Options :: struct {
 	langs:                 [dynamic]Lang_Options,
 	scrolloff:             int,
@@ -48,6 +57,8 @@ Options :: struct {
 	// ConPTY shell for the terminal plugin (Windows: nu, matching Rust user/terminal).
 	terminal_program:      string,
 	terminal_args:         [dynamic]string,
+	// `[[acp.clients]]` catalog for acp.pick-client (owned; empty = editor built-in defaults).
+	acp_clients:           [dynamic]Acp_Client_Config,
 	// `[workspace] roots` (owned; empty: P:\, W:\ and the home directory) and `depth`.
 	project_roots:         [dynamic]string,
 	project_depth:         int,
@@ -56,6 +67,11 @@ Options :: struct {
 	oil_show_hidden:       bool,
 	oil_sort:              string,
 	oil_trash:             bool,
+	// `[ui]`: shell polish. Ligatures prefer OpenType liga when the font embeds them;
+	// show_fps draws a corner overlay; golden_ratio_panes sizes the focused of two panes.
+	ligatures:             bool,
+	show_fps:              bool,
+	golden_ratio_panes:    bool,
 	loaded_from:           string,
 	// Problems found in the config file, one line each (owned); shown at startup.
 	warnings:              [dynamic]string,
@@ -78,7 +94,11 @@ DEFAULT_OPTIONS :: Options {
 	window_opacity = 0.1,
 	window_blur = 1.0,
 	theme_id = "gruvbox-dark",
-	terminal_program = "nu" when ODIN_OS == .Windows else "/bin/sh",
+	// Overridden at load when empty: Windows prefers nu; Unix uses $SHELL else /bin/sh.
+	terminal_program = "",
+	ligatures = true,
+	show_fps = false,
+	golden_ratio_panes = true,
 }
 
 // Finds the Odin root: the directory containing config/global.toml (or, from older trees,
@@ -170,14 +190,28 @@ grammars_dir :: proc(allocator := context.allocator) -> string {
 	return path_under_volt({"grammars"}, allocator)
 }
 
-// %LOCALAPPDATA%\volt (Rust editor_path::volt_data_dir). Empty when LOCALAPPDATA is unset.
+// Per-user Volt data root (Rust editor_path::volt_data_dir).
+// Windows: %LOCALAPPDATA%\volt. Unix: $XDG_STATE_HOME/volt or ~/.local/state/volt.
 volt_data_dir :: proc(allocator := context.allocator) -> string {
-	appdata, found := os.lookup_env("LOCALAPPDATA", context.temp_allocator)
-	if !found || appdata == "" {
-		return strings.clone("", allocator)
+	when ODIN_OS == .Windows {
+		appdata, found := os.lookup_env("LOCALAPPDATA", context.temp_allocator)
+		if !found || appdata == "" {
+			return strings.clone("", allocator)
+		}
+		joined, _ := filepath.join({appdata, "volt"}, allocator)
+		return joined
+	} else {
+		if xdg, found := os.lookup_env("XDG_STATE_HOME", context.temp_allocator); found && xdg != "" {
+			joined, _ := filepath.join({xdg, "volt"}, allocator)
+			return joined
+		}
+		home, found := os.lookup_env("HOME", context.temp_allocator)
+		if !found || home == "" {
+			return strings.clone("", allocator)
+		}
+		joined, _ := filepath.join({home, ".local", "state", "volt"}, allocator)
+		return joined
 	}
-	joined, _ := filepath.join({appdata, "volt"}, allocator)
-	return joined
 }
 
 // Per-user state (saved theme, project cache): `VOLT_STATE_DIR` when set (Plays isolate their
@@ -237,6 +271,16 @@ volt_lsp_package_dir :: proc(server_id: string, allocator := context.allocator) 
 	return path_under_volt({"lsp", "packages", server_id}, allocator)
 }
 
+// Rust tool-install Debug Adapter shims: %LOCALAPPDATA%\volt\dap\bin.
+volt_dap_bin_dir :: proc(allocator := context.allocator) -> string {
+	return path_under_volt({"dap", "bin"}, allocator)
+}
+
+// Rust tool-install Debug Adapter package root: %LOCALAPPDATA%\volt\dap\packages\<id>.
+volt_dap_package_dir :: proc(adapter_id: string, allocator := context.allocator) -> string {
+	return path_under_volt({"dap", "packages", adapter_id}, allocator)
+}
+
 parse_transparency :: proc(value: string) -> (Transparency, bool) {
 	switch strings.to_lower(strings.trim_space(value), context.temp_allocator) {
 	case "none", "off", "opaque":
@@ -281,6 +325,7 @@ load :: proc(allocator := context.allocator) -> Options {
 	opts.terminal_program = strings.clone(DEFAULT_OPTIONS.terminal_program, allocator)
 	opts.langs.allocator = allocator
 	opts.terminal_args.allocator = allocator
+	opts.acp_clients.allocator = allocator
 	opts.project_roots.allocator = allocator
 	opts.warnings.allocator = allocator
 	if stale := stale_config_path(context.temp_allocator); len(stale) > 0 {
@@ -289,16 +334,39 @@ load :: proc(allocator := context.allocator) -> Options {
 	path := config_path(allocator)
 	defer delete(path)
 	if len(path) == 0 || !os.exists(path) {
+		apply_platform_terminal_default(&opts, allocator)
 		return opts
 	}
 	data, err := os.read_entire_file(path, context.temp_allocator)
 	if err != nil {
 		warn(&opts, "%s: cannot read the file", path)
+		apply_platform_terminal_default(&opts, allocator)
 		return opts
 	}
 	opts.loaded_from = strings.clone(path, allocator)
 	apply_toml(&opts, string(data), allocator)
+	apply_platform_terminal_default(&opts, allocator)
 	return opts
+}
+
+// Windows keeps config `nu`. Elsewhere, empty or Windows-only `nu` falls back to $SHELL /bin/sh.
+@(private)
+apply_platform_terminal_default :: proc(opts: ^Options, allocator := context.allocator) {
+	when ODIN_OS == .Windows {
+		if opts.terminal_program == "" {
+			delete(opts.terminal_program)
+			opts.terminal_program = strings.clone("nu", allocator)
+		}
+	} else {
+		if opts.terminal_program == "" || opts.terminal_program == "nu" {
+			delete(opts.terminal_program)
+			if shell, ok := os.lookup_env("SHELL", context.temp_allocator); ok && shell != "" {
+				opts.terminal_program = strings.clone(shell, allocator)
+			} else {
+				opts.terminal_program = strings.clone("/bin/sh", allocator)
+			}
+		}
+	}
 }
 
 // Applies config text to `opts` (exposed for tests).
@@ -337,6 +405,18 @@ apply_toml :: proc(opts: ^Options, text: string, allocator := context.allocator)
 				continue
 			}
 			apply_oil(opts, table)
+		case "ui":
+			if !is_table {
+				warn(opts, "line %d: [ui] should be a table", line)
+				continue
+			}
+			apply_ui(opts, table)
+		case "acp":
+			if !is_table {
+				warn(opts, "line %d: [acp] should be a table", line)
+				continue
+			}
+			apply_acp(opts, table, allocator)
 		case "langs":
 			if !is_table {
 				warn(opts, "line %d: [langs] should be a table of languages", line)
@@ -351,7 +431,7 @@ apply_toml :: proc(opts: ^Options, text: string, allocator := context.allocator)
 				apply_lang(opts, id, lang, allocator)
 			}
 		case:
-			warn(opts, "line %d: unknown section %q (known: options, terminal, workspace, oil, langs)", line, key)
+			warn(opts, "line %d: unknown section %q (known: options, terminal, workspace, oil, ui, acp, langs)", line, key)
 		}
 	}
 }
@@ -462,6 +542,24 @@ apply_oil :: proc(opts: ^Options, t: ^toml.Table) {
 }
 
 @(private)
+apply_ui :: proc(opts: ^Options, t: ^toml.Table) {
+	for key, i in t.keys {
+		v := t.values[key]
+		line := t.key_lines[i]
+		switch key {
+		case "ligatures":
+			opts.ligatures = bool_of(opts, line, key, v, opts.ligatures)
+		case "show_fps":
+			opts.show_fps = bool_of(opts, line, key, v, opts.show_fps)
+		case "golden_ratio_panes":
+			opts.golden_ratio_panes = bool_of(opts, line, key, v, opts.golden_ratio_panes)
+		case:
+			warn(opts, "line %d: unknown option %q in [ui] (known: ligatures, show_fps, golden_ratio_panes)", line, key)
+		}
+	}
+}
+
+@(private)
 apply_workspace :: proc(opts: ^Options, t: ^toml.Table, allocator := context.allocator) {
 	for key, i in t.keys {
 		v := t.values[key]
@@ -506,6 +604,89 @@ apply_lang :: proc(opts: ^Options, id: string, t: ^toml.Table, allocator := cont
 		}
 	}
 	append(&opts.langs, lang)
+}
+
+@(private)
+apply_acp :: proc(opts: ^Options, t: ^toml.Table, allocator := context.allocator) {
+	for key, i in t.keys {
+		v := t.values[key]
+		line := t.key_lines[i]
+		switch key {
+		case "clients":
+			arr, ok := v.(^toml.Array)
+			if !ok {
+				type_warning(opts, line, key, "an array of client tables", v)
+				continue
+			}
+			clear_acp_clients(opts)
+			for item, j in arr.items {
+				client, is_table := item.(^toml.Table)
+				if !is_table {
+					warn(opts, "line %d: acp.clients[%d] should be a table", line, j)
+					continue
+				}
+				apply_acp_client(opts, client, allocator)
+			}
+		case:
+			warn(opts, "line %d: unknown option %q in [acp] (known: clients)", line, key)
+		}
+	}
+}
+
+@(private)
+apply_acp_client :: proc(opts: ^Options, t: ^toml.Table, allocator := context.allocator) {
+	client: Acp_Client_Config
+	client.args.allocator = allocator
+	line := t.line
+	for key, i in t.keys {
+		v := t.values[key]
+		line = t.key_lines[i]
+		switch key {
+		case "id":
+			set_string(opts, line, key, v, &client.id, allocator)
+		case "label":
+			set_string(opts, line, key, v, &client.label, allocator)
+		case "command", "program":
+			set_string(opts, line, key, v, &client.program, allocator)
+		case "logo":
+			set_string(opts, line, key, v, &client.logo, allocator)
+		case "args":
+			arr, ok := v.(^toml.Array)
+			if !ok {
+				type_warning(opts, line, key, "an array of strings", v)
+				continue
+			}
+			for arg in client.args {
+				delete(arg, allocator)
+			}
+			clear(&client.args)
+			for item in arr.items {
+				if s, is_string := item.(string); is_string {
+					append(&client.args, strings.clone(s, allocator))
+				} else {
+					warn(opts, "line %d: acp.clients.args holds a %s; only strings are passed", line, toml.type_name(item))
+				}
+			}
+		case:
+			warn(opts, "line %d: unknown option %q in [[acp.clients]] (known: id, label, command, program, args, logo)", line, key)
+		}
+	}
+	if len(client.id) == 0 || len(client.program) == 0 {
+		warn(opts, "line %d: [[acp.clients]] needs id and command (or program); entry skipped", line)
+		delete(client.id, allocator)
+		delete(client.label, allocator)
+		delete(client.program, allocator)
+		delete(client.logo, allocator)
+		for arg in client.args {
+			delete(arg, allocator)
+		}
+		delete(client.args)
+		return
+	}
+	if len(client.label) == 0 {
+		client.label = strings.clone(client.id, allocator)
+	}
+	append(&opts.acp_clients, client)
 }
 
 @(private)
@@ -580,6 +761,21 @@ clear_terminal_args :: proc(opts: ^Options) {
 	clear(&opts.terminal_args)
 }
 
+@(private)
+clear_acp_clients :: proc(opts: ^Options) {
+	for client in opts.acp_clients {
+		delete(client.id, opts.acp_clients.allocator)
+		delete(client.label, opts.acp_clients.allocator)
+		delete(client.program, opts.acp_clients.allocator)
+		delete(client.logo, opts.acp_clients.allocator)
+		for arg in client.args {
+			delete(arg, opts.acp_clients.allocator)
+		}
+		delete(client.args)
+	}
+	clear(&opts.acp_clients)
+}
+
 destroy_options :: proc(opts: ^Options) {
 	for l in opts.langs {
 		delete(l.id, opts.langs.allocator)
@@ -587,6 +783,8 @@ destroy_options :: proc(opts: ^Options) {
 	delete(opts.langs)
 	clear_terminal_args(opts)
 	delete(opts.terminal_args)
+	clear_acp_clients(opts)
+	delete(opts.acp_clients)
 	for root in opts.project_roots {
 		delete(root, opts.project_roots.allocator)
 	}

@@ -112,6 +112,11 @@ FALLBACK_FONTS :: [?]string {
 	"CascadiaCode.ttf",
 	"consola.ttf",
 	"Consolas.ttf",
+	"Menlo.ttc",
+	"SFNSMono.ttf",
+	"DejaVuSansMono.ttf",
+	"LiberationMono-Regular.ttf",
+	"NotoSansMono-Regular.ttf",
 }
 
 @(private)
@@ -152,11 +157,27 @@ find_fallback_font :: proc(allocator := context.allocator) -> string {
 @(private)
 font_search_roots :: proc(allocator := context.allocator) -> []string {
 	roots := make([dynamic]string, allocator)
-	append(&roots, strings.clone(`C:\Windows\Fonts`, allocator))
-	if local, ok := os.lookup_env("LOCALAPPDATA", allocator); ok && local != "" {
-		joined, _ := filepath.join({local, "Microsoft", "Windows", "Fonts"}, allocator)
-		delete(local, allocator)
-		append(&roots, joined)
+	when ODIN_OS == .Windows {
+		append(&roots, strings.clone(`C:\Windows\Fonts`, allocator))
+		if local, ok := os.lookup_env("LOCALAPPDATA", allocator); ok && local != "" {
+			joined, _ := filepath.join({local, "Microsoft", "Windows", "Fonts"}, allocator)
+			delete(local, allocator)
+			append(&roots, joined)
+		}
+	} else when ODIN_OS == .Darwin {
+		append(&roots, strings.clone("/System/Library/Fonts", allocator))
+		append(&roots, strings.clone("/Library/Fonts", allocator))
+		if home, ok := os.lookup_env("HOME", context.temp_allocator); ok && home != "" {
+			joined, _ := filepath.join({home, "Library", "Fonts"}, allocator)
+			append(&roots, joined)
+		}
+	} else {
+		append(&roots, strings.clone("/usr/share/fonts", allocator))
+		append(&roots, strings.clone("/usr/local/share/fonts", allocator))
+		if home, ok := os.lookup_env("HOME", context.temp_allocator); ok && home != "" {
+			joined, _ := filepath.join({home, ".local", "share", "fonts"}, allocator)
+			append(&roots, joined)
+		}
 	}
 	if assets := settings.fonts_dir(allocator); assets != "" {
 		append(&roots, assets)

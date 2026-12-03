@@ -3,7 +3,7 @@
 package user
 
 import "core:c"
-import "user:sdk"
+import "sdk"
 
 @(export)
 volt_user_abi_version :: proc "c" () -> u32 {
@@ -23,7 +23,7 @@ volt_user_chrome :: proc "c" () -> ^sdk.Chrome {
 }
 
 @(private)
-packages: [25]sdk.Package
+packages: [31]sdk.Package
 
 @(private)
 core_actions := [?]sdk.Action{{kind = .Log_Message, target = "Volt User Library loaded"}}
@@ -33,7 +33,7 @@ core_commands: [1]sdk.Command
 
 @(private)
 core_key_bindings := [?]sdk.Key_Binding {
-	{chord = "ctrl+alt+h", command = "user.hello", scope = .Global, vim_mode = .Any},
+	kb("user.hello", .Global, .Any, kc('h', MOD_CTRL | MOD_ALT)),
 }
 
 @(private)
@@ -80,5 +80,11 @@ build_packages :: proc "contextless" () {
 	packages[21] = build_undotree_package()
 	packages[22] = build_browser_package()
 	packages[23] = build_quickfix_package()
-	packages[24] = build_calculator_package()
+	packages[24] = build_image_package()
+	packages[25] = build_pdf_package()
+	packages[26] = build_calculator_package()
+	packages[27] = build_dotnet_package()
+	packages[28] = build_issues_package()
+	packages[29] = build_db_package()
+	packages[30] = build_ui_package()
 }

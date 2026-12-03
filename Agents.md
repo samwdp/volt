@@ -85,6 +85,10 @@ non-obvious runtime caveats, not one-off setup steps.
 
 ## Agent skills
 
+### Odinrewrite landing review
+
+After a subagent lands work under `odin/`, run `.agents/skills/odinrewrite-review/SKILL.md` before marking `PARITY_AUDIT.md` done. Rewrite bar: Odin seams over Rust clone.
+
 ### Issue tracker
 
 Issues live in GitHub Issues for `samwdp/volt` (via `gh`). See `docs/agents/issue-tracker.md`.

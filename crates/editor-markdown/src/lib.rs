@@ -1015,17 +1015,60 @@ pub fn pretty_display_line(
             .unwrap_or("─");
         return glyph.repeat(24);
     }
-    let concealed = conceal_line_text(source_line, &line_plan.conceal);
-    let decoded = decode_markdown_display_text(&concealed);
-    let prefix = line_icon_prefix(line_plan);
-    if prefix.is_empty() {
-        decoded
-    } else {
-        format!("{prefix}{decoded}")
+    let painted = conceal_line_text_with_icons(
+        source_line,
+        &line_plan.conceal,
+        &line_plan.icons,
+    );
+    decode_markdown_display_text(&painted)
+}
+
+/// Apply conceal ranges and insert icons at their source columns.
+///
+/// Icons land at `at_col` before that column is considered for conceal, so a
+/// link icon sits immediately before its label instead of piling at line start.
+pub fn conceal_line_text_with_icons(
+    line: &str,
+    conceal: &[ConcealRange],
+    icons: &[PrettyIcon],
+) -> String {
+    if conceal.is_empty() && icons.is_empty() {
+        return line.to_owned();
     }
+    let chars: Vec<char> = line.chars().collect();
+    let mut icon_at = std::collections::BTreeMap::<usize, &str>::new();
+    for icon in icons {
+        icon_at.entry(icon.at_col).or_insert(icon.glyph.as_str());
+    }
+    let mut hidden = vec![false; chars.len()];
+    for range in conceal {
+        let start = range.start_col.min(chars.len());
+        let end = range.end_col.min(chars.len());
+        for col in start..end {
+            hidden[col] = true;
+        }
+    }
+    let mut out = String::new();
+    for (col, ch) in chars.iter().enumerate() {
+        if let Some(glyph) = icon_at.remove(&col) {
+            out.push_str(glyph);
+            out.push(' ');
+        }
+        if !hidden[col] {
+            out.push(*ch);
+        }
+    }
+    for (_, glyph) in icon_at {
+        out.push_str(glyph);
+        out.push(' ');
+    }
+    out
 }
 
 /// Prefix icons for a line in column order.
+///
+/// Prefer [`conceal_line_text_with_icons`] for display: this helper piles every
+/// icon at the start and breaks lines with multiple inline links.
 pub fn line_icon_prefix(plan: &PrettyLinePlan) -> String {
     let mut icons = plan.icons.clone();
     icons.sort_by_key(|icon| icon.at_col);

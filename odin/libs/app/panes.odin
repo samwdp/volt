@@ -1,6 +1,7 @@
 package app
 
 import "core:fmt"
+import "core:math"
 import "libs:editor"
 import "libs:model"
 import "libs:shell"
@@ -11,6 +12,7 @@ import "libs:shell"
 
 DOCK_COLS :: 24
 PANE_GAP :: f32(1)
+GOLDEN_RATIO :: f32(1.61803398875)
 
 @(private)
 Rect :: struct {
@@ -29,7 +31,7 @@ status_height :: proc(a: ^App) -> f32 {
 	return line_step(a) + 4
 }
 
-// Workspace dock (left), ACP dock (right), and the area left for Panes.
+// Workspace dock (left), ACP dock (right), and the mid column left for Panes (+ docked popup).
 @(private)
 dock_and_panes :: proc(a: ^App) -> (dock, panes: Rect) {
 	ws, _, mid := layout_docks(a)
@@ -53,11 +55,82 @@ layout_docks :: proc(a: ^App) -> (workspace_dock, acp_dock, panes: Rect) {
 	return
 }
 
-// Rectangle of Pane `index` of `count` in `area`.
+// Rust `popup_window_height`: ~2/5 of content, min 4 rows, max content-1 row, snapped to row height.
 @(private)
-pane_rect :: proc(area: Rect, index, count: int, split: model.Split_Orientation) -> Rect {
+popup_window_height :: proc(content_height, line_height: f32) -> f32 {
+	row := max(line_height, 1)
+	if content_height <= row {
+		return content_height
+	}
+	desired := max(content_height * 2 / 5, row * 4)
+	max_h := max(content_height - row, row)
+	clamped := min(desired, max_h)
+	rows := max(int(clamped / row), 1)
+	return f32(rows) * row
+}
+
+// Docked runtime popup (not the picker): reserve a bottom band and shrink the Pane area above.
+// Mirrors Rust `frame.rs` pane_height / popup_height split.
+@(private)
+split_for_popup :: proc(a: ^App, area: Rect) -> (panes, popup: Rect, show_popup: bool) {
+	if !editor.popup_open(&a.editor) || editor.picker_open(&a.editor) {
+		return area, {}, false
+	}
+	ph := popup_window_height(area.h, line_step(a))
+	if ph <= 0 || ph >= area.h {
+		return area, {}, false
+	}
+	panes = {area.x, area.y, area.w, area.h - ph}
+	popup = {area.x, area.y + panes.h, area.w, ph}
+	return panes, popup, true
+}
+
+// Active Popup Buffer when the docked popup is open.
+@(private)
+popup_buffer :: proc(a: ^App) -> ^model.Buffer {
+	workspace := editor.active_workspace(&a.editor)
+	if workspace == nil || !workspace.popup.open {
+		return nil
+	}
+	return model.find_buffer(workspace, workspace.popup.buffer)
+}
+
+// Focused of exactly two panes gets ~61.8% of the free axis (total minus gap).
+golden_split_size :: proc(total: f32) -> f32 {
+	free := max(total - PANE_GAP, 1)
+	active := math.round(free / GOLDEN_RATIO)
+	return clamp(active, 1, free - 1)
+}
+
+// Rectangle of Pane `index` of `count` in `area`. With exactly two panes and golden ratio on,
+// the focused pane takes the larger share of width (vertical split) or height (horizontal).
+@(private)
+pane_rect :: proc(
+	area: Rect,
+	index, count: int,
+	split: model.Split_Orientation,
+	active: int = 0,
+	golden: bool = false,
+) -> Rect {
 	if count <= 1 {
 		return area
+	}
+	if count == 2 && golden && active >= 0 && active <= 1 {
+		#partial switch split {
+		case .Horizontal:
+			active_h := golden_split_size(area.h)
+			first_h := active_h if active == 0 else area.h - PANE_GAP - active_h
+			if index == 0 {
+				return {area.x, area.y, area.w, first_h}
+			}
+			return {area.x, area.y + first_h + PANE_GAP, area.w, area.h - first_h - PANE_GAP}
+		}
+		active_w := golden_split_size(area.w)
+		first_w := active_w if active == 0 else area.w - PANE_GAP - active_w
+		if index == 0 {
+			return {area.x, area.y, first_w, area.h}
+		}
+		return {area.x + first_w + PANE_GAP, area.y, area.w - first_w - PANE_GAP, area.h}
 	}
 	n := f32(count)
 	#partial switch split {
@@ -71,17 +144,73 @@ pane_rect :: proc(area: Rect, index, count: int, split: model.Split_Orientation)
 
 // Points drawing at a Pane. The buffer drawing code reserves a statusline row at the bottom of
 // its "window", so the viewport extends one statusline height below the Pane (clipped content
-// never reaches it).
+// never reaches it). When `bottom_limit` >= 0, the viewport must stay above that Y (popup band).
 @(private)
-enter_pane :: proc(a: ^App, r: Rect) {
-	shell.set_viewport(&a.shell, r.x, r.y, r.w, r.h + status_height(a))
+enter_pane :: proc(a: ^App, r: Rect, bottom_limit: f32 = -1) {
+	h := r.h + status_height(a)
+	if bottom_limit >= 0 {
+		h = min(h, max(bottom_limit - r.y, 0))
+	}
+	shell.set_viewport(&a.shell, r.x, r.y, r.w, h)
 }
 
-// Rectangle of the focused Pane.
+// Rust `popup_content_rect`: inset so the grip and rounded chrome stay outside the buffer.
+@(private)
+popup_content_rect :: proc(popup: Rect) -> Rect {
+	return {popup.x + 6, popup.y + 14, max(popup.w - 12, 0), max(popup.h - 20, 0)}
+}
+
+// Rounded fill + top grip (Rust `render_runtime_popup_overlay`). Fill uses window surface
+// opacity so acrylic/mica show through — same as panes, not opaque overlay chrome.
+@(private)
+draw_popup_chrome :: proc(a: ^App, popup: Rect) {
+	bg := theme_color(a, "ui.background", shell.DEFAULT_BACKGROUND)
+	fg := theme_color(a, "ui.foreground", shell.DEFAULT_FOREGROUND)
+	radius := a.settings.corner_radius
+	shell.fill_rounded_rect(
+		&a.shell,
+		popup.x,
+		popup.y,
+		popup.w,
+		popup.h,
+		radius,
+		shell.window_surface_color(bg, a.settings),
+	)
+	grip_w := f32(32)
+	grip_h := f32(4)
+	grip_x := popup.x + popup.w / 2 - grip_w / 2
+	grip_y := popup.y + 6
+	grip := theme_color_first(a, {"ui.border", "ui.pane.separator"}, dim_color(fg, bg))
+	shell.fill_rounded_rect(
+		&a.shell,
+		grip_x,
+		grip_y,
+		grip_w,
+		grip_h,
+		2,
+		shell.window_surface_color(grip, a.settings),
+	)
+}
+
+// Rectangle of the focused surface: docked popup band when it holds focus, else the active Pane
+// above the popup (Rust `active_viewport_height`).
 @(private)
 focused_pane_rect :: proc(a: ^App) -> Rect {
 	_, area := dock_and_panes(a)
-	return pane_rect(area, editor.pane_active_index(&a.editor), max(editor.pane_count(&a.editor), 1), editor.pane_split_orientation(&a.editor))
+	panes, popup, show_popup := split_for_popup(a, area)
+	if show_popup && editor.popup_focused(&a.editor) {
+		return popup
+	}
+	count := max(editor.pane_count(&a.editor), 1)
+	active := editor.pane_active_index(&a.editor)
+	return pane_rect(
+		panes,
+		active,
+		count,
+		editor.pane_split_orientation(&a.editor),
+		active,
+		editor.golden_ratio_panes_enabled(&a.editor),
+	)
 }
 
 // Cursor for the buffer being drawn: only the focused Pane shows it.
@@ -93,7 +222,8 @@ pane_cursor :: proc(a: ^App) -> (line, col: int, ok: bool) {
 	return editor.cursor(&a.editor)
 }
 
-// Draws the Dock, every Pane (the focused one last, with its overlays) and the separators.
+// Draws the Dock, every Pane (the focused one last, with its overlays), the docked popup band,
+// and the separators. Popup height matches Rust `popup_window_height` (~2/5).
 @(private)
 draw_workspace :: proc(a: ^App) {
 	if editor.picker_open(&a.editor) {
@@ -105,6 +235,9 @@ draw_workspace :: proc(a: ^App) {
 		return
 	}
 	ws_dock, acp_dock, area := layout_docks(a)
+	panes_area, popup_area, show_popup := split_for_popup(a, area)
+	popup_focus := show_popup && editor.popup_focused(&a.editor)
+	pane_bottom := panes_area.y + panes_area.h if show_popup else f32(-1)
 	if ws_dock.w > 0 {
 		draw_dock(a, ws_dock)
 	}
@@ -117,6 +250,7 @@ draw_workspace :: proc(a: ^App) {
 	}
 	count := len(workspace.panes)
 	active := workspace.active_pane
+	golden := editor.golden_ratio_panes_enabled(&a.editor)
 	separator := theme_color_first(a, {"ui.pane.separator", "ui.border"}, dim_color(
 		theme_color(a, "ui.foreground", shell.DEFAULT_FOREGROUND),
 		theme_color(a, "ui.background", shell.DEFAULT_BACKGROUND),
@@ -129,21 +263,42 @@ draw_workspace :: proc(a: ^App) {
 		if b == nil {
 			continue
 		}
-		r := pane_rect(area, i, count, workspace.split)
-		enter_pane(a, r)
+		r := pane_rect(panes_area, i, count, workspace.split, active, golden)
+		enter_pane(a, r, pane_bottom)
 		a.drawing_focused_pane = false
 		draw_pane_buffer(a, b)
 		shell.reset_viewport(&a.shell)
 	}
-	if focused := editor.focused_buffer(&a.editor); focused != nil {
-		enter_pane(a, pane_rect(area, active, max(count, 1), workspace.split))
-		a.drawing_focused_pane = true
-		draw_pane_buffer(a, focused)
-		draw_secondary_carets(a, focused)
-		draw_overlays(a)
+	// Active Pane always draws its own Buffer; the popup is a separate bottom band.
+	active_buf: ^model.Buffer = nil
+	if count > 0 {
+		active_buf = model.find_buffer(workspace, workspace.panes[active].buffer)
+	}
+	if active_buf != nil {
+		enter_pane(a, pane_rect(panes_area, active, max(count, 1), workspace.split, active, golden), pane_bottom)
+		a.drawing_focused_pane = !popup_focus
+		draw_pane_buffer(a, active_buf)
+		if !popup_focus {
+			draw_secondary_carets(a, active_buf)
+			draw_overlays(a)
+		}
 		shell.reset_viewport(&a.shell)
-	} else {
+	} else if !show_popup {
 		draw_overlays(a)
+	}
+	if show_popup {
+		draw_popup_chrome(a, popup_area)
+		if pb := popup_buffer(a); pb != nil {
+			content := popup_content_rect(popup_area)
+			enter_pane(a, content)
+			a.drawing_focused_pane = popup_focus
+			draw_pane_buffer(a, pb)
+			if popup_focus {
+				draw_secondary_carets(a, pb)
+				draw_overlays(a)
+			}
+			shell.reset_viewport(&a.shell)
+		}
 	}
 	// Separators between Panes and docks.
 	if ws_dock.w > 0 {
@@ -153,7 +308,7 @@ draw_workspace :: proc(a: ^App) {
 		shell.fill_rect(&a.shell, acp_dock.x - PANE_GAP, acp_dock.y, PANE_GAP, acp_dock.h, separator)
 	}
 	for i in 1 ..< count {
-		r := pane_rect(area, i, count, workspace.split)
+		r := pane_rect(panes_area, i, count, workspace.split, active, golden)
 		if workspace.split == .Horizontal {
 			shell.fill_rect(&a.shell, r.x, r.y - PANE_GAP, r.w, PANE_GAP, separator)
 		} else {
@@ -227,7 +382,7 @@ draw_acp_dock :: proc(a: ^App, r: Rect) {
 	step := line_step(a)
 	shell.draw_text(&a.shell, r.x + MARGIN, r.y + MARGIN, "ACP", muted)
 	cols := max(int((r.w - 2 * MARGIN) / max(glyph_w(a), 1)), 4)
-	total := len(a.editor.acp_sessions)
+	total := editor.acp_dock_count(&a.editor)
 	active := editor.acp_dock_active(&a.editor)
 	separator := dim_color(muted, bg)
 	card_h := acp_dock_card_h(step)

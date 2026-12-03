@@ -105,6 +105,8 @@ play_terminal_vim_insert_only_pty :: proc(t: ^testing.T) {
 	testing.expect(t, play.run_command(&p, "terminal.popup"), "terminal.popup should run")
 	play.assert_terminal_popup(t, &p)
 	play.assert_mode(t, &p, .Insert)
+	// GAP-003: terminal caret follows vim mode (Insert bar, Normal block).
+	testing.expect_value(t, app.caret_shape(p.app), app.Caret_Shape.Bar)
 
 	testing.expect(t, play.type_text(&p, "echo volt-vim-term"), "insert typing reaches PTY")
 	testing.expect(t, play.chord(&p, "enter"), "enter reaches PTY")
@@ -116,6 +118,7 @@ play_terminal_vim_insert_only_pty :: proc(t: ^testing.T) {
 
 	testing.expect(t, play.chord(&p, "escape"), "escape should enter Normal")
 	play.assert_mode(t, &p, .Normal)
+	testing.expect_value(t, app.caret_shape(p.app), app.Caret_Shape.Block)
 
 	before := ""
 	if focused := editor.focused_buffer(&p.app.editor); focused != nil {
@@ -136,6 +139,7 @@ play_terminal_vim_insert_only_pty :: proc(t: ^testing.T) {
 
 	testing.expect(t, play.chord(&p, "i"), "i should re-enter Insert")
 	play.assert_mode(t, &p, .Insert)
+	testing.expect_value(t, app.caret_shape(p.app), app.Caret_Shape.Bar)
 }
 
 // Normal mode can scroll the VT view into scrollback; Insert snaps back to the live prompt.
@@ -165,18 +169,19 @@ play_terminal_normal_scrollback :: proc(t: ^testing.T) {
 
 	testing.expect(t, play.chord(&p, "escape"), "escape -> Normal")
 	play.assert_mode(t, &p, .Normal)
-	testing.expect(t, p.app.editor.terminal.grid.normal, "grid Normal armed")
+	term := editor.focused_terminal(&p.app.editor)
+	testing.expect(t, term != nil && term.grid.normal, "grid Normal armed")
 
-	before_off := pty.display_offset(&p.app.editor.terminal.grid)
+	before_off := pty.display_offset(&term.grid)
 	for _ in 0 ..< 30 {
 		_ = play.chord(&p, "k")
 	}
-	after_off := pty.display_offset(&p.app.editor.terminal.grid)
+	after_off := pty.display_offset(&term.grid)
 	testing.expect(t, after_off > before_off, "k in Normal should raise display_offset into history")
 
 	testing.expect(t, play.chord(&p, "i"), "i -> Insert")
 	play.assert_mode(t, &p, .Insert)
-	testing.expect_value(t, pty.display_offset(&p.app.editor.terminal.grid), 0)
+	testing.expect_value(t, pty.display_offset(&term.grid), 0)
 }
 
 // Default shell is nu (config `[terminal] program`), matching Rust user/terminal.
@@ -252,7 +257,9 @@ play_terminal_icon_fonts_cover_powerline :: proc(t: ^testing.T) {
 		}
 		time.sleep(50 * time.Millisecond)
 	}
-	g := &p.app.editor.terminal.grid
+	term_fonts := editor.focused_terminal(&p.app.editor)
+	testing.expect(t, term_fonts != nil, "focused terminal session")
+	g := &term_fonts.grid
 	missing := 0
 	esc_cells := 0
 	for row in 0 ..< pty.rows(g) {
@@ -324,7 +331,9 @@ play_terminal_box_drawing_round_corners :: proc(t: ^testing.T) {
 		play.wait_for_stream(&p, "╭", 8 * time.Second),
 		"rounded corner must appear in Buffer mirror",
 	)
-	g := &p.app.editor.terminal.grid
+	term_box := editor.focused_terminal(&p.app.editor)
+	testing.expect(t, term_box != nil, "focused terminal session")
+	g := &term_box.grid
 	found := false
 	for row in 0 ..< pty.rows(g) {
 		line := pty.line_plain(g, row, context.temp_allocator)
@@ -353,7 +362,9 @@ play_terminal_grid_shows_cmd_banner :: proc(t: ^testing.T) {
 		play.wait_for_stream(&p, ">", 8 * time.Second),
 		"prompt settles",
 	)
-	g := &p.app.editor.terminal.grid
+	term_banner := editor.focused_terminal(&p.app.editor)
+	testing.expect(t, term_banner != nil, "focused terminal session")
+	g := &term_banner.grid
 	joined := strings.builder_make(context.temp_allocator)
 	for row in 0 ..< pty.rows(g) {
 		line := pty.line_plain(g, row, context.temp_allocator)
@@ -406,10 +417,10 @@ play_picker_buffers_lists_terminal_and_acp :: proc(t: ^testing.T) {
 	found_terminal := false
 	found_acp := false
 	for row in editor.picker_rows(&p.app.editor) {
-		if strings.contains(row.label, "terminal") || row.label == "Terminal" || row.label == "*terminal*" {
+		if strings.contains(row.label, "terminal") || strings.contains(row.label, "Terminal") || strings.contains(row.label, "*terminal*") {
 			found_terminal = true
 		}
-		if row.label == "Cursor Agent" {
+		if strings.has_prefix(row.label, "Cursor Agent") {
 			found_acp = true
 		}
 	}
@@ -528,7 +539,7 @@ play_buffer_close_closes_terminal_and_acp :: proc(t: ^testing.T) {
 	testing.expect(t, play.chord(&p, "b"), "b -> buffer.close")
 	focused = editor.focused_buffer(&p.app.editor)
 	testing.expect(t, focused == nil || focused.kind != .Terminal, "terminal Buffer closed")
-	testing.expect(t, !p.app.editor.terminal.open, "ConPTY session torn down")
+	testing.expect(t, !editor.terminal_any_open(&p.app.editor), "ConPTY session torn down")
 }
 
 // Terminal Normal mode must still run Workspace/Global keybinds (leader, alt+x).
@@ -556,4 +567,170 @@ play_terminal_normal_keeps_global_keybinds :: proc(t: ^testing.T) {
 	testing.expect(t, play.chord(&p, "b"), "leader b continues")
 	testing.expect(t, play.chord(&p, "b"), "leader b b runs picker.buffers")
 	play.assert_picker_focus(t, &p, .Buffers)
+}
+
+// Buffer_Id is per-Workspace. A live terminal in Workspace A must not poll/sync into a File
+// Buffer in Workspace B that happens to share the same numeric id (screenshot: index.html
+// showing Vite output).
+@(test)
+play_terminal_poll_stays_in_owner_workspace :: proc(t: ^testing.T) {
+	root, wrote := play.fixture_tree("term_ws_bleed", {"alpha/a.txt", "beta/index.html"})
+	testing.expect(t, wrote, "fixture tree")
+	if !wrote {
+		return
+	}
+	defer delete(root)
+	defer play.remove_fixture_tree(root)
+
+	alpha := play.fixture_path(root, "alpha", context.temp_allocator)
+	beta := play.fixture_path(root, "beta", context.temp_allocator)
+	index := play.fixture_path(root, "beta/index.html", context.temp_allocator)
+
+	p, ok := play.open()
+	testing.expect(t, ok, "Play should open the editor")
+	if !ok {
+		return
+	}
+	defer play.close(&p)
+
+	testing.expect(t, play.open_project_workspace(&p, alpha), "open alpha workspace")
+	force_cmd_shell(&p)
+	testing.expect(t, play.run_command(&p, "terminal.open"), "terminal.open in alpha")
+	focused_term := editor.focused_buffer(&p.app.editor)
+	testing.expect(t, focused_term != nil && focused_term.kind == .Terminal, "terminal focused in alpha")
+	if focused_term == nil {
+		return
+	}
+	term_id := focused_term.id
+
+	// Keep the PTY damaged after we leave so poll_terminal keeps syncing.
+	testing.expect(t, play.type_text(&p, "for /L %i in (1,1,40) do @echo volt-bleed-%i"), "bleed loop")
+	testing.expect(t, play.chord(&p, "enter"), "enter bleed loop")
+	testing.expect(
+		t,
+		play.wait_for_stream(&p, "volt-bleed-1", 8 * time.Second),
+		"terminal should start emitting bleed marks",
+	)
+
+	testing.expect(t, play.open_project_workspace(&p, beta), "open beta workspace")
+	testing.expect(t, play.open_file(&p, index), "open index.html in beta")
+	play.assert_focus_file(t, &p, index)
+	file := editor.focused_buffer(&p.app.editor)
+	testing.expect(t, file != nil && file.id == term_id, "File Buffer id collides with Terminal id")
+
+	// Pump while the alpha terminal keeps printing.
+	start := time.now()
+	for time.since(start) < 2 * time.Second {
+		testing.expect(t, app.frame(p.app), "frame while terminal polls")
+		time.sleep(20 * time.Millisecond)
+	}
+
+	play.assert_focus_file(t, &p, index)
+	text := buffer.contents(&editor.focused_buffer(&p.app.editor).text, context.temp_allocator)
+	testing.expectf(t, text == "index.html", "File Buffer text stayed on disk contents, got %q", text)
+	testing.expect(t, !strings.contains(text, "volt-bleed-"), "terminal output must not overwrite the File Buffer")
+}
+
+// terminal.open always creates a new ConPTY Buffer — many Terminals per Workspace.
+@(test)
+play_terminal_open_creates_multiple_buffers :: proc(t: ^testing.T) {
+	p, ok := play.open()
+	testing.expect(t, ok, "Play should open the editor")
+	if !ok {
+		return
+	}
+	defer play.close(&p)
+
+	force_cmd_shell(&p)
+	testing.expect(t, play.run_command(&p, "terminal.open"), "first terminal.open")
+	first := editor.focused_buffer(&p.app.editor)
+	testing.expect(t, first != nil && first.kind == .Terminal, "first Terminal focused")
+	first_id := first.id
+	first_name := strings.clone(first.name, context.temp_allocator)
+	first_proc, first_ok := play.terminal_process(&p)
+	testing.expect(t, first_ok, "first ConPTY tracked")
+
+	testing.expect(t, play.run_command(&p, "terminal.open"), "second terminal.open")
+	second := editor.focused_buffer(&p.app.editor)
+	testing.expect(t, second != nil && second.kind == .Terminal, "second Terminal focused")
+	if second == nil {
+		return
+	}
+	second_id := second.id
+	testing.expect(t, second_id != first_id, "second Terminal is a new Buffer")
+	testing.expect(t, second.name != first_name, "second Terminal gets a distinct name")
+	second_proc, second_ok := play.terminal_process(&p)
+	testing.expect(t, second_ok, "second ConPTY tracked")
+	testing.expect(t, second_proc != first_proc, "second Terminal has its own ConPTY")
+
+	workspace := model.active_workspace(&p.app.editor.model)
+	testing.expect(t, workspace != nil, "workspace")
+	term_count := 0
+	for &b in workspace.buffers {
+		if b.kind == .Terminal {
+			term_count += 1
+		}
+	}
+	testing.expect_value(t, term_count, 2)
+
+	// Closing the focused (second) Terminal must leave the first session alive.
+	testing.expect(t, play.chord(&p, "escape"), "escape -> Normal")
+	testing.expect(t, play.run_command(&p, "buffer.close"), "close second terminal")
+	testing.expect(t, editor.terminal_any_open(&p.app.editor), "first ConPTY still live")
+	testing.expect(t, model.find_buffer(workspace, first_id) != nil, "first Terminal Buffer remains")
+	testing.expect(t, model.find_buffer(workspace, second_id) == nil, "second Terminal Buffer gone")
+}
+
+// Unfocused terminal panes keep the VT grid. Looking up by focus alone fell back to the plain
+// Buffer mirror and dropped ANSI colors in the split.
+@(test)
+play_terminal_unfocused_split_keeps_vt_grid :: proc(t: ^testing.T) {
+	path, wrote := play.write_fixture("term_split_sibling.txt", "sibling\n")
+	testing.expect(t, wrote, "fixture file")
+	if !wrote {
+		return
+	}
+	defer play.remove_fixture(path)
+
+	p, ok := play.open()
+	testing.expect(t, ok, "Play should open the editor")
+	if !ok {
+		return
+	}
+	defer play.close(&p)
+
+	force_cmd_shell(&p)
+	testing.expect(t, play.run_command(&p, "terminal.open"), "terminal.open")
+	term_buf := editor.focused_buffer(&p.app.editor)
+	testing.expect(t, term_buf != nil && term_buf.kind == .Terminal, "Terminal focused")
+	if term_buf == nil {
+		return
+	}
+	term_id := term_buf.id
+	term := editor.focused_terminal(&p.app.editor)
+	testing.expect(t, term != nil, "live ConPTY")
+	if term == nil {
+		return
+	}
+
+	// Stamp a non-default SGR fg so the grid is observably "colored" (home + red R).
+	pty.feed(&term.grid, transmute([]u8)string("\x1b[H\x1b[31mR\x1b[0m"))
+	cell := pty.cell_at(&term.grid, 0, 0)
+	testing.expect_value(t, cell.fg, pty.Color(1))
+	testing.expect_value(t, cell.ch, 'R')
+	play.run_command(&p, "pane.split-vertical")
+	play.assert_pane_layout(t, &p, 2, 1, .Vertical)
+	testing.expect(t, play.open_file(&p, path), "open sibling file in the new Pane")
+	play.assert_pane_buffer(t, &p, 0, "*terminal*")
+	play.assert_pane_buffer(t, &p, 1, "term_split_sibling.txt")
+
+	testing.expect(t, editor.focused_terminal(&p.app.editor) == nil, "focus left the Terminal")
+	testing.expect(
+		t,
+		editor.terminal_for_buffer(&p.app.editor, term_id) == term,
+		"session still keyed by Buffer for VT paint",
+	)
+	testing.expect(t, play.frames(&p, 2), "unfocused Terminal Pane still paints")
+	cell = pty.cell_at(&term.grid, 0, 0)
+	testing.expect_value(t, cell.fg, pty.Color(1))
 }

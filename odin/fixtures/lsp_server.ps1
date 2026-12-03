@@ -1,4 +1,4 @@
-$ErrorActionPreference = 'Stop'
+﻿$ErrorActionPreference = 'Stop'
 $InputStream = [Console]::OpenStandardInput()
 $OutputStream = [Console]::OpenStandardOutput()
 $Utf8 = [System.Text.UTF8Encoding]::new($false)
@@ -67,7 +67,11 @@ while ($true) {
             Send-Message @{
                 jsonrpc = '2.0'
                 id = $message.id
-                result = @{ capabilities = @{ completionProvider = @{ triggerCharacters = @('.') } } }
+                result = @{ capabilities = @{
+                    completionProvider = @{ triggerCharacters = @('.') }
+                    documentFormattingProvider = $true
+                    documentRangeFormattingProvider = $true
+                } }
             }
             Send-Message @{
                 jsonrpc = '2.0'
@@ -94,6 +98,18 @@ while ($true) {
                         severity = 2
                         message = 'fixture diagnostic'
                     })
+                }
+            }
+            # First open only: $/progress begin/report/end (no create requests — avoids stdio stalls).
+            if ($DidOpenCount -eq 1) {
+                foreach ($msg in @(
+                    @{ jsonrpc = '2.0'; method = '$/progress'; params = @{ token = 'fixture/index'; value = @{ kind = 'begin'; title = 'Indexing'; message = 'Scanning workspace'; percentage = 12 } } },
+                    @{ jsonrpc = '2.0'; method = '$/progress'; params = @{ token = 'fixture/roots'; value = @{ kind = 'begin'; title = 'Roots Scanned'; percentage = 40 } } },
+                    @{ jsonrpc = '2.0'; method = '$/progress'; params = @{ token = 'fixture/index'; value = @{ kind = 'report'; message = 'Building symbol graph'; percentage = 58 } } },
+                    @{ jsonrpc = '2.0'; method = '$/progress'; params = @{ token = 'fixture/index'; value = @{ kind = 'end'; message = 'Indexed workspace' } } },
+                    @{ jsonrpc = '2.0'; method = '$/progress'; params = @{ token = 'fixture/roots'; value = @{ kind = 'end' } } }
+                )) {
+                    Send-Message $msg
                 }
             }
         }

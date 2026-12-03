@@ -1,11 +1,10 @@
 package app
 
+import "clients:acp_client"
 import "core:fmt"
 import "core:strings"
 import "core:unicode/utf8"
-import "clients:acp_client"
 import "libs:editor"
-import nfs "libs:editor/nerd_font_symbols"
 import "libs:model"
 import "libs:shell"
 
@@ -17,6 +16,8 @@ import "libs:shell"
 ACP_BUBBLE_FRAC :: f32(0.75)
 ACP_PANEL_PAD :: f32(10)
 ACP_GAP :: f32(8)
+// Matches Rust INPUT_PANEL_VERTICAL_PADDING under the last input row.
+ACP_INPUT_BOTTOM_PAD :: f32(10)
 
 // Colors every ACP painter shares.
 @(private)
@@ -26,7 +27,9 @@ Acp_Colors :: struct {
 
 @(private)
 draw_focused_acp :: proc(a: ^App, focused: ^model.Buffer) {
-	session := editor.acp_focused_session(&a.editor)
+	// Lookup by the Buffer being painted, not focus — unfocused split panes still need ACP chrome.
+	// Falling back to the plain Buffer shows raw transcript + `![Image](acp-image:N)` tokens.
+	session := editor.acp_session_for_buffer(&a.editor, focused.id)
 	if session == nil {
 		draw_focused_buffer_wrapped(a, focused)
 		return
@@ -56,6 +59,12 @@ draw_focused_acp :: proc(a: ^App, focused: ^model.Buffer) {
 		success = theme_color(a, "git.status.entry.added", shell.Color{0x6c, 0xc1, 0x76, 0xff}),
 		warning = theme_color(a, "ui.notification.warning", shell.Color{0xd1, 0x9a, 0x66, 0xff}),
 		error_c = theme_color(a, "ui.notification.error", shell.Color{0xe0, 0x6b, 0x75, 0xff}),
+	}
+
+	// Rust frame.rs: ACP paints its own translucent section chrome. Punch through the window
+	// slab so section fills are the only opacity layer (no double-stack with pane background).
+	if shell.window_surface_opacity(a.settings) < 1 {
+		shell.fill_rect(&a.shell, 0, 0, width, height, {bg.r, bg.g, bg.b, 0})
 	}
 
 	panel_x := MARGIN
@@ -89,13 +98,18 @@ draw_focused_acp :: proc(a: ^App, focused: ^model.Buffer) {
 
 	input_text := editor.acp_input(&a.editor, session)
 	input_all := editor.acp_wrap_rows(input_text, wrap_cols)
-	input_chrome := step + 10
+	input_header := step + 10
+	input_chrome := input_header + ACP_INPUT_BOTTOM_PAD
 	footer_h := step + 8
 	footer_y := limit_y - footer_h
 	// The Input grows with its text up to ACP_INPUT_MAX_ROWS, but never squeezes Output below four rows.
 	room := footer_y - ACP_GAP - (output_y + step * 4 + ACP_GAP)
 	most_rows := max(int((room - input_chrome) / step), 1)
-	input_rows := clamp(len(input_all), min(2, most_rows), min(editor.ACP_INPUT_MAX_ROWS, most_rows))
+	input_rows := clamp(
+		len(input_all),
+		min(2, most_rows),
+		min(editor.ACP_INPUT_MAX_ROWS, most_rows),
+	)
 	input_h := input_chrome + f32(input_rows) * step
 	input_y := footer_y - ACP_GAP - input_h
 	output_h := max(input_y - ACP_GAP - output_y, step * 4)
@@ -132,7 +146,8 @@ draw_focused_acp :: proc(a: ^App, focused: ^model.Buffer) {
 	session.geom.frames[.Output] = {panel_x, output_y, panel_w, output_h}
 	session.geom.bodies[.Output] = {body_x, output_y + step + 8, body_w, output_h - step - 12}
 	session.geom.frames[.Input] = {panel_x, input_y, panel_w, input_h}
-	session.geom.bodies[.Input] = {body_x, input_y + input_chrome, body_w, f32(input_rows) * step}
+	session.geom.bodies[.Input] = {body_x, input_y + input_header, body_w, f32(input_rows) * step}
+	// Footer strip is chrome only — not recorded in section geometry (not focusable).
 
 	title_cols := max(int((panel_w - 24) / max(cw, 1)), 8)
 	output_title := acp_output_title(&session.client)
@@ -142,37 +157,117 @@ draw_focused_acp :: proc(a: ^App, focused: ^model.Buffer) {
 
 	if plan_rows > 0 {
 		draw_acp_section_frame(
-			a, panel_x, plan_y, panel_w, plan_h, panel, header_bg, border, chat_radius, "Plan", fg,
+			a,
+			panel_x,
+			plan_y,
+			panel_w,
+			plan_h,
+			panel,
+			header_bg,
+			border,
+			chat_radius,
+			"Plan",
+			fg,
 			accent if section == .Plan else border,
 		)
-		draw_acp_plan(a, session, plan_layout, body_x, plan_y + plan_chrome, cw, step, muted, panel, accent, section == .Plan)
+		draw_acp_plan(
+			a,
+			session,
+			plan_layout,
+			body_x,
+			plan_y + plan_chrome,
+			cw,
+			step,
+			muted,
+			panel,
+			accent,
+			section == .Plan,
+		)
 	}
 
 	draw_acp_section_frame(
-		a, panel_x, output_y, panel_w, output_h, panel, header_bg, border, chat_radius,
-		clip_cols(output_title, title_cols), fg, accent if section == .Output else border,
+		a,
+		panel_x,
+		output_y,
+		panel_w,
+		output_h,
+		panel,
+		header_bg,
+		border,
+		chat_radius,
+		clip_cols(output_title, title_cols),
+		fg,
+		accent if section == .Output else border,
 	)
 	draw_acp_output(
-		a, session, panel_x, body_x, output_y + step + 8, panel_w, body_w, output_h - step - 12, bubble_w, cw, step,
-		chat_radius, colors, section == .Output,
+		a,
+		session,
+		panel_x,
+		body_x,
+		output_y + step + 8,
+		panel_w,
+		body_w,
+		output_h - step - 12,
+		bubble_w,
+		cw,
+		step,
+		chat_radius,
+		colors,
+		section == .Output,
 	)
 
 	draw_acp_section_frame(
-		a, panel_x, input_y, panel_w, input_h, panel, header_bg, border, input_radius,
-		clip_cols(acp_input_title(&session.client), title_cols), fg, accent if section == .Input else border,
+		a,
+		panel_x,
+		input_y,
+		panel_w,
+		input_h,
+		panel,
+		header_bg,
+		border,
+		input_radius,
+		clip_cols(acp_input_title(&session.client), title_cols),
+		fg,
+		accent if section == .Input else border,
 	)
 	draw_acp_input_body(
-		a, focused, session, input_text, input_all, session.input_first, input_rows, body_x, input_y + input_chrome,
-		cw, step, fg, panel, accent, active && section == .Input,
+		a,
+		focused,
+		session,
+		input_text,
+		input_all,
+		session.input_first,
+		input_rows,
+		body_x,
+		input_y + input_header,
+		cw,
+		step,
+		fg,
+		panel,
+		accent,
+		active && section == .Input,
 	)
 
+	// Status strip under Input: logo + agent line. Not a navigable section.
 	shell.fill_rounded_rect(
-		&a.shell, panel_x, footer_y, panel_w, footer_h, max(input_radius - 2, 0),
-		shell.overlay_surface_color(header_bg, a.settings),
+		&a.shell,
+		panel_x,
+		footer_y,
+		panel_w,
+		footer_h,
+		max(input_radius - 2, 0),
+		shell.window_surface_color(header_bg, a.settings),
 	)
 	footer_x := body_x
 	if len(session.logo) > 0 {
-		shell.draw_asset_icon(&a.shell, session.logo, body_x, footer_y + (footer_h - step) * 0.5, step, fg)
+		shell.draw_asset_icon(
+			&a.shell,
+			session.logo,
+			body_x,
+			footer_y + (footer_h - step) * 0.5,
+			step,
+			fg,
+		)
 		footer_x += step + 6
 	}
 	footer_cols := max(int((panel_x + panel_w - ACP_PANEL_PAD - footer_x) / max(cw, 1)), 8)
@@ -183,7 +278,13 @@ draw_focused_acp :: proc(a: ^App, focused: ^model.Buffer) {
 	case session.client.permission.active:
 		footer_color = colors.warning
 	}
-	shell.draw_text(&a.shell, footer_x, footer_y + 4, clip_cols(acp_footer_text(a, session), footer_cols), footer_color)
+	shell.draw_text(
+		&a.shell,
+		footer_x,
+		footer_y + 4,
+		clip_cols(acp_footer_text(a, session), footer_cols),
+		footer_color,
+	)
 }
 
 @(private)
@@ -196,17 +297,30 @@ draw_acp_section_frame :: proc(
 	fg: shell.Color,
 	edge: shell.Color,
 ) {
-	shell.fill_rounded_rect(&a.shell, x, y, w, h, radius, shell.overlay_surface_color(panel, a.settings))
-	// The section holding focus gets an accent edge (`edge` is the border colour for the others).
-	if edge != border {
-		shell.fill_rect(&a.shell, x + 2, y, w - 4, 1, edge)
-		shell.fill_rect(&a.shell, x + 2, y + h - 1, w - 4, 1, edge)
-		shell.fill_rect(&a.shell, x, y + 2, 1, h - 4, edge)
-		shell.fill_rect(&a.shell, x + w - 1, y + 2, 1, h - 4, edge)
-	}
-	header_h := line_step(a) + 6
+	// Rounded border ring (Rust paint_panel_frame). Always stroke so corner_radius reads
+	// under mica; `edge` is accent when focused and the normal border otherwise.
+	bg := shell.window_surface_color(panel, a.settings)
+	ring := shell.window_surface_color(edge, a.settings)
+	shell.fill_rounded_rect(&a.shell, x, y, w, h, radius, ring)
 	shell.fill_rounded_rect(
-		&a.shell, x + 1, y + 1, w - 2, header_h, max(radius - 1, 0), shell.overlay_surface_color(header, a.settings),
+		&a.shell,
+		x + 1,
+		y + 1,
+		max(w - 2, 0),
+		max(h - 2, 0),
+		max(radius - 1, 0),
+		bg,
+	)
+	header_h := line_step(a) + 6
+	// Top-only rounding so the header band meets the body with a straight edge.
+	shell.fill_top_rounded_rect(
+		&a.shell,
+		x + 1,
+		y + 1,
+		max(w - 2, 0),
+		header_h,
+		max(radius - 1, 0),
+		shell.window_surface_color(header, a.settings),
 	)
 	shell.fill_rect(&a.shell, x + 4, y + header_h, w - 8, 1, border)
 	shell.draw_text(&a.shell, x + 12, y + 4, title, fg)
@@ -224,6 +338,7 @@ draw_acp_read_row :: proc(
 	sel_lo, sel_hi, caret: int,
 ) {
 	text := layout.text
+	line := text[row.start:row.end]
 	if sel_hi > sel_lo {
 		lo := max(sel_lo, row.start)
 		hi := min(sel_hi, row.end)
@@ -234,18 +349,25 @@ draw_acp_read_row :: proc(
 		}
 		if hi > lo || extra > 0 {
 			lo = min(lo, row.end)
-			skipped := utf8.rune_count_in_string(text[row.start:lo])
-			cells := utf8.rune_count_in_string(text[lo:max(hi, lo)]) + extra
-			shell.fill_rect(&a.shell, x + f32(skipped) * cw, y - 1, f32(cells) * cw, step + 2, sel_color)
+			skipped := byte_col_to_display(line, lo - row.start)
+			cells := byte_col_to_display(line, max(hi, lo) - row.start) - skipped + extra
+			shell.fill_rect(
+				&a.shell,
+				x + f32(skipped) * cw,
+				y - 1,
+				f32(cells) * cw,
+				step + 2,
+				sel_color,
+			)
 		}
 	}
-	shell.draw_text(&a.shell, x, y, text[row.start:row.end], color)
+	// Same tab/control expansion as a normal Buffer line (raw `\t` is tofu in the atlas).
+	draw_plain_line(a, line, x, y, color)
 	if caret >= row.start && (caret < row.end || (row.start == row.end && caret == row.start)) {
-		col := utf8.rune_count_in_string(text[row.start:caret])
-		ch := " "
-		if caret < row.end {
-			_, size := utf8.decode_rune_in_string(text[caret:])
-			ch = text[caret:caret + size]
+		col := byte_col_to_display(line, caret - row.start)
+		ch := display_char_at_byte(line, caret - row.start, context.temp_allocator)
+		if len(ch) == 0 {
+			ch = " "
 		}
 		draw_caret(a, x + f32(col) * cw, y, ch)
 	}
@@ -282,49 +404,60 @@ draw_acp_plan :: proc(
 			break
 		}
 		draw_acp_read_row(
-			a, layout, layout.rows[first + i], x, y + f32(i) * step, cw, step, color, sel_color, sel_lo, sel_hi, caret,
+			a,
+			layout,
+			layout.rows[first + i],
+			x,
+			y + f32(i) * step,
+			cw,
+			step,
+			color,
+			sel_color,
+			sel_lo,
+			sel_hi,
+			caret,
 		)
 	}
 }
 
-// One frame of the spinner shown beside a running tool call (Rust `SPINNER_FRAMES`).
 @(private)
 acp_spinner :: proc() -> string {
-	frames := [6]string{"◜", "◠", "◝", "◞", "◡", "◟"}
-	return frames[int((shell.ticks_ms() / 120) % len(frames))]
+	return editor.acp_spinner_frame()
 }
 
-// Status glyph for a tool-call row (Rust `acp_status_segments`): icons, never `[completed]` text.
-@(private)
-acp_tool_status_icon :: proc(status: string, colors: Acp_Colors) -> (icon: string, color: shell.Color) {
-	switch status {
-	case "completed":
-		return nfs.FA_CHECK, colors.success
-	case "failed", "error":
-		return nfs.COD_ERROR, colors.error_c
-	case "in_progress":
-		return acp_spinner(), colors.accent
-	case "pending":
-		return nfs.DEV_CIRCLECI, colors.muted
-	}
-	return nfs.COD_WARNING, colors.warning
-}
-
-// Color of a diff row from the first character of its line (`+` added, `-` removed, `@` hunk).
+// Color of a diff row from the first non-space marker (`+` added, `-` removed, `@` hunk).
+// Nest pad spaces (Rust `ACP_TOOL_NEST_PAD`) sit before the marker.
 @(private)
 acp_diff_color :: proc(text: string, row: editor.Acp_Row, colors: Acp_Colors) -> shell.Color {
-	line := strings.last_index_byte(text[:row.start], '\n') + 1
-	if line < len(text) {
-		switch text[line] {
+	line := text[row.start:row.end]
+	for i in 0 ..< len(line) {
+		switch line[i] {
+		case ' ', '\t':
+			continue
 		case '+':
 			return colors.success
 		case '-':
 			return colors.error_c
 		case '@':
 			return colors.accent
+		case:
+			return colors.muted
 		}
 	}
 	return colors.muted
+}
+
+@(private)
+acp_tool_status_fill :: proc(status: string, colors: Acp_Colors) -> shell.Color {
+	switch status {
+	case "in_progress":
+		return blend_color(colors.panel, colors.accent, 0.22)
+	case "completed":
+		return blend_color(colors.panel, colors.success, 0.18)
+	case "failed", "error":
+		return blend_color(colors.panel, colors.error_c, 0.18)
+	}
+	return blend_color(colors.panel, colors.muted, 0.12)
 }
 
 // The Output section: transcript blocks from the shared layout (so painted rows and the section
@@ -386,41 +519,86 @@ draw_acp_output :: proc(
 		color := colors.fg
 		text_x := editor.acp_block_text_x(&session.geom, block.kind)
 		bubble_h := f32(block.row_count) * step
+		tool_status := ""
+		if block.item >= 0 && block.item < len(client.items) {
+			tool_status = client.items[block.item].status
+			if len(tool_status) == 0 {
+				tool_status = "pending"
+			}
+		}
 		switch block.kind {
 		case .User:
 			fill := blend_color(colors.panel, colors.accent, 0.24)
 			shell.fill_rounded_rect(
-				&a.shell, text_x - 6, top, bubble_w + 12, bubble_h, min(radius, 18),
+				&a.shell,
+				text_x - 6,
+				top,
+				bubble_w + 12,
+				bubble_h,
+				min(radius, 18),
 				shell.overlay_surface_color(fill, a.settings),
 			)
 			color = colors.accent
 		case .Agent:
 			fill := blend_color(colors.panel, colors.muted, 0.16)
 			shell.fill_rounded_rect(
-				&a.shell, x - 6, top, bubble_w + 12, bubble_h, min(radius, 18),
+				&a.shell,
+				x - 6,
+				top,
+				bubble_w + 12,
+				bubble_h,
+				min(radius, 18),
 				shell.overlay_surface_color(fill, a.settings),
 			)
 		case .Subagent_Body:
 			fill := blend_color(colors.panel, colors.accent, 0.08)
 			shell.fill_rounded_rect(
-				&a.shell, x - 6, top, bubble_w + 12, bubble_h, min(radius, 18),
+				&a.shell,
+				x - 6,
+				top,
+				bubble_w + 12,
+				bubble_h,
+				min(radius, 18),
 				shell.overlay_surface_color(fill, a.settings),
 			)
 		case .Subagent:
 			fill := blend_color(colors.panel, colors.accent, 0.14)
 			shell.fill_rounded_rect(
-				&a.shell, x - 6, top - 1, w + 12, bubble_h + 2, min(radius, 8),
+				&a.shell,
+				x - 6,
+				top - 1,
+				w + 12,
+				bubble_h + 2,
+				min(radius, 8),
 				shell.overlay_surface_color(fill, a.settings),
 			)
 			if block.item == client.selected_subagent {
 				shell.fill_rect(&a.shell, x - 6, top - 1, 3, bubble_h + 2, colors.accent)
 			}
 			color = colors.accent
-		case .Notice, .Tool_Body:
+		case .Tool:
+			// Rust `with_row_fill`: status wash behind the tool title row.
+			shell.fill_rounded_rect(
+				&a.shell,
+				x - 4,
+				top - 1,
+				w + 8,
+				step + 2,
+				min(radius, 8),
+				shell.overlay_surface_color(acp_tool_status_fill(tool_status, colors), a.settings),
+			)
+			if tool_status == "completed" {
+				color = colors.muted
+			}
+		case .Tool_Body, .Tool_Diff:
+			color = colors.muted
+			// Rust gutter bar for nested tool content / diff.
+			shell.fill_rect(&a.shell, x + 2, top, 2, bubble_h, colors.muted)
+		case .Notice:
 			color = colors.muted
 		case .Permission:
 			color = colors.warning
-		case .Tool, .Tool_Diff, .Plain:
+		case .Plain:
 		}
 		for row_index in 0 ..< block.row_count {
 			row := layout.rows[block.row_first + row_index]
@@ -429,17 +607,19 @@ draw_acp_output :: proc(
 				row_color = acp_diff_color(layout.text, row, colors)
 			}
 			draw_acp_read_row(
-				a, layout, row, text_x, top + f32(row_index) * step, cw, step, row_color, sel_color, sel_lo, sel_hi, caret,
+				a,
+				layout,
+				row,
+				text_x,
+				top + f32(row_index) * step,
+				cw,
+				step,
+				row_color,
+				sel_color,
+				sel_lo,
+				sel_hi,
+				caret,
 			)
-		}
-		if block.kind == .Tool && block.item >= 0 && block.item < len(client.items) {
-			status := client.items[block.item].status
-			if len(status) == 0 {
-				status = "pending"
-			}
-			icon, status_c := acp_tool_status_icon(status, colors)
-			r, _ := utf8.decode_rune_in_string(icon)
-			shell.draw_cell_glyph(&a.shell, x + w - cw, top, r, status_c)
 		}
 	}
 }
@@ -477,7 +657,20 @@ draw_acp_input_body :: proc(
 		if first + i >= len(rows) {
 			break
 		}
-		draw_acp_read_row(a, layout, rows[first + i], x, y + f32(i) * step, cw, step, color, sel_color, sel_lo, sel_hi, -1)
+		draw_acp_read_row(
+			a,
+			layout,
+			rows[first + i],
+			x,
+			y + f32(i) * step,
+			cw,
+			step,
+			color,
+			sel_color,
+			sel_lo,
+			sel_hi,
+			-1,
+		)
 	}
 	if !draw_caret_here {
 		return
@@ -491,13 +684,12 @@ draw_acp_input_body :: proc(
 		return
 	}
 	row := rows[row_index]
-	col := utf8.rune_count_in_string(text[row.start:min(rel, len(text))])
-	ch := " "
-	if rel < len(text) {
-		r, size := utf8.decode_rune_in_string(text[rel:])
-		if size > 0 && r >= 0x20 && r != 0x7f && r != utf8.RUNE_ERROR {
-			ch = text[rel:rel + size]
-		}
+	line := text[row.start:row.end]
+	rel_in_row := clamp(rel - row.start, 0, len(line))
+	col := byte_col_to_display(line, rel_in_row)
+	ch := display_char_at_byte(line, rel_in_row, context.temp_allocator)
+	if len(ch) == 0 {
+		ch = " "
 	}
 	draw_caret(a, x + f32(col) * cw, y + f32(row_index - first) * step, ch)
 }
@@ -540,7 +732,11 @@ acp_output_title :: proc(client: ^acp_client.Session) -> string {
 		for i := len(client.items) - 1; i >= 0; i -= 1 {
 			item := &client.items[i]
 			if item.kind == .Tool && item.status == "in_progress" {
-				return fmt.tprintf("Output · running %s %s", item.title if len(item.title) > 0 else "tool", acp_spinner())
+				return fmt.tprintf(
+					"Output · running %s %s",
+					item.title if len(item.title) > 0 else "tool",
+					acp_spinner(),
+				)
 			}
 		}
 		return "Output · working"
@@ -556,13 +752,13 @@ acp_output_title :: proc(client: ^acp_client.Session) -> string {
 acp_input_title :: proc(client: ^acp_client.Session) -> string {
 	switch client.state {
 	case .Working:
-		return "Input · ctrl+enter send · space a c cancels"
+		return "Input · ctrl+(enter)(c) send · space a c cancels"
 	case .Connecting:
 		return "Input · waiting for agent"
 	case .Failed:
 		return "Input · agent failed"
 	case .Ready:
-		return "Input · ctrl+enter sends"
+		return "Input · ctrl+(enter)(c) sends"
 	}
 	return "Input"
 }

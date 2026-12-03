@@ -1,6 +1,6 @@
 package lang
 
-import "user:sdk"
+import "../sdk"
 
 ELIXIR_HIGHLIGHT_QUERY :: #load("../../assets/grammars/queries/elixir/highlights.scm", cstring)
 

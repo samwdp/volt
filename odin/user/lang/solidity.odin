@@ -1,6 +1,6 @@
 package lang
 
-import "user:sdk"
+import "../sdk"
 
 SOLIDITY_HIGHLIGHT_QUERY :: #load("../../assets/grammars/queries/solidity/highlights.scm", cstring)
 

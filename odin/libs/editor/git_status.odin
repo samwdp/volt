@@ -152,6 +152,12 @@ Git_Op_Then :: enum u8 {
 	Refresh,
 	// `merge --squash` and `merge --no-commit --edit`: open the commit message next.
 	Open_Commit,
+	// `git init` after "+ Create New": open the new directory as a Project Workspace.
+	Open_Workspace,
+	// `git worktree remove`: refresh status and rescan discovered projects.
+	Rescan_Projects,
+	// Dashboard "+ new worktree": after streamed `fetch --prune`, open the branch picker.
+	Open_Worktree_Branches,
 }
 
 Git_State :: struct {
@@ -189,8 +195,13 @@ Git_State :: struct {
 	op:               Owned_Process_Id,
 	op_alive:         bool,
 	op_then:          Git_Op_Then,
+	// Owned path/name for `Open_Workspace` after a successful streamed op.
+	op_open_path:     string,
+	op_open_name:     string,
 	// Ref picker (branches or commits) and what selecting a row does.
 	ref_action:       Git_Ref_Action,
+	// Non-zero while `+ new worktree` oil flow owns the branch picker (oil Directory Buffer id).
+	worktree_oil_buffer: model.Buffer_Id,
 	// First ctrl+c of the commit buffer's ctrl+c ctrl+c / ctrl+c ctrl+k.
 	ctrl_c_pending:   bool,
 	// Git editor bridge: request directory (owned) and the file git is waiting on (owned).
@@ -536,7 +547,7 @@ git_render_status :: proc(e: ^Editor, b: ^model.Buffer) {
 		start := strings.builder_len(text^)
 		strings.write_string(text, seg.text)
 		if len(seg.token) > 0 && len(seg.text) > 0 {
-			append(&b.highlights, model.Highlight_Span{start, strings.builder_len(text^), seg.token})
+			append(&b.highlights, model.Highlight_Span{start = start, end = strings.builder_len(text^), token = seg.token})
 		}
 	}
 	for &section, i in e.git.sections {

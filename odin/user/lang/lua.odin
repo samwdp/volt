@@ -1,6 +1,6 @@
 package lang
 
-import "user:sdk"
+import "../sdk"
 
 LUA_HIGHLIGHT_QUERY :: #load("../../assets/grammars/queries/lua/highlights.scm", cstring)
 

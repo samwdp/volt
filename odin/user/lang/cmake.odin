@@ -1,6 +1,6 @@
 package lang
 
-import "user:sdk"
+import "../sdk"
 
 CMAKE_HIGHLIGHT_QUERY :: #load("../../assets/grammars/queries/cmake/highlights.scm", cstring)
 

@@ -9,6 +9,7 @@ import "core:fmt"
 import "core:path/filepath"
 import "core:slice"
 import "core:strings"
+import "core:time"
 import "clients:jsonrpc"
 import "libs:process"
 
@@ -51,6 +52,14 @@ Completion :: struct {
 	has_edit:      bool,
 	edit_start:    int,
 	edit_end:      int,
+	// Owned raw CompletionItem JSON when resolve may fill docs/edits; empty if unused.
+	raw:           string,
+}
+
+// One `workspace/configuration` section this session answers with (owned JSON object text).
+Workspace_Config :: struct {
+	section: string,
+	json:    string,
 }
 
 // Why a completion request was sent (LSP CompletionTriggerKind).
@@ -85,6 +94,37 @@ Document :: struct {
 	version:     int,
 	// didOpen sent (it waits for the initialize answer).
 	opened:      bool,
+	// Bumps on every pull-diagnostic request for this document; stale answers are dropped.
+	diag_pull_seq: int,
+	// Needs a pull after didChange; drained by `flush_scheduled_diagnostics` (debounced).
+	diag_dirty: bool,
+}
+
+// Dynamic `textDocument/diagnostic` registration from `client/registerCapability` (Roslyn).
+Diagnostic_Registration :: struct {
+	// Owned. Registration id from the server.
+	id:         string,
+	// Owned. Optional provider identifier sent back on pull; empty omits the field.
+	identifier: string,
+}
+
+// One in-flight `textDocument/diagnostic` request belonging to a pull group.
+Pending_Diag_Request :: struct {
+	request_id: int,
+	seq:        int,
+	// Owned. Document uri the answer updates.
+	uri:        string,
+}
+
+// Merges answers from every registered diagnostic provider for one document pull.
+Diagnostic_Pull_Group :: struct {
+	seq:       int,
+	// Owned.
+	uri:       string,
+	remaining: int,
+	items:     [dynamic]Diagnostic,
+	// True when any provider returned a full report (not `kind: unchanged`).
+	replaced:  bool,
 }
 
 Session :: struct {
@@ -102,7 +142,22 @@ Session :: struct {
 	initialized:       bool,
 	// Server accepted UTF-8 positions; otherwise columns are UTF-16 code units (the LSP default).
 	utf8_positions:    bool,
+	// `textDocumentSync.change == 2` (Incremental). Otherwise didChange sends full text only.
+	incremental_sync:  bool,
+	// `textDocumentSync.save.includeText` — didSave must carry the saved content (LSP 3.17).
+	save_include_text: bool,
+	// From initialize capabilities (true / options object both count as supported).
+	document_formatting:       bool,
+	document_range_formatting: bool,
 	documents:         [dynamic]Document,
+	// Dynamic pull-diagnostic providers (Roslyn); empty means push-only / not registered yet.
+	diagnostic_registrations: [dynamic]Diagnostic_Registration,
+	// Set by registerCapability / diagnostic/refresh / projectInitializationComplete.
+	diagnostic_refresh_requested: bool,
+	// Unix-ms deadline for debounced dirty-doc pulls; 0 when idle.
+	diag_pull_due_ms: i64,
+	pending_diag_requests: [dynamic]Pending_Diag_Request,
+	pending_diag_groups:   [dynamic]Diagnostic_Pull_Group,
 	// Every published diagnostic, across documents.
 	diagnostics:       [dynamic]Diagnostic,
 	diagnostics_seq:   int,
@@ -125,6 +180,10 @@ Session :: struct {
 	signature_seq:     int,
 	// Server errors and showMessage warnings for the editor to surface; drained by the caller.
 	messages:          [dynamic]string,
+	// Active `$/progress` tracks keyed by token (begin/report until end).
+	progress_tracks:   [dynamic]Progress_Track,
+	// Queued work-done progress updates for the editor toast stack; drained by the caller.
+	progress_notifications: [dynamic]Progress_Notification,
 	// The server's stderr plus its logMessage/showMessage text, newest last (`lsp.log`); the
 	// oldest half is dropped past LOG_MAX bytes.
 	log:               [dynamic]u8,
@@ -134,6 +193,19 @@ Session :: struct {
 	responses:         [dynamic]Generic_Response,
 	// `workspace/applyEdit` requests from the server, waiting for the editor.
 	apply_edits:       [dynamic]Server_Apply_Edit,
+	// Sections answered on `workspace/configuration` (clangd fallback still applies when empty).
+	workspace_configs: [dynamic]Workspace_Config,
+	// External / showDocument / inline completion (see lsp_external.odin).
+	external_id:       int,
+	external_uri:      string,
+	external_source:   string,
+	external_ready:    bool,
+	show_documents:    [dynamic]Show_Document,
+	inline_completion_id:      int,
+	inline_completion_text:    string,
+	inline_completion_command: string,
+	inline_completion_ready:   bool,
+	completion_resolve_id:     int,
 	root_uri:          string,
 	allocator:         runtime.Allocator,
 }
@@ -147,6 +219,7 @@ start :: proc(
 	root: string,
 	workspace: process.Workspace_Tag,
 	allocator := context.allocator,
+	init_options := "",
 ) -> (
 	session: Session,
 	ok: bool,
@@ -161,15 +234,22 @@ start :: proc(
 		allocator = allocator,
 	}
 	session.documents.allocator = allocator
+	session.diagnostic_registrations.allocator = allocator
+	session.pending_diag_requests.allocator = allocator
+	session.pending_diag_groups.allocator = allocator
 	session.diagnostics.allocator = allocator
 	session.completions.allocator = allocator
 	session.locations.allocator = allocator
 	session.messages.allocator = allocator
+	session.progress_tracks.allocator = allocator
+	session.progress_notifications.allocator = allocator
 	session.log.allocator = allocator
 	session.generic_ids.allocator = allocator
 	session.responses.allocator = allocator
 	session.apply_edits.allocator = allocator
 	session.completion_triggers.allocator = allocator
+	session.workspace_configs.allocator = allocator
+	session.show_documents.allocator = allocator
 	jsonrpc.init(&session.rpc, allocator)
 	session.root_uri = path_to_uri(root, allocator)
 
@@ -184,6 +264,10 @@ start :: proc(
 	jsonrpc.write_quoted(&b, filepath.base(root))
 	strings.write_string(&b, `}],"capabilities":`)
 	strings.write_string(&b, CLIENT_CAPABILITIES)
+	if len(init_options) > 0 {
+		strings.write_string(&b, `,"initializationOptions":`)
+		strings.write_string(&b, init_options)
+	}
 	strings.write_string(&b, `}`)
 	session.initialize_id = send_request(&session, "initialize", strings.to_string(b))
 	if session.initialize_id == 0 {
@@ -194,7 +278,10 @@ start :: proc(
 }
 
 @(private)
-CLIENT_CAPABILITIES :: `{"general":{"positionEncodings":["utf-8","utf-16"]},"workspace":{"configuration":true,"workspaceFolders":true,"applyEdit":true,"workspaceEdit":{"documentChanges":true},"symbol":{}},"window":{"workDoneProgress":false},"textDocument":{"synchronization":{"didSave":true,"dynamicRegistration":false},"publishDiagnostics":{"relatedInformation":false},"completion":{"completionItem":{"snippetSupport":false}},"hover":{"contentFormat":["markdown","plaintext"]},"definition":{"linkSupport":true},"implementation":{"linkSupport":true},"references":{},"rename":{"prepareSupport":false},"formatting":{},"rangeFormatting":{},"documentSymbol":{"hierarchicalDocumentSymbolSupport":true},"codeAction":{"codeActionLiteralSupport":{"codeActionKind":{"valueSet":["","quickfix","refactor","refactor.extract","refactor.inline","refactor.rewrite","source","source.organizeImports","source.fixAll"]}},"resolveSupport":{"properties":["edit"]},"dataSupport":true}}}`
+// Advertises pull diagnostics, snippets, resolve, watched-files (static only — Volt pushes
+// changes itself), showDocument, and inlineCompletion. `didChangeWatchedFiles.dynamicRegistration`
+// stays false on purpose: claiming it without installing watchers made Roslyn skip its own.
+CLIENT_CAPABILITIES :: `{"general":{"positionEncodings":["utf-8","utf-16"]},"workspace":{"configuration":true,"workspaceFolders":true,"applyEdit":true,"workspaceEdit":{"documentChanges":true},"symbol":{},"didChangeWatchedFiles":{"dynamicRegistration":false,"relativePatternSupport":true}},"window":{"workDoneProgress":true,"showDocument":{"support":true}},"textDocument":{"synchronization":{"didSave":true,"dynamicRegistration":false},"publishDiagnostics":{"relatedInformation":false},"diagnostic":{"dynamicRegistration":true,"relatedDocumentSupport":false},"completion":{"completionItem":{"snippetSupport":true,"documentationFormat":["markdown","plaintext"],"resolveSupport":{"properties":["documentation","detail","additionalTextEdits"]}}},"inlineCompletion":{"dynamicRegistration":false},"hover":{"contentFormat":["markdown","plaintext"]},"signatureHelp":{"signatureInformation":{"documentationFormat":["markdown","plaintext"],"parameterInformation":{"labelOffsetSupport":true},"activeParameterSupport":true}},"definition":{"linkSupport":true},"implementation":{"linkSupport":true},"references":{},"rename":{"prepareSupport":false},"formatting":{},"rangeFormatting":{},"documentSymbol":{"hierarchicalDocumentSymbolSupport":true},"codeAction":{"codeActionLiteralSupport":{"codeActionKind":{"valueSet":["","quickfix","refactor","refactor.extract","refactor.inline","refactor.rewrite","source","source.organizeImports","source.fixAll"]}},"resolveSupport":{"properties":["edit"]},"dataSupport":true}}}`
 
 destroy :: proc(session: ^Session) {
 	if session == nil {
@@ -217,17 +304,80 @@ destroy :: proc(session: ^Session) {
 	clear_completions(session)
 	clear_locations(session)
 	clear_messages(session)
+	clear_progress_notifications(session)
+	clear_progress_tracks(session)
+	clear_diagnostic_registrations(session)
+	clear_pending_diag_pulls(session)
+	clear_workspace_configs(session)
+	for item in session.show_documents {
+		delete(item.url, session.allocator)
+	}
+	clear(&session.show_documents)
+	delete(session.diagnostic_registrations)
+	delete(session.pending_diag_requests)
+	delete(session.pending_diag_groups)
 	delete(session.diagnostics)
 	delete(session.completions)
 	delete(session.locations)
 	delete(session.messages)
+	delete(session.progress_tracks)
+	delete(session.progress_notifications)
+	delete(session.workspace_configs)
+	delete(session.show_documents)
 	destroy_generic(session)
 	delete(session.completion_triggers)
 	delete(session.hover, session.allocator)
 	delete(session.signature, session.allocator)
+	delete(session.external_uri, session.allocator)
+	delete(session.external_source, session.allocator)
+	delete(session.inline_completion_text, session.allocator)
+	delete(session.inline_completion_command, session.allocator)
 	delete(session.root_uri, session.allocator)
 	jsonrpc.destroy(&session.rpc)
 	session^ = {}
+}
+
+// Replaces or adds the JSON object answered for `section` on `workspace/configuration`.
+set_workspace_config :: proc(session: ^Session, section, json_object: string) {
+	if session == nil || len(section) == 0 {
+		return
+	}
+	for &entry in session.workspace_configs {
+		if entry.section == section {
+			delete(entry.json, session.allocator)
+			entry.json = strings.clone(json_object if len(json_object) > 0 else "null", session.allocator)
+			return
+		}
+	}
+	append(
+		&session.workspace_configs,
+		Workspace_Config {
+			section = strings.clone(section, session.allocator),
+			json = strings.clone(json_object if len(json_object) > 0 else "null", session.allocator),
+		},
+	)
+}
+
+@(private)
+clear_workspace_configs :: proc(session: ^Session) {
+	for entry in session.workspace_configs {
+		delete(entry.section, session.allocator)
+		delete(entry.json, session.allocator)
+	}
+	clear(&session.workspace_configs)
+}
+
+@(private)
+workspace_config_json :: proc(session: ^Session, section: string) -> string {
+	if len(section) == 0 {
+		return ""
+	}
+	for entry in session.workspace_configs {
+		if entry.section == section || strings.has_prefix(section, strings.concatenate({entry.section, "."}, context.temp_allocator)) {
+			return entry.json
+		}
+	}
+	return ""
 }
 
 running :: proc(session: ^Session) -> bool {
@@ -291,7 +441,9 @@ open_document :: proc(session: ^Session, path, language_id, text: string) -> boo
 	return true
 }
 
-// Full-text didChange when `text` differs from the server's copy.
+// didChange when `text` differs from the server's copy. Full-document replace (Incremental =
+// whole-range; Full = bare text) so a missed send cannot poison later edits. Send succeeds
+// before local text/version advance.
 change_document :: proc(session: ^Session, path, text: string) -> bool {
 	doc := find_document(session, path)
 	if doc == nil {
@@ -300,20 +452,27 @@ change_document :: proc(session: ^Session, path, text: string) -> bool {
 	if text == doc.text {
 		return true
 	}
-	delete(doc.text, session.allocator)
-	doc.text = strings.clone(text, session.allocator)
-	doc.version += 1
 	if !doc.opened {
 		// didOpen (sent after initialize) carries the latest text.
+		delete(doc.text, session.allocator)
+		doc.text = strings.clone(text, session.allocator)
 		return true
 	}
+	next_version := doc.version + 1
+	changes := content_change_json(session, doc.text, text)
 	b := strings.builder_make(context.temp_allocator)
 	strings.write_string(&b, `{"textDocument":{"uri":`)
 	jsonrpc.write_quoted(&b, doc.uri)
-	fmt.sbprintf(&b, `,"version":%d}},"contentChanges":[{{"text":`, doc.version)
-	jsonrpc.write_quoted(&b, doc.text)
-	strings.write_string(&b, `}]}`)
-	return send_notification(session, "textDocument/didChange", strings.to_string(b))
+	fmt.sbprintf(&b, `,"version":%d},"contentChanges":%s}`, next_version, changes)
+	if !send_notification(session, "textDocument/didChange", strings.to_string(b)) {
+		return false
+	}
+	delete(doc.text, session.allocator)
+	doc.text = strings.clone(text, session.allocator)
+	doc.version = next_version
+	// Debounced pull — per-keystroke `textDocument/diagnostic` exits Roslyn on real solutions.
+	schedule_document_diagnostics(session, path)
+	return true
 }
 
 save_document :: proc(session: ^Session, path: string) -> bool {
@@ -321,7 +480,24 @@ save_document :: proc(session: ^Session, path: string) -> bool {
 	if doc == nil || !doc.opened {
 		return false
 	}
-	return send_notification(session, "textDocument/didSave", text_document_params(doc.uri))
+	params: string
+	if session.save_include_text {
+		b := strings.builder_make(context.temp_allocator)
+		strings.write_string(&b, `{"textDocument":{"uri":`)
+		jsonrpc.write_quoted(&b, doc.uri)
+		strings.write_string(&b, `},"text":`)
+		jsonrpc.write_quoted(&b, doc.text)
+		strings.write_string(&b, `}`)
+		params = strings.to_string(b)
+	} else {
+		params = text_document_params(doc.uri)
+	}
+	if !send_notification(session, "textDocument/didSave", params) {
+		return false
+	}
+	doc.diag_dirty = false
+	request_document_diagnostics(session, path)
+	return true
 }
 
 close_document :: proc(session: ^Session, path: string) {
@@ -336,6 +512,118 @@ close_document :: proc(session: ^Session, path: string) {
 		delete_document(session, &doc)
 		ordered_remove(&session.documents, i)
 		return
+	}
+}
+
+// Pulls `textDocument/diagnostic` for every registered provider on `path` (no-op until Roslyn
+// registers pull diagnostics). Answers merge into `session.diagnostics` for that uri.
+request_document_diagnostics :: proc(session: ^Session, path: string) -> bool {
+	if !ready(session) || len(session.diagnostic_registrations) == 0 {
+		return false
+	}
+	doc := find_document(session, path)
+	if doc == nil || !doc.opened {
+		return false
+	}
+	doc.diag_pull_seq += 1
+	seq := doc.diag_pull_seq
+	group := Diagnostic_Pull_Group {
+		seq = seq,
+		uri = strings.clone(doc.uri, session.allocator),
+	}
+	group.items.allocator = session.allocator
+	append(&session.pending_diag_groups, group)
+	group_index := len(session.pending_diag_groups) - 1
+	for reg in session.diagnostic_registrations {
+		b := strings.builder_make(context.temp_allocator)
+		strings.write_string(&b, `{"textDocument":{"uri":`)
+		jsonrpc.write_quoted(&b, doc.uri)
+		strings.write_string(&b, `}`)
+		if len(reg.identifier) > 0 {
+			strings.write_string(&b, `,"identifier":`)
+			jsonrpc.write_quoted(&b, reg.identifier)
+		}
+		strings.write_string(&b, `}`)
+		id := send_request(session, "textDocument/diagnostic", strings.to_string(b))
+		if id == 0 {
+			continue
+		}
+		append(
+			&session.pending_diag_requests,
+			Pending_Diag_Request {
+				request_id = id,
+				seq = seq,
+				uri = strings.clone(doc.uri, session.allocator),
+			},
+		)
+		session.pending_diag_groups[group_index].remaining += 1
+	}
+	if session.pending_diag_groups[group_index].remaining == 0 {
+		delete_diag_pull_group(session, &session.pending_diag_groups[group_index])
+		ordered_remove(&session.pending_diag_groups, group_index)
+		return false
+	}
+	return true
+}
+
+DIAG_PULL_DEBOUNCE_MS :: i64(250)
+
+@(private)
+now_ms :: proc() -> i64 {
+	return time.to_unix_nanoseconds(time.now()) / 1_000_000
+}
+
+// Marks `path` dirty and (re)arms the debounce timer. No-op until pull providers exist.
+schedule_document_diagnostics :: proc(session: ^Session, path: string) {
+	if session == nil || len(session.diagnostic_registrations) == 0 {
+		return
+	}
+	doc := find_document(session, path)
+	if doc == nil || !doc.opened {
+		return
+	}
+	doc.diag_dirty = true
+	session.diag_pull_due_ms = now_ms() + DIAG_PULL_DEBOUNCE_MS
+}
+
+// Pulls every dirty document once the debounce deadline passes.
+flush_scheduled_diagnostics :: proc(session: ^Session) {
+	if session == nil || session.diag_pull_due_ms == 0 {
+		return
+	}
+	if now_ms() < session.diag_pull_due_ms {
+		return
+	}
+	session.diag_pull_due_ms = 0
+	if len(session.diagnostic_registrations) == 0 {
+		return
+	}
+	for &doc in session.documents {
+		if !doc.diag_dirty || !doc.opened {
+			continue
+		}
+		doc.diag_dirty = false
+		request_document_diagnostics(session, uri_to_path(doc.uri, context.temp_allocator))
+	}
+}
+
+// Drains `diagnostic_refresh_requested` and pulls every open document (after capability
+// registration or Roslyn project init).
+refresh_pull_diagnostics_if_needed :: proc(session: ^Session) {
+	flush_scheduled_diagnostics(session)
+	if session == nil || !session.diagnostic_refresh_requested {
+		return
+	}
+	session.diagnostic_refresh_requested = false
+	session.diag_pull_due_ms = 0
+	if len(session.diagnostic_registrations) == 0 {
+		return
+	}
+	for &doc in session.documents {
+		doc.diag_dirty = false
+		if doc.opened {
+			request_document_diagnostics(session, uri_to_path(doc.uri, context.temp_allocator))
+		}
 	}
 }
 
@@ -600,6 +888,9 @@ send_did_open :: proc(session: ^Session, doc: ^Document) -> bool {
 	jsonrpc.write_quoted(&b, doc.text)
 	strings.write_string(&b, `}}`)
 	doc.opened = send_notification(session, "textDocument/didOpen", strings.to_string(b))
+	if doc.opened {
+		request_document_diagnostics(session, uri_to_path(doc.uri, context.temp_allocator))
+	}
 	return doc.opened
 }
 
@@ -717,6 +1008,18 @@ handle_body :: proc(session: ^Session, body: string) {
 	case session.signature_id:
 		read_signature_help(session, value)
 	case:
+		if take_pending_diag_response(session, id, value) {
+			return
+		}
+		if handle_external_response(session, id, value) {
+			return
+		}
+		if handle_inline_completion_response(session, id, value) {
+			return
+		}
+		if handle_completion_resolve_response(session, id, value) {
+			return
+		}
 		store_generic_response(session, id, body)
 	}
 }
@@ -729,6 +1032,10 @@ on_initialized :: proc(session: ^Session, value: json.Value) {
 	}
 	session.initialized = true
 	session.utf8_positions = json_string(value, "result", "capabilities", "positionEncoding") == "utf-8"
+	session.incremental_sync = text_document_sync_is_incremental(value)
+	session.save_include_text = text_document_sync_save_include_text(value)
+	session.document_formatting = capability_enabled(value, "result", "capabilities", "documentFormattingProvider")
+	session.document_range_formatting = capability_enabled(value, "result", "capabilities", "documentRangeFormattingProvider")
 	if triggers, err := json.match(value, "result", "capabilities", "completionProvider", "triggerCharacters"); err == nil {
 		if arr, is_array := triggers.(json.Array); is_array {
 			for t in arr {
@@ -738,12 +1045,87 @@ on_initialized :: proc(session: ^Session, value: json.Value) {
 			}
 		}
 	}
+	// Static pull diagnostics (no registerCapability): seed one provider so we still pull.
+	if capability_enabled(value, "result", "capabilities", "diagnosticProvider") && len(session.diagnostic_registrations) == 0 {
+		identifier := json_string(value, "result", "capabilities", "diagnosticProvider", "identifier")
+		append(
+			&session.diagnostic_registrations,
+			Diagnostic_Registration {
+				id = strings.clone("static", session.allocator),
+				identifier = strings.clone(identifier, session.allocator),
+			},
+		)
+		session.diagnostic_refresh_requested = true
+	}
 	send_notification(session, "initialized", `{}`)
 	for &doc in session.documents {
 		if !doc.opened {
 			send_did_open(session, &doc)
 		}
 	}
+}
+
+// `textDocumentSync` may be a bare kind (1 Full / 2 Incremental) or `{change: kind, ...}`.
+@(private)
+text_document_sync_is_incremental :: proc(value: json.Value) -> bool {
+	sync, err := json.match(value, "result", "capabilities", "textDocumentSync")
+	if err != nil {
+		return false
+	}
+	#partial switch s in sync {
+	case json.Integer:
+		return int(s) == 2
+	case json.Float:
+		return int(s) == 2
+	case json.Object:
+		return json_int(sync, "change") == 2
+	}
+	return false
+}
+
+// True when `textDocumentSync.save` is `{includeText: true}` (LSP SaveOptions).
+@(private)
+text_document_sync_save_include_text :: proc(value: json.Value) -> bool {
+	sync, err := json.match(value, "result", "capabilities", "textDocumentSync")
+	if err != nil {
+		return false
+	}
+	if _, is_object := sync.(json.Object); !is_object {
+		return false
+	}
+	save, save_err := json.match(sync, "save")
+	if save_err != nil {
+		return false
+	}
+	if _, is_save_object := save.(json.Object); !is_save_object {
+		return false
+	}
+	flag, flag_err := json.match(save, "includeText")
+	if flag_err != nil {
+		return false
+	}
+	included, is_bool := flag.(json.Boolean)
+	return is_bool && bool(included)
+}
+
+// LSP capability flags are either `true` or an options object.
+@(private)
+capability_enabled :: proc(value: json.Value, path: ..string) -> bool {
+	args := make([]json.Match_Key_Variant, len(path), context.temp_allocator)
+	for key, i in path {
+		args[i] = key
+	}
+	cap, err := json.match(value, ..args)
+	if err != nil {
+		return false
+	}
+	if flag, is_bool := cap.(json.Boolean); is_bool {
+		return flag
+	}
+	if _, is_object := cap.(json.Object); is_object {
+		return true
+	}
+	return false
 }
 
 // Server→client requests must be answered or some servers stall (rust-analyzer waits on
@@ -766,21 +1148,37 @@ answer_server_request :: proc(session: ^Session, method: string, id: json.Value,
 		queue_apply_edit(session, id_json, value)
 		return
 	}
+	if method == "client/registerCapability" || method == "client/unregisterCapability" {
+		apply_diagnostic_capability_registration(session, method, value)
+	} else if method == "workspace/diagnostic/refresh" {
+		session.diagnostic_refresh_requested = true
+	} else if method == "window/showDocument" {
+		queue_show_document(session, value)
+		process.write(session.registry, session.process_id, jsonrpc.response(id_json, `{"success":true}`, context.temp_allocator))
+		return
+	}
 	result := "null"
 	if method == "workspace/configuration" {
-		count := 0
-		if items, err := json.match(value, "params", "items"); err == nil {
-			if arr, ok := items.(json.Array); ok {
-				count = len(arr)
-			}
-		}
+		// Prefer session configs; clangd keeps a built-in fallback so bare trees still analyze.
+		items_val, items_err := json.match(value, "params", "items")
 		b := strings.builder_make(context.temp_allocator)
 		strings.write_byte(&b, '[')
-		for i in 0 ..< count {
-			if i > 0 {
-				strings.write_byte(&b, ',')
+		if items_err == nil {
+			if arr, ok := items_val.(json.Array); ok {
+				for item, i in arr {
+					if i > 0 {
+						strings.write_byte(&b, ',')
+					}
+					section := json_string(item, "section")
+					if cfg := workspace_config_json(session, section); len(cfg) > 0 {
+						strings.write_string(&b, cfg)
+					} else if section == "clangd" || strings.has_prefix(section, "clangd.") {
+						strings.write_string(&b, `{"fallbackFlags":["-Wall"]}`)
+					} else {
+						strings.write_string(&b, "null")
+					}
+				}
 			}
-			strings.write_string(&b, "null")
 		}
 		strings.write_byte(&b, ']')
 		result = strings.to_string(b)
@@ -790,6 +1188,9 @@ answer_server_request :: proc(session: ^Session, method: string, id: json.Value,
 		jsonrpc.write_quoted(&b, session.root_uri)
 		strings.write_string(&b, `,"name":"root"}]`)
 		result = strings.to_string(b)
+	} else if method == "window/workDoneProgress/create" {
+		// rust-analyzer (and others) create tokens before `$/progress`; ACK with null.
+		result = "null"
 	}
 	process.write(session.registry, session.process_id, jsonrpc.response(id_json, result, context.temp_allocator))
 }
@@ -799,6 +1200,11 @@ handle_notification :: proc(session: ^Session, method: string, value: json.Value
 	switch method {
 	case "textDocument/publishDiagnostics":
 		read_diagnostics(session, value)
+	case "workspace/projectInitializationComplete":
+		// Roslyn: project system ready; pull diagnostics now that semantic analysis works.
+		session.diagnostic_refresh_requested = true
+	case "$/progress":
+		handle_progress_notification(session, value)
 	case "window/showMessage":
 		// 1 Error, 2 Warning; info/log chatter stays out of the editor log.
 		if kind := json_int(value, "params", "type"); kind == 1 || kind == 2 {
@@ -935,6 +1341,9 @@ clear_locations :: proc(session: ^Session) {
 	clear(&session.locations)
 }
 
+// Hard cap so a JSX `<` dump (thousands of tags) cannot freeze the UI cloning strings.
+MAX_COMPLETION_ITEMS :: 400
+
 @(private)
 read_completions :: proc(session: ^Session, root: json.Value) {
 	clear_completions(session)
@@ -967,7 +1376,14 @@ read_completions :: proc(session: ^Session, root: json.Value) {
 	case:
 		return
 	}
+	if len(items) > MAX_COMPLETION_ITEMS {
+		// Truncated client-side: treat as incomplete so typing can refresh a tighter list.
+		session.completions_incomplete = true
+	}
 	for item in items {
+		if len(session.completions) >= MAX_COMPLETION_ITEMS {
+			break
+		}
 		label := json_string(item, "label")
 		if len(label) == 0 {
 			continue
@@ -997,6 +1413,13 @@ read_completions :: proc(session: ^Session, root: json.Value) {
 		filter := json_string(item, "filterText")
 		sort_key := json_string(item, "sortText")
 		docs := completion_documentation(item, context.temp_allocator)
+		raw := ""
+		// Keep the item when the server may fill docs/edits on resolve (`data` present or docs empty).
+		if _, data_err := json.match(item, "data"); data_err == nil || len(docs) == 0 {
+			if data, marshal_err := json.marshal(item, allocator = context.temp_allocator); marshal_err == nil {
+				raw = string(data)
+			}
+		}
 		append(
 			&session.completions,
 			Completion {
@@ -1010,6 +1433,7 @@ read_completions :: proc(session: ^Session, root: json.Value) {
 				has_edit = has_edit,
 				edit_start = edit_start,
 				edit_end = edit_end,
+				raw = strings.clone(raw, session.allocator),
 			},
 		)
 	}
@@ -1136,6 +1560,222 @@ json_int :: proc(root: json.Value, keys: ..string) -> int {
 	return 0
 }
 
+@(private)
+apply_diagnostic_capability_registration :: proc(session: ^Session, method: string, root: json.Value) {
+	if method == "client/registerCapability" {
+		regs, err := json.match(root, "params", "registrations")
+		if err != nil {
+			return
+		}
+		arr, is_array := regs.(json.Array)
+		if !is_array {
+			return
+		}
+		changed := false
+		for item in arr {
+			if json_string(item, "method") != "textDocument/diagnostic" {
+				continue
+			}
+			id := json_string(item, "id")
+			if len(id) == 0 {
+				continue
+			}
+			identifier := json_string(item, "registerOptions", "identifier")
+			// Replace an existing id (re-register) instead of duplicating.
+			for &reg in session.diagnostic_registrations {
+				if reg.id == id {
+					delete(reg.identifier, session.allocator)
+					reg.identifier = strings.clone(identifier, session.allocator)
+					changed = true
+					id = ""
+					break
+				}
+			}
+			if len(id) == 0 {
+				continue
+			}
+			append(
+				&session.diagnostic_registrations,
+				Diagnostic_Registration {
+					id = strings.clone(id, session.allocator),
+					identifier = strings.clone(identifier, session.allocator),
+				},
+			)
+			changed = true
+		}
+		if changed {
+			session.diagnostic_refresh_requested = true
+		}
+		return
+	}
+	// Spec spelling is "unregisterations"; tolerate "unregistrations".
+	unregs, err := json.match(root, "params", "unregisterations")
+	if err != nil {
+		unregs, err = json.match(root, "params", "unregistrations")
+	}
+	if err != nil {
+		return
+	}
+	arr, is_array := unregs.(json.Array)
+	if !is_array {
+		return
+	}
+	changed := false
+	for item in arr {
+		id := json_string(item, "id")
+		if len(id) == 0 {
+			continue
+		}
+		for i := len(session.diagnostic_registrations) - 1; i >= 0; i -= 1 {
+			if session.diagnostic_registrations[i].id != id {
+				continue
+			}
+			delete(session.diagnostic_registrations[i].id, session.allocator)
+			delete(session.diagnostic_registrations[i].identifier, session.allocator)
+			ordered_remove(&session.diagnostic_registrations, i)
+			changed = true
+		}
+	}
+	if changed {
+		session.diagnostic_refresh_requested = true
+	}
+}
+
+@(private)
+take_pending_diag_response :: proc(session: ^Session, id: int, root: json.Value) -> bool {
+	pending_index := -1
+	for pending, i in session.pending_diag_requests {
+		if pending.request_id == id {
+			pending_index = i
+			break
+		}
+	}
+	if pending_index < 0 {
+		return false
+	}
+	pending := session.pending_diag_requests[pending_index]
+	ordered_remove(&session.pending_diag_requests, pending_index)
+
+	group_index := -1
+	for group, i in session.pending_diag_groups {
+		if group.seq == pending.seq && group.uri == pending.uri {
+			group_index = i
+			break
+		}
+	}
+	delete(pending.uri, session.allocator)
+	if group_index < 0 {
+		return true
+	}
+	group := &session.pending_diag_groups[group_index]
+	if result, err := json.match(root, "result"); err == nil {
+		append_document_diagnostic_items(session, group, result)
+	}
+	group.remaining -= 1
+	if group.remaining > 0 {
+		return true
+	}
+	// Apply only if this pull is still the latest for the document.
+	apply := false
+	if doc := find_document_by_uri(session, group.uri); doc != nil && doc.diag_pull_seq == group.seq {
+		apply = true
+	}
+	if apply {
+		// `unchanged` from every provider must not wipe the last full report.
+		if group.replaced || len(group.items) > 0 {
+			clear_diagnostics(session, group.uri)
+			session.diagnostics_seq += 1
+			for item in group.items {
+				append(&session.diagnostics, item)
+			}
+			clear(&group.items)
+		}
+	}
+	delete_diag_pull_group(session, group)
+	ordered_remove(&session.pending_diag_groups, group_index)
+	return true
+}
+
+@(private)
+append_document_diagnostic_items :: proc(session: ^Session, group: ^Diagnostic_Pull_Group, result: json.Value) {
+	if _, is_null := result.(json.Null); is_null {
+		return
+	}
+	kind := json_string(result, "kind")
+	if kind == "unchanged" {
+		return
+	}
+	group.replaced = true
+	items_val, err := json.match(result, "items")
+	if err != nil {
+		return
+	}
+	items, is_array := items_val.(json.Array)
+	if !is_array {
+		return
+	}
+	for item in items {
+		severity := json_int(item, "severity")
+		append(
+			&group.items,
+			Diagnostic {
+				uri = strings.clone(group.uri, session.allocator),
+				line = json_int(item, "range", "start", "line"),
+				start = json_int(item, "range", "start", "character"),
+				end_line = json_int(item, "range", "end", "line"),
+				end = json_int(item, "range", "end", "character"),
+				severity = Severity(severity) if severity >= 1 && severity <= 4 else .Error,
+				message = strings.clone(json_string(item, "message"), session.allocator),
+			},
+		)
+	}
+}
+
+@(private)
+find_document_by_uri :: proc(session: ^Session, uri: string) -> ^Document {
+	if session == nil {
+		return nil
+	}
+	for &doc in session.documents {
+		if doc.uri == uri {
+			return &doc
+		}
+	}
+	return nil
+}
+
+@(private)
+clear_diagnostic_registrations :: proc(session: ^Session) {
+	for reg in session.diagnostic_registrations {
+		delete(reg.id, session.allocator)
+		delete(reg.identifier, session.allocator)
+	}
+	clear(&session.diagnostic_registrations)
+}
+
+@(private)
+clear_pending_diag_pulls :: proc(session: ^Session) {
+	for pending in session.pending_diag_requests {
+		delete(pending.uri, session.allocator)
+	}
+	clear(&session.pending_diag_requests)
+	for &group in session.pending_diag_groups {
+		delete_diag_pull_group(session, &group)
+	}
+	clear(&session.pending_diag_groups)
+}
+
+@(private)
+delete_diag_pull_group :: proc(session: ^Session, group: ^Diagnostic_Pull_Group) {
+	delete(group.uri, session.allocator)
+	for item in group.items {
+		delete(item.uri, session.allocator)
+		delete(item.message, session.allocator)
+	}
+	delete(group.items)
+	group^ = {}
+}
+
 // Drops diagnostics for `uri`, or every diagnostic when `uri` is empty.
 @(private)
 clear_diagnostics :: proc(session: ^Session, uri: string) {
@@ -1171,6 +1811,68 @@ clear_completions :: proc(session: ^Session) {
 		delete(item.sort_text, session.allocator)
 		delete(item.detail, session.allocator)
 		delete(item.documentation, session.allocator)
+		delete(item.raw, session.allocator)
 	}
 	clear(&session.completions)
+}
+
+// Asks the server to fill documentation / additionalTextEdits for completions[index].
+request_resolve_completion :: proc(session: ^Session, index: int) -> bool {
+	if !ready(session) || index < 0 || index >= len(session.completions) {
+		return false
+	}
+	raw := session.completions[index].raw
+	if len(raw) == 0 {
+		return false
+	}
+	session.completion_resolve_id = send_request(session, "completionItem/resolve", raw)
+	return session.completion_resolve_id != 0
+}
+
+@(private)
+handle_completion_resolve_response :: proc(session: ^Session, id: int, root: json.Value) -> bool {
+	if id == 0 || id != session.completion_resolve_id {
+		return false
+	}
+	session.completion_resolve_id = 0
+	result, err := json.match(root, "result")
+	if err != nil {
+		return true
+	}
+	label := json_string(result, "label")
+	target := -1
+	for item, i in session.completions {
+		if len(label) > 0 && item.label == label {
+			target = i
+			break
+		}
+		if len(item.raw) > 0 && target < 0 {
+			target = i // fallback: first resolvable item if label missing
+		}
+	}
+	if target < 0 && len(session.completions) == 1 {
+		target = 0
+	}
+	if target < 0 {
+		return true
+	}
+	item := &session.completions[target]
+	if docs := completion_documentation(result, context.temp_allocator); len(docs) > 0 {
+		delete(item.documentation, session.allocator)
+		item.documentation = strings.clone(docs, session.allocator)
+	}
+	if detail := first_line(json_string(result, "detail")); len(detail) > 0 {
+		delete(item.detail, session.allocator)
+		item.detail = strings.clone(detail, session.allocator)
+	}
+	insert := json_string(result, "textEdit", "newText")
+	if len(insert) == 0 {
+		insert = json_string(result, "insertText")
+	}
+	if len(insert) > 0 {
+		delete(item.insert_text, session.allocator)
+		item.insert_text = strings.clone(insert, session.allocator)
+	}
+	session.completions_seq += 1
+	return true
 }

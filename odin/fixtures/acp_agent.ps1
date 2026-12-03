@@ -105,7 +105,7 @@ while ($true) {
             $reply = Wait-Response 'read-1'
             Send-Message @{ jsonrpc = '2.0'; method = 'session/update'; params = @{ sessionId = 'root'; update = @{ sessionUpdate = 'agent_message_chunk'; content = @{ type = 'text'; text = "read: $($reply.result.content)" } } } }
             # Ask permission; the answer is echoed into the transcript.
-            Send-Message @{ jsonrpc = '2.0'; method = 'session/update'; params = @{ sessionId = 'root'; update = @{ sessionUpdate = 'tool_call'; toolCallId = 't1'; title = 'Edit file'; status = 'pending'; content = @(@{ type = 'content'; content = @{ type = 'text'; text = 'Editing a.txt' } }, @{ type = 'diff'; path = 'a.txt'; oldText = "old line`nkeep"; newText = "new line`nkeep" }) } } }
+            Send-Message @{ jsonrpc = '2.0'; method = 'session/update'; params = @{ sessionId = 'root'; update = @{ sessionUpdate = 'tool_call'; toolCallId = 't1'; title = 'Edit file'; kind = 'edit'; status = 'pending'; content = @(@{ type = 'content'; content = @{ type = 'text'; text = 'Editing a.txt' } }, @{ type = 'diff'; path = 'a.txt'; oldText = "old line`nkeep"; newText = "new line`nkeep" }) } } }
             Send-Message @{ jsonrpc = '2.0'; id = 77; method = 'session/request_permission'; params = @{ sessionId = 'root'; toolCall = @{ toolCallId = 't1'; title = 'Edit file' }; options = @(@{ optionId = 'allow'; name = 'Allow'; kind = 'allow_once' }, @{ optionId = 'reject'; name = 'Reject'; kind = 'reject_once' }) } }
             $answer = Wait-Response 77
             $choice = if ($answer.result.outcome.outcome -eq 'selected') { $answer.result.outcome.optionId } else { 'cancelled' }

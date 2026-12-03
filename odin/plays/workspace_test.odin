@@ -82,6 +82,7 @@ play_oil_opens_project_workspace :: proc(t: ^testing.T) {
 	play.assert_workspace_count(t, &p, 2)
 	play.assert_focus_directory(t, &p, beta)
 	play.assert_buffer_text(t, &p, "b.txt")
+	testing.expect(t, workspace_has_scratch(&p), "new Project Workspace ships with *scratch*")
 
 	// Opening the same root again reuses the existing Project Workspace.
 	play.chord(&p, "-")
@@ -89,6 +90,48 @@ play_oil_opens_project_workspace :: proc(t: ^testing.T) {
 	play.keys(&p, "gw")
 	play.assert_workspace(t, &p, "beta", beta)
 	play.assert_workspace_count(t, &p, 2)
+}
+
+@(private = "file")
+workspace_has_scratch :: proc(p: ^play.Play) -> bool {
+	workspace := editor.active_workspace(&p.app.editor)
+	if workspace == nil {
+		return false
+	}
+	for &b in workspace.buffers {
+		if b.kind == .Scratch && b.name == editor.SCRATCH_NAME {
+			return true
+		}
+	}
+	return false
+}
+
+// workspace.scratch focuses *scratch*; after the user closes it, the command recreates it.
+@(test)
+play_workspace_scratch_creates_and_refocuses :: proc(t: ^testing.T) {
+	root, wrote := tree("ws_scratch")
+	testing.expect(t, wrote, "fixture tree should be written")
+	defer delete(root)
+	defer play.remove_fixture_tree(root)
+
+	p, ok := play.open()
+	testing.expect(t, ok, "Play should open through the User Library")
+	defer play.close(&p)
+
+	alpha := play.fixture_path(root, "alpha", context.temp_allocator)
+	testing.expect(t, play.open_project_workspace(&p, alpha), "open project workspace")
+	testing.expect(t, workspace_has_scratch(&p), "scratch exists on create")
+
+	testing.expect(t, play.run_command(&p, "workspace.scratch"), "workspace.scratch focuses")
+	play.assert_focus_buffer_named(t, &p, editor.SCRATCH_NAME)
+	play.assert_focus_kind(t, &p, .Scratch)
+
+	testing.expect(t, play.run_command(&p, "buffer.close"), "close scratch")
+	testing.expect(t, !workspace_has_scratch(&p), "scratch gone after close")
+
+	testing.expect(t, play.run_command(&p, "workspace.scratch"), "workspace.scratch recreates")
+	testing.expect(t, workspace_has_scratch(&p), "scratch recreated")
+	play.assert_focus_buffer_named(t, &p, editor.SCRATCH_NAME)
 }
 
 @(test)

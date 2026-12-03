@@ -62,6 +62,9 @@ Shell :: struct {
 	atlas:      Text_Atlas,
 	images:     Image_Cache,
 	stats:     Frame_Stats,
+	// Ligature preference: toggles FreeType kerning. No OpenType liga/calt feature API on the
+	// RenderText_Blended path (TextEngine would be required for real HB feature tags).
+	ligatures: bool,
 	cell_w:    f32,
 	cell_h:    f32,
 	line_gap:  f32,
@@ -113,6 +116,7 @@ open :: proc(options := DEFAULT_OPTIONS) -> (s: Shell, ok: bool) {
 	s.cell_w = DEBUG_CELL_SIZE
 	s.cell_h = DEBUG_CELL_SIZE
 	s.line_gap = 2
+	s.ligatures = true
 	s.running = true
 	if flag, found := os.lookup_env("VOLT_FPS_LOG", context.temp_allocator); found && flag != "" && flag != "0" {
 		s.stats.enabled = true
@@ -178,9 +182,25 @@ set_font :: proc(
 	}
 	s.cell_h = height * (line_height if line_height > 0 else 1.0)
 	s.line_gap = max(s.cell_h - height, 0)
+	apply_ligatures(s, s.ligatures)
 	load_emoji_font(s, emoji_request, emoji_pt_size, size)
 	load_icon_fonts(s, size)
 	return true
+}
+
+// Preference for ligatures. Wire: FreeType kerning on/off + atlas invalidate when it changes.
+// "Liga Berkeley Mono" may still embed liga glyphs via SDL_ttf default shaping; there is no
+// liga/calt feature toggle on the RenderText_Blended path without migrating to TextEngine.
+apply_ligatures :: proc(s: ^Shell, enabled: bool) {
+	changed := s.ligatures != enabled
+	s.ligatures = enabled
+	if s.font == nil {
+		return
+	}
+	ttf.SetFontKerning(s.font, enabled)
+	if changed {
+		atlas_invalidate(s)
+	}
 }
 
 // Opens the emoji font and chains it behind the main font. Failure is non-fatal.
@@ -491,6 +511,8 @@ fill_rect :: proc(s: ^Shell, x, y, w, h: f32, color: Color) {
 }
 
 // Axis-aligned rounded rect. `radius` clamped to half the shorter side.
+// Cap rows fill the full circle chord (not split left/right), so thin bars
+// (insert caret) keep a solid tip instead of a 1px center gap when mid_w <= 0.
 fill_rounded_rect :: proc(s: ^Shell, x, y, w, h: f32, radius: int, color: Color) {
 	if w <= 0 || h <= 0 {
 		return
@@ -501,8 +523,7 @@ fill_rounded_rect :: proc(s: ^Shell, x, y, w, h: f32, radius: int, color: Color)
 		return
 	}
 	r = min(r, min(w, h) * 0.5)
-	ri := int(r)
-	if ri <= 0 {
+	if r <= 0 {
 		fill_rect(s, x, y, w, h, color)
 		return
 	}
@@ -510,35 +531,71 @@ fill_rounded_rect :: proc(s: ^Shell, x, y, w, h: f32, radius: int, color: Color)
 	if h > 2 * r {
 		fill_rect(s, x, y + r, w, h - 2 * r, color)
 	}
-	// Straight top/bottom edge caps between the four circular corners.
-	mid_w := w - 2 * r
-	if mid_w > 0 {
-		fill_rect(s, x + r, y, mid_w, r, color)
-		fill_rect(s, x + r, y + h - r, mid_w, r, color)
-	}
-	// Quarter-circles. `i` counts rows from each outer edge; `dist_y` is from the corner center.
+	// Cap rows: one chord per scanline so the center stays filled on capsules.
 	rr := r * r
-	for i in 0 ..< ri {
+	n := max(int(math.ceil(r)), 1)
+	for i in 0 ..< n {
 		dist_y := r - (f32(i) + 0.5)
-		dx := math.sqrt(max(rr - dist_y * dist_y, 0))
-		yi_top := y + f32(i)
-		yi_bot := y + h - 1 - f32(i)
-		// Top-left / bottom-left: center on the inner vertical edge — fill rightward.
-		fill_rect(s, x + r - dx, yi_top, dx, 1, color)
-		fill_rect(s, x + r - dx, yi_bot, dx, 1, color)
-		// Top-right / bottom-right: center on the inner vertical edge — fill leftward.
-		fill_rect(s, x + w - r, yi_top, dx, 1, color)
-		fill_rect(s, x + w - r, yi_bot, dx, 1, color)
+		dx := r if dist_y <= 0 else math.sqrt(max(rr - dist_y * dist_y, 0))
+		chord := max(w - 2 * r + 2 * dx, 0)
+		if chord <= 0 {
+			continue
+		}
+		xi := x + r - dx
+		fill_rect(s, xi, y + f32(i), chord, 1, color)
+		fill_rect(s, xi, y + h - f32(i) - 1, chord, 1, color)
 	}
 }
 
-// The platform window handle (an HWND on Windows) that child views such as web pages attach to;
+// Like fill_rounded_rect but only the top edge is rounded (ACP/plugin header bands).
+fill_top_rounded_rect :: proc(s: ^Shell, x, y, w, h: f32, radius: int, color: Color) {
+	if w <= 0 || h <= 0 {
+		return
+	}
+	r := f32(radius)
+	if r <= 0 {
+		fill_rect(s, x, y, w, h, color)
+		return
+	}
+	r = min(r, min(w * 0.5, h))
+	if r <= 0 {
+		fill_rect(s, x, y, w, h, color)
+		return
+	}
+	if h > r {
+		fill_rect(s, x, y + r, w, h - r, color)
+	}
+	rr := r * r
+	n := max(int(math.ceil(r)), 1)
+	for i in 0 ..< n {
+		dist_y := r - (f32(i) + 0.5)
+		dx := r if dist_y <= 0 else math.sqrt(max(rr - dist_y * dist_y, 0))
+		chord := max(w - 2 * r + 2 * dx, 0)
+		if chord <= 0 {
+			continue
+		}
+		fill_rect(s, x + r - dx, y + f32(i), chord, 1, color)
+	}
+}
+
+// The platform window handle that child views such as web pages attach to;
 // nil where SDL does not expose one.
+// Windows: HWND. macOS: NSWindow*. Linux: prefers X11 Window number pointer; Wayland surface next.
 native_window :: proc(s: ^Shell) -> rawptr {
 	if s.window == nil {
 		return nil
 	}
-	return sdl.GetPointerProperty(sdl.GetWindowProperties(s.window), sdl.PROP_WINDOW_WIN32_HWND_POINTER, nil)
+	props := sdl.GetWindowProperties(s.window)
+	when ODIN_OS == .Windows {
+		return sdl.GetPointerProperty(props, sdl.PROP_WINDOW_WIN32_HWND_POINTER, nil)
+	} else when ODIN_OS == .Darwin {
+		return sdl.GetPointerProperty(props, sdl.PROP_WINDOW_COCOA_WINDOW_POINTER, nil)
+	} else {
+		if x11 := sdl.GetPointerProperty(props, sdl.PROP_WINDOW_X11_WINDOW_NUMBER, nil); x11 != nil {
+			return x11
+		}
+		return sdl.GetPointerProperty(props, sdl.PROP_WINDOW_WAYLAND_SURFACE_POINTER, nil)
+	}
 }
 
 // Size in pixels of the render output.
@@ -558,21 +615,70 @@ window_output_size :: proc(s: ^Shell) -> (w, h: f32) {
 	return f32(DEFAULT_OPTIONS.width), f32(DEFAULT_OPTIONS.height)
 }
 
+// Tab stop used when expanding controls before rasterize. Matches app `TAB_WIDTH`.
+DRAW_TAB_WIDTH :: 4
+
+// Expands tabs to spaces and C0/DEL to caret notation so TTF never paints tofu for controls.
+// Callers that already expanded (buffer `draw_line_expanded`) pass a clean string and get it back.
+expand_line_for_draw :: proc(line: string, allocator := context.temp_allocator) -> string {
+	if !line_needs_control_expand(line) {
+		return line
+	}
+	b := strings.builder_make(allocator)
+	col := 0
+	for r in line {
+		switch {
+		case r == '\t':
+			width := DRAW_TAB_WIDTH - (col % DRAW_TAB_WIDTH)
+			for _ in 0 ..< width {
+				strings.write_byte(&b, ' ')
+			}
+			col += width
+		case r < 0x20:
+			strings.write_byte(&b, '^')
+			strings.write_rune(&b, rune(u32(r) + 0x40))
+			col += 2
+		case r == 0x7f:
+			strings.write_string(&b, "^?")
+			col += 2
+		case:
+			strings.write_rune(&b, r)
+			col += 1
+		}
+	}
+	return strings.to_string(b)
+}
+
+@(private)
+line_needs_control_expand :: proc(line: string) -> bool {
+	for r in line {
+		if r == '\t' || r < 0x20 || r == 0x7f {
+			return true
+		}
+	}
+	return false
+}
+
 // Draws one line of text with the UI font (TTF) or SDL debug text as fallback.
+// Tabs/controls are expanded first (same rule as buffer paint) so overlays cannot tofu.
 // Icon/PUA runes are painted per cell (sized + centered); ASCII stays on the atlas path.
 draw_text :: proc(s: ^Shell, x, y: f32, line: string, color := DEFAULT_FOREGROUND) {
 	if len(line) == 0 {
 		return
 	}
-	if s.font != nil {
-		if line_needs_icon_glyphs(line) {
-			draw_text_mixed(s, x, y, line, color)
-			return
-		}
-		draw_text_ttf(s, x, y, line, color)
+	drawn := expand_line_for_draw(line)
+	if len(drawn) == 0 {
 		return
 	}
-	c_line := strings.clone_to_cstring(line)
+	if s.font != nil {
+		if line_needs_icon_glyphs(drawn) {
+			draw_text_mixed(s, x, y, drawn, color)
+			return
+		}
+		draw_text_ttf(s, x, y, drawn, color)
+		return
+	}
+	c_line := strings.clone_to_cstring(drawn)
 	defer delete(c_line)
 	sdl.SetRenderDrawColor(s.renderer, color.r, color.g, color.b, color.a)
 	sdl.RenderDebugText(s.renderer, x, y, c_line)

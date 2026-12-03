@@ -17,11 +17,15 @@ Mouse_Unit :: enum {
 	Line,
 }
 
-// Focuses Pane `index` of the active Workspace. A Visual selection on the Pane being left ends.
+// Focuses Pane `index` of the active Workspace. Clears docked-popup focus (Rust
+// `focus_runtime_pane`). A Visual selection on the Pane being left ends.
 focus_pane :: proc(e: ^Editor, index: int) -> bool {
 	workspace := model.active_workspace(&e.model)
 	if workspace == nil || index < 0 || index >= len(workspace.panes) {
 		return false
+	}
+	if workspace.popup.open {
+		workspace.popup.focused = false
 	}
 	if index == workspace.active_pane {
 		return true
@@ -131,10 +135,11 @@ scroll_buffer_view :: proc(e: ^Editor, b: ^model.Buffer, lines: int) -> bool {
 
 // The terminal's scrollback: in Normal mode the wheel moves through history (positive: down).
 terminal_wheel :: proc(e: ^Editor, lines: int) -> bool {
-	if !e.terminal.open {
+	term := focused_terminal(e)
+	if term == nil {
 		return false
 	}
-	return pty.scroll_normal_view(&e.terminal.grid, -lines, e.viewport.scrolloff)
+	return pty.scroll_normal_view(&term.grid, -lines, e.viewport.scrolloff)
 }
 
 // The fixed end of the Visual selection (the cursor is the other).

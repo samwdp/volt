@@ -1,6 +1,6 @@
 package lang
 
-import "user:sdk"
+import "../sdk"
 
 RAZOR_HIGHLIGHT_QUERY :: #load("../../assets/grammars/queries/razor/highlights.scm", cstring)
 

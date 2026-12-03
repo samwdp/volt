@@ -1,6 +1,6 @@
 package lang
 
-import "user:sdk"
+import "../sdk"
 
 PERL_HIGHLIGHT_QUERY :: #load("../../assets/grammars/queries/perl/highlights.scm", cstring)
 

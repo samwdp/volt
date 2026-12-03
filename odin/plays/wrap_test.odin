@@ -25,6 +25,21 @@ play_wrap_keeps_unbroken_words_together :: proc(t: ^testing.T) {
 }
 
 @(test)
+play_wrap_hard_breaks_only_overlong_tokens :: proc(t: ^testing.T) {
+	segs: [dynamic]editor.Wrap_Segment
+	defer delete(segs)
+	editor.wrap_line_into("short supercalifragilistic more", 10, 10, &segs)
+	testing.expect(t, len(segs) >= 3, "overlong token needs multiple rows")
+	if len(segs) < 3 {
+		return
+	}
+	testing.expect_value(t, segs[0].end_rune, 6) // "short "
+	// Remaining token wider than 10 must hard-break, not overflow past wrap width.
+	second_w := segs[1].end_rune - segs[1].start_rune
+	testing.expect(t, second_w <= 10, "hard-break stays within wrap cols")
+}
+
+@(test)
 play_toggle_line_wrap_command :: proc(t: ^testing.T) {
 	p, ok := play.open()
 	testing.expect(t, ok, "Play should open the editor")

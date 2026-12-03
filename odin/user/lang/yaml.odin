@@ -1,6 +1,6 @@
 package lang
 
-import "user:sdk"
+import "../sdk"
 
 YAML_HIGHLIGHT_QUERY :: #load("../../assets/grammars/queries/yaml/highlights.scm", cstring)
 

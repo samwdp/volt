@@ -13,20 +13,60 @@ import "user:sdk"
 // Play helpers for the workspace marks, project discovery, quickfix/LSP navigation, hover, browser,
 // buffer-close and ACP client commands.
 
-// Points the Mark List at a fresh fixture file and clears the project roots, so Plays never touch
-// the real `config/marks.txt` or scan real drives. Called by every Play on open.
+// Points the Mark List at a fresh fixture file and keeps project roots on the empty Play scan
+// dir (`VOLT_PROJECT_ROOTS` / `no-projects`), so Plays never touch the real `config/marks.txt`
+// or scan real drives. Called by every Play on open — after `app.open` has already warmed
+// discovery, so clearing roots to nil would make that walk persist an empty fingerprint.
 @(private)
 reset_command_state :: proc(p: ^Play) {
 	if path, ok := write_fixture("marks.txt", ""); ok {
 		editor.set_marks_path(&p.app.editor, path)
 		delete(path)
 	}
-	editor.set_project_roots(&p.app.editor, nil)
+	if value, found := os.lookup_env("VOLT_PROJECT_ROOTS", context.temp_allocator); found && value != "" {
+		sep := ";" when ODIN_OS == .Windows else ":"
+		editor.set_project_roots(&p.app.editor, strings.split(value, sep, context.temp_allocator))
+	} else {
+		editor.set_project_roots(&p.app.editor, nil)
+	}
 }
 
 // The directories `workspace.new` scans for git projects.
 set_project_roots :: proc(p: ^Play, roots: ..string) {
 	editor.set_project_roots(&p.app.editor, roots)
+}
+
+// Program + args for the repository DAP fixture adapter (PowerShell on Windows, Python elsewhere).
+// Args live on the temp allocator.
+fixture_dap_adapter :: proc() -> (program: string, args: []string, ok: bool) {
+	dir, err := os.get_executable_directory(context.temp_allocator)
+	if err != nil {
+		return "", nil, false
+	}
+	when ODIN_OS == .Windows {
+		script, join_err := os.join_path({dir, "..", "fixtures", "dap_adapter.ps1"}, context.temp_allocator)
+		if join_err != nil {
+			return "", nil, false
+		}
+		out := make([]string, 4, context.temp_allocator)
+		out[0] = "-NoProfile"
+		out[1] = "-ExecutionPolicy"
+		out[2] = "Bypass"
+		out[3] = "-File"
+		// Keep script as a 5th arg without reallocating the whole slice twice.
+		args5 := make([]string, 5, context.temp_allocator)
+		copy(args5, out)
+		args5[4] = script
+		return "powershell.exe", args5, true
+	} else {
+		script, join_err := os.join_path({dir, "..", "fixtures", "dap_adapter.py"}, context.temp_allocator)
+		if join_err != nil {
+			return "", nil, false
+		}
+		out := make([]string, 1, context.temp_allocator)
+		out[0] = script
+		return "python3", out, true
+	}
 }
 
 // Replaces the ACP client catalog with the repository fixture agent, labeled "Fixture ACP".
@@ -35,18 +75,33 @@ use_fixture_acp_client :: proc(p: ^Play) -> bool {
 	if err != nil {
 		return false
 	}
-	script, join_err := os.join_path({dir, "..", "fixtures", "acp_agent.ps1"}, context.temp_allocator)
-	if join_err != nil {
-		return false
+	when ODIN_OS == .Windows {
+		script, join_err := os.join_path({dir, "..", "fixtures", "acp_agent.ps1"}, context.temp_allocator)
+		if join_err != nil {
+			return false
+		}
+		client := editor.Acp_Client {
+			id      = "fixture",
+			label   = "Fixture ACP",
+			program = "powershell.exe",
+			args    = {"-NoProfile", "-ExecutionPolicy", "Bypass", "-File", script},
+		}
+		editor.set_acp_clients(&p.app.editor, {client})
+		return true
+	} else {
+		script, join_err := os.join_path({dir, "..", "fixtures", "acp_agent.py"}, context.temp_allocator)
+		if join_err != nil {
+			return false
+		}
+		client := editor.Acp_Client {
+			id      = "fixture",
+			label   = "Fixture ACP",
+			program = "python3",
+			args    = {script},
+		}
+		editor.set_acp_clients(&p.app.editor, {client})
+		return true
 	}
-	client := editor.Acp_Client {
-		id      = "fixture",
-		label   = "Fixture ACP",
-		program = "powershell.exe",
-		args    = {"-NoProfile", "-ExecutionPolicy", "Bypass", "-File", script},
-	}
-	editor.set_acp_clients(&p.app.editor, {client})
-	return true
 }
 
 // Asserts the command is registered and runs an editor action (not a stub log message).
@@ -171,8 +226,8 @@ assert_popup_open :: proc(t: ^testing.T, p: ^Play, open: bool, loc := #caller_lo
 	testing.expectf(t, actual == open, "Popup open: expected %v, got %v", open, actual, loc = loc)
 }
 
-assert_icon_font_chosen :: proc(t: ^testing.T, p: ^Play, loc := #caller_location) {
-	testing.expect(t, len(editor.icon_font(&p.app.editor)) > 0, "an icon font should have been chosen", loc = loc)
+assert_icon_copied :: proc(t: ^testing.T, p: ^Play, loc := #caller_location) {
+	testing.expect(t, len(clipboard_text()) > 0, "icon glyph should be on the clipboard", loc = loc)
 }
 
 // Asserts the ACP Dock open flag.

@@ -5,9 +5,10 @@ import "core:strings"
 import "libs:buffer"
 import "libs:calculator"
 import "libs:model"
+import "libs:syntax"
 
-// Multi-provider hover tabs (Rust hover.providers parity): LSP, Signature, Diagnostics,
-// Calculator topics, Test/token. DB omitted.
+// Multi-provider hover tabs (Rust `user/hover.rs` providers() order): LSP, Signature,
+// Diagnostics, Calculator, Token. DB omitted.
 
 Hover_Provider_Id :: enum u8 {
 	Lsp,
@@ -22,6 +23,9 @@ Hover_Provider_Content :: struct {
 	label: string, // static
 	icon:  string, // static
 	text:  string, // owned
+	// Ephemeral markdown highlight for LSP/Signature tabs (filled on first paint).
+	spans:       [dynamic]model.Highlight_Span,
+	spans_ready: bool,
 }
 
 HOVER_LINE_LIMIT :: 10
@@ -35,10 +39,18 @@ hover_provider_index :: proc(e: ^Editor) -> int {
 }
 
 hover_current_provider :: proc(e: ^Editor) -> (Hover_Provider_Content, bool) {
-	if e.hover_provider_index < 0 || e.hover_provider_index >= len(e.hover_providers) {
+	p, ok := hover_current_provider_ptr(e)
+	if !ok {
 		return {}, false
 	}
-	return e.hover_providers[e.hover_provider_index], true
+	return p^, true
+}
+
+hover_current_provider_ptr :: proc(e: ^Editor) -> (^Hover_Provider_Content, bool) {
+	if e.hover_provider_index < 0 || e.hover_provider_index >= len(e.hover_providers) {
+		return nil, false
+	}
+	return &e.hover_providers[e.hover_provider_index], true
 }
 
 hover_provider_at :: proc(e: ^Editor, i: int) -> (Hover_Provider_Content, bool) {
@@ -48,14 +60,38 @@ hover_provider_at :: proc(e: ^Editor, i: int) -> (Hover_Provider_Content, bool) 
 	return e.hover_providers[i], true
 }
 
+// Lazily highlights LSP/Signature markdown once per provider text (paint path).
+ensure_hover_provider_spans :: proc(e: ^Editor, p: ^Hover_Provider_Content) {
+	if p == nil || p.spans_ready {
+		return
+	}
+	p.spans_ready = true
+	if p.id != .Lsp && p.id != .Signature {
+		return
+	}
+	if len(p.text) == 0 {
+		return
+	}
+	spans: [dynamic]model.Highlight_Span
+	spans.allocator = e.model.allocator
+	if !syntax.highlight(&e.syntax, "markdown", p.text, &spans) {
+		delete(spans)
+		return
+	}
+	p.spans = spans
+}
+
 hover_focused :: proc(e: ^Editor) -> bool {
 	return e.hover_focused
 }
 
 @(private)
 clear_hover_providers :: proc(e: ^Editor) {
-	for p in e.hover_providers {
+	for &p in e.hover_providers {
 		delete(p.text, e.model.allocator)
+		delete(p.spans)
+		p.spans = {}
+		p.spans_ready = false
 	}
 	clear(&e.hover_providers)
 	e.hover_provider_index = 0
@@ -77,7 +113,7 @@ append_hover_provider :: proc(e: ^Editor, id: Hover_Provider_Id, label, icon, te
 	)
 }
 
-// Rebuilds provider tabs from diagnostics / calculator / test / optional LSP + signature text.
+// Rebuilds provider tabs in Rust providers() order (empty tabs omitted).
 @(private)
 hover_rebuild_providers :: proc(e: ^Editor, focused: ^model.Buffer, lsp_text, signature_text: string) {
 	prev_id: Hover_Provider_Id
@@ -91,8 +127,9 @@ hover_rebuild_providers :: proc(e: ^Editor, focused: ^model.Buffer, lsp_text, si
 		return
 	}
 
-	diag_text := hover_diagnostics_text(e, focused)
-	append_hover_provider(e, .Diagnostics, "Diagnostics", ICON_ALERT, diag_text)
+	append_hover_provider(e, .Lsp, "LSP", ICON_METHOD, lsp_text)
+	append_hover_provider(e, .Signature, "Signature", ICON_SIGNATURE, signature_text)
+	append_hover_provider(e, .Diagnostics, "Diagnostics", ICON_ALERT, hover_diagnostics_text(e, focused))
 
 	if focused.kind == .Calculator {
 		token := hover_token_at_cursor(focused)
@@ -107,8 +144,6 @@ hover_rebuild_providers :: proc(e: ^Editor, focused: ^model.Buffer, lsp_text, si
 	}
 
 	append_hover_provider(e, .Test, "Token", ICON_INFO, hover_test_text(focused))
-	append_hover_provider(e, .Signature, "Signature", ICON_SIGNATURE, signature_text)
-	append_hover_provider(e, .Lsp, "LSP", ICON_METHOD, lsp_text)
 
 	if len(e.hover_providers) == 0 {
 		return
@@ -130,6 +165,16 @@ hover_rebuild_providers :: proc(e: ^Editor, focused: ^model.Buffer, lsp_text, si
 	if had_prev {
 		for p, i in e.hover_providers {
 			if p.id == prev_id {
+				e.hover_provider_index = i
+				return
+			}
+		}
+	}
+	// While waiting on the Language Server, prefer Token over Diagnostics so a squiggle
+	// under the cursor does not look like "LSP only reports errors".
+	if e.hover_pending {
+		for p, i in e.hover_providers {
+			if p.id == .Test {
 				e.hover_provider_index = i
 				return
 			}
@@ -189,7 +234,26 @@ hover_test_text :: proc(focused: ^model.Buffer) -> string {
 		col + 1,
 		token if len(token) > 0 else "(none)",
 	)
+	// Rust hover Token tab: theme token + tree-sitter capture under the symbol.
+	offset := hover_token_start_offset(focused)
+	if span, ok := syntax.span_at(focused.highlights[:], offset); ok {
+		if len(span.token) > 0 {
+			fmt.sbprintf(&sb, "\nTheme color: %s", span.token)
+		}
+		if len(span.capture) > 0 {
+			if strings.has_prefix(span.capture, "@") {
+				fmt.sbprintf(&sb, "\nTree-sitter token: %s", span.capture)
+			} else {
+				fmt.sbprintf(&sb, "\nTree-sitter token: @%s", span.capture)
+			}
+		}
+	}
 	return strings.to_string(sb)
+}
+
+@(private)
+hover_token_start_offset :: proc(focused: ^model.Buffer) -> int {
+	return word_start(&focused.text)
 }
 
 hover_focus :: proc(e: ^Editor) {

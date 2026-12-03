@@ -5,13 +5,14 @@ import "core:strings"
 import "core:testing"
 import "core:time"
 import "libs:app"
+import "libs:editor"
 import "libs:play"
 
 RUST_SOURCE :: "fn main() {\n    let s = \"hi\"; // note\n}\n"
 
 @(private)
 open_user_play :: proc(t: ^testing.T, grammar_dir := "") -> (p: play.Play, ok: bool) {
-	path := play.user_library_path("user.dll")
+	path := play.user_library_path()
 	defer delete(path)
 	err: app.Open_Error
 	p, err = play.open_with_user_library(path, grammar_dir)
@@ -52,6 +53,44 @@ play_highlight_rust_file :: proc(t: ^testing.T) {
 	play.assert_theme_color(t, &p, "syntax.string.escape", 0xb8bb26ff)
 	// Unlisted children fall back to their dotted parent (string = green-dark).
 	play.assert_theme_color(t, &p, "syntax.string.missing-child", 0x98971aff)
+}
+
+@(test)
+play_token_hover_shows_treesitter_match :: proc(t: ^testing.T) {
+	path, fixture_ok := play.write_fixture("hover_token.rs", RUST_SOURCE)
+	testing.expect(t, fixture_ok, "fixture should be written")
+	defer delete(path)
+
+	p, ok := open_user_play(t)
+	if !ok {
+		return
+	}
+	defer play.close(&p)
+
+	testing.expect(t, play.open_file(&p, path), "Play should open the file path")
+	play.assert_language(t, &p, "rust")
+	play.assert_highlight_active(t, &p)
+
+	main_off := strings.index(RUST_SOURCE, "main")
+	testing.expect(t, main_off >= 0, "fixture should contain main")
+	play.assert_token_at(t, &p, main_off, "syntax.function")
+
+	// Land on `main` (word after `fn`).
+	play.keys(&p, "w")
+	play.assert_cursor(t, &p, 0, 3)
+
+	testing.expect(t, play.chord(&p, "K"), "K should toggle hover")
+	testing.expect(
+		t,
+		play.wait_for_hover(&p, "Tree-sitter token: @function", 2 * time.Second),
+		"Token hover should show the tree-sitter capture",
+	)
+	hover := editor.hover(&p.app.editor)
+	testing.expect(
+		t,
+		strings.contains(hover, "Theme color: syntax.function"),
+		"Token hover should show the theme token",
+	)
 }
 
 @(test)

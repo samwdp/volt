@@ -1,6 +1,6 @@
 package lang
 
-import "user:sdk"
+import "../sdk"
 
 TSX_HIGHLIGHT_QUERY :: #load("../../assets/grammars/queries/tsx/highlights.scm", cstring)
 

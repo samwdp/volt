@@ -1,6 +1,7 @@
 // Package input defines the platform-neutral input events the shell feeds to the editor.
 package input
 
+import "core:fmt"
 import "core:strconv"
 import "core:strings"
 
@@ -166,4 +167,75 @@ parse_chord :: proc(spec: string) -> (chord: Chord, ok: bool) {
 		chord.mods += {.Shift}
 	}
 	return chord, true
+}
+
+// Formats a chord as a parse_chord spec (`ctrl+n`, `escape`, `G`).
+format_chord :: proc(chord: Chord, allocator := context.temp_allocator) -> string {
+	parts := make([dynamic]string, allocator)
+	if .Ctrl in chord.mods {
+		append(&parts, "ctrl")
+	}
+	if .Alt in chord.mods {
+		append(&parts, "alt")
+	}
+	shift := .Shift in chord.mods
+	token: string
+	switch chord.key {
+	case KEY_ESCAPE:
+		token = "escape"
+	case KEY_BACKSPACE:
+		token = "backspace"
+	case KEY_TAB:
+		token = "tab"
+	case KEY_ENTER:
+		token = "enter"
+	case KEY_DELETE:
+		token = "delete"
+	case ' ':
+		token = "space"
+	case '+':
+		token = "plus"
+	case KEY_LEFT:
+		token = "left"
+	case KEY_RIGHT:
+		token = "right"
+	case KEY_UP:
+		token = "up"
+	case KEY_DOWN:
+		token = "down"
+	case KEY_PAGEUP:
+		token = "pageup"
+	case KEY_PAGEDOWN:
+		token = "pagedown"
+	case KEY_F1 ..= KEY_F12:
+		token = fmt.tprintf("f%d", int(chord.key - KEY_F1) + 1)
+	case 'a' ..= 'z':
+		if shift {
+			token = strings.clone_from_bytes({u8(chord.key - 'a' + 'A')}, allocator)
+			shift = false
+		} else {
+			token = strings.clone_from_bytes({u8(chord.key)}, allocator)
+		}
+	case 0x21 ..= 0x7e:
+		token = strings.clone_from_bytes({u8(chord.key)}, allocator)
+	case:
+		token = fmt.tprintf("U+%X", u32(chord.key))
+	}
+	if shift {
+		append(&parts, "shift")
+	}
+	append(&parts, token)
+	return strings.join(parts[:], "+", allocator)
+}
+
+// Formats a chord sequence (`space g s`).
+format_chord_sequence :: proc(chords: []Chord, allocator := context.temp_allocator) -> string {
+	if len(chords) == 0 {
+		return ""
+	}
+	parts := make([dynamic]string, 0, len(chords), allocator)
+	for chord in chords {
+		append(&parts, format_chord(chord, allocator))
+	}
+	return strings.join(parts[:], " ", allocator)
 }

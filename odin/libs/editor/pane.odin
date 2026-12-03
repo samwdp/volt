@@ -70,6 +70,15 @@ pane_split_orientation :: proc(e: ^Editor) -> model.Split_Orientation {
 	return workspace.split if workspace != nil else .None
 }
 
+golden_ratio_panes_enabled :: proc(e: ^Editor) -> bool {
+	return e.golden_ratio_panes
+}
+
+golden_ratio_panes_toggle :: proc(e: ^Editor) {
+	e.golden_ratio_panes = !e.golden_ratio_panes
+	log_message(e, "golden-ratio panes: on" if e.golden_ratio_panes else "golden-ratio panes: off")
+}
+
 // Name of the Buffer shown in Pane `index` of the active Workspace; empty when out of range.
 pane_buffer_name :: proc(e: ^Editor, index: int) -> string {
 	workspace := model.active_workspace(&e.model)

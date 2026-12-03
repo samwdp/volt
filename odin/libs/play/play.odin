@@ -27,7 +27,7 @@ Play :: struct {
 // Opens the production app hidden, booted through the built `user.dll` like `volt` does, and renders one frame so the window is fully realized.
 open :: proc() -> (p: Play, ok: bool) {
 	err: app.Open_Error
-	path := user_library_path("user.dll")
+	path := user_library_path(host.USER_LIBRARY_FILE)
 	defer delete(path)
 	p, err = open_with_user_library(path)
 	return p, err == nil
@@ -85,13 +85,14 @@ open_with_user_library :: proc(path: string, grammar_dir := "", keep_state := fa
 }
 
 // Path of a User Library built next to the running Play executable; caller owns it.
-user_library_path :: proc(name: string) -> string {
+user_library_path :: proc(name := "") -> string {
+	file := name if name != "" else host.USER_LIBRARY_FILE
 	dir, err := os.get_executable_directory(context.allocator)
 	if err != nil {
-		return strings.clone(name)
+		return strings.clone(file)
 	}
 	defer delete(dir)
-	path, _ := os.join_path({dir, name}, context.allocator)
+	path, _ := os.join_path({dir, file}, context.allocator)
 	return path
 }
 
@@ -343,6 +344,11 @@ open_file :: proc(p: ^Play, path: string) -> bool {
 // Writes `contents` to a fresh file named `name` in a shared fixture directory.
 // Returns the path; caller owns it.
 write_fixture :: proc(name, contents: string) -> (path: string, ok: bool) {
+	return write_fixture_bytes(name, transmute([]u8)contents)
+}
+
+// Like `write_fixture`, but for raw bytes (PNG fixtures, …).
+write_fixture_bytes :: proc(name: string, contents: []u8) -> (path: string, ok: bool) {
 	temp, temp_err := os.temp_directory(context.allocator)
 	if temp_err != nil {
 		return "", false
@@ -612,16 +618,29 @@ start_fixture_language_server :: proc(
 	if err != nil {
 		return 0, false
 	}
-	script, join_err := os.join_path({dir, "..", "fixtures", "lsp_server.ps1"}, context.temp_allocator)
-	if join_err != nil {
-		return 0, false
+	when ODIN_OS == .Windows {
+		script, join_err := os.join_path({dir, "..", "fixtures", "lsp_server.ps1"}, context.temp_allocator)
+		if join_err != nil {
+			return 0, false
+		}
+		return editor.start_language_server(
+			&p.app.editor,
+			"powershell.exe",
+			[]string{"-NoProfile", "-ExecutionPolicy", "Bypass", "-File", script},
+			source_path,
+		)
+	} else {
+		script, join_err := os.join_path({dir, "..", "fixtures", "lsp_server.py"}, context.temp_allocator)
+		if join_err != nil {
+			return 0, false
+		}
+		return editor.start_language_server(
+			&p.app.editor,
+			"python3",
+			[]string{script},
+			source_path,
+		)
 	}
-	return editor.start_language_server(
-		&p.app.editor,
-		"powershell.exe",
-		[]string{"-NoProfile", "-ExecutionPolicy", "Bypass", "-File", script},
-		source_path,
-	)
 }
 
 wait_for_diagnostics :: proc(p: ^Play, count: int, timeout: time.Duration) -> bool {
@@ -651,11 +670,19 @@ assert_diagnostic :: proc(
 		return
 	}
 	item := items[index]
+	ok := item.line == line && item.start == 0 && item.end == end && item.message == message
 	testing.expectf(
 		t,
-		item.line == line && item.start == 0 && item.end == end && item.message == message,
-		"diagnostic %d should match fixture range and message",
+		ok,
+		"diagnostic %d: want line=%d start=0 end=%d message=%q; got line=%d start=%d end=%d message=%q",
 		index,
+		line,
+		end,
+		message,
+		item.line,
+		item.start,
+		item.end,
+		item.message,
 		loc = loc,
 	)
 }
@@ -719,6 +746,45 @@ assert_hover :: proc(t: ^testing.T, p: ^Play, text: string, loc := #caller_locat
 	testing.expectf(t, editor.hover(&p.app.editor) == text, "hover should be %q", text, loc = loc)
 }
 
+// Pumps frames until a toast body line contains `text` (LSP `$/progress` and similar).
+wait_for_notification_body :: proc(p: ^Play, text: string, timeout: time.Duration) -> bool {
+	start := time.now()
+	for time.since(start) < timeout {
+		if !app.frame(p.app) {
+			return false
+		}
+		for entry in p.app.editor.notifications.entries {
+			for line in entry.body_lines {
+				if strings.contains(line, text) {
+					return true
+				}
+			}
+		}
+		time.sleep(10 * time.Millisecond)
+	}
+	return false
+}
+
+notification_progress_for_body :: proc(p: ^Play, text: string) -> (percentage: int, found: bool) {
+	for entry in p.app.editor.notifications.entries {
+		matched := false
+		for line in entry.body_lines {
+			if strings.contains(line, text) {
+				matched = true
+				break
+			}
+		}
+		if !matched {
+			continue
+		}
+		if !entry.progress.has {
+			return -1, true
+		}
+		return entry.progress.percentage, true
+	}
+	return 0, false
+}
+
 assert_popup_focus :: proc(t: ^testing.T, p: ^Play, loc := #caller_location) {
 	testing.expect(t, editor.popup_focused(&p.app.editor), "Popup should be focused", loc = loc)
 	focused := editor.focused_buffer(&p.app.editor)
@@ -760,13 +826,26 @@ assert_picker_focus :: proc(t: ^testing.T, p: ^Play, source: editor.Picker_Sourc
 // Presses `down` until the picker row labeled `label` is selected. False if it never is.
 picker_select_label :: proc(p: ^Play, label: string) -> bool {
 	for _ in 0 ..< len(editor.picker_rows(&p.app.editor)) {
-		if row, ok := editor.picker_selected_row(&p.app.editor); ok && row.label == label {
+		if row, ok := editor.picker_selected_row(&p.app.editor); ok && picker_label_matches(row.label, label) {
 			return true
 		}
 		chord(p, "down") or_return
 	}
 	row, ok := editor.picker_selected_row(&p.app.editor)
-	return ok && row.label == label
+	return ok && picker_label_matches(row.label, label)
+}
+
+// Exact label, or basename-leading buffer rows (`name  kind | …`).
+@(private)
+picker_label_matches :: proc(row_label, want: string) -> bool {
+	if row_label == want {
+		return true
+	}
+	if !strings.has_prefix(row_label, want) {
+		return false
+	}
+	rest := row_label[len(want):]
+	return len(rest) > 0 && rest[0] == ' '
 }
 
 // Asserts no picker is open and the Popup no longer holds focus.
@@ -809,14 +888,29 @@ assert_picker_row :: proc(t: ^testing.T, p: ^Play, index: int, label: string, lo
 		testing.expectf(t, false, "picker row %d out of range (%d rows)", index, len(rows), loc = loc)
 		return
 	}
-	testing.expectf(t, rows[index].label == label, "picker row %d: expected %q, got %q", index, label, rows[index].label, loc = loc)
+	testing.expectf(
+		t,
+		picker_label_matches(rows[index].label, label),
+		"picker row %d: expected %q, got %q",
+		index,
+		label,
+		rows[index].label,
+		loc = loc,
+	)
 }
 
 // Asserts the label of the currently selected picker row.
 assert_picker_selected :: proc(t: ^testing.T, p: ^Play, label: string, loc := #caller_location) {
 	row, ok := editor.picker_selected_row(&p.app.editor)
 	testing.expect(t, ok, "a picker row should be selected", loc = loc)
-	testing.expectf(t, row.label == label, "selected picker row: expected %q, got %q", label, row.label, loc = loc)
+	testing.expectf(
+		t,
+		picker_label_matches(row.label, label),
+		"selected picker row: expected %q, got %q",
+		label,
+		row.label,
+		loc = loc,
+	)
 }
 
 assert_picker_query :: proc(t: ^testing.T, p: ^Play, expected: string, loc := #caller_location) {

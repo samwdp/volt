@@ -1,6 +1,6 @@
 package user
 
-import "user:sdk"
+import "sdk"
 
 // The `undotree` Builtin Plugin: a Popup picker over the focused Buffer's undo history.
 

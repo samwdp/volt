@@ -1,6 +1,6 @@
 package lang
 
-import "user:sdk"
+import "../sdk"
 
 HTML_HIGHLIGHT_QUERY :: #load("../../assets/grammars/queries/html/highlights.scm", cstring)
 

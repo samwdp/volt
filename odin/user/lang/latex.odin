@@ -1,6 +1,6 @@
 package lang
 
-import "user:sdk"
+import "../sdk"
 
 LATEX_HIGHLIGHT_QUERY :: #load("../../assets/grammars/queries/latex/highlights.scm", cstring)
 

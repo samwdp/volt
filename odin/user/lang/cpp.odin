@@ -1,6 +1,6 @@
 package lang
 
-import "user:sdk"
+import "../sdk"
 
 CPP_HIGHLIGHT_QUERY :: #load("../../assets/grammars/queries/cpp/highlights.scm", cstring)
 

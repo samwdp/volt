@@ -1,6 +1,6 @@
 package user
 
-import "user:sdk"
+import "sdk"
 
 // The `help` Builtin Plugin: F1 opens the docs entry points in the Popup.
 
@@ -10,7 +10,7 @@ help_specs := [?]Command_Spec{{"help", "Show the Volt docs entry points in the P
 @(private)
 help_key_bindings := [?]sdk.Key_Binding {
 	// Change this chord for a different help shortcut.
-	{chord = "f1", command = "help", scope = .Global, vim_mode = .Any},
+	kb("help", .Global, .Any, kc(F1)),
 }
 
 @(private)

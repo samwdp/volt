@@ -1,6 +1,6 @@
 package lang
 
-import "user:sdk"
+import "../sdk"
 
 SCALA_HIGHLIGHT_QUERY :: #load("../../assets/grammars/queries/scala/highlights.scm", cstring)
 

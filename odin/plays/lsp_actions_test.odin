@@ -172,3 +172,71 @@ play_format_operator_uses_language_server :: proc(t: ^testing.T) {
 	testing.expect(t, wait_text(&p, "// range 0-1\naa\nbb\ncc\n\ndd\nee\n", 8 * time.Second), "Visual gq formats the selection")
 	play.assert_mode(t, &p, .Normal)
 }
+
+// Real OLS advertises documentFormattingProvider only: lsp.format and == (fallback) must both
+// rewrite messy Odin. == used to send rangeFormatting and die with -32601.
+@(test)
+play_ols_format_rewrites_messy_odin :: proc(t: ^testing.T) {
+	path, fixture_ok := play.write_fixture("ols_fmt_probe.odin", "package main\nmain::proc(){x:=1+2\n}\n")
+	testing.expect(t, fixture_ok, "fixture should be written")
+	defer delete(path)
+	defer play.remove_fixture(path)
+
+	p, ok := play.open()
+	testing.expect(t, ok, "Play should open the editor")
+	if !ok {
+		return
+	}
+	defer play.close(&p)
+	testing.expect(t, play.open_file(&p, path), "fixture should open")
+
+	_, started := editor.start_language_server(&p.app.editor, "ols", nil, path, "", "ols", "odin")
+	testing.expect(t, started, "ols should start")
+	if !started {
+		return
+	}
+	start := time.now()
+	for time.since(start) < 12 * time.Second {
+		app.frame(p.app)
+		if editor.lsp_ready(&p.app.editor) {
+			break
+		}
+		time.sleep(20 * time.Millisecond)
+	}
+	testing.expect(t, editor.lsp_ready(&p.app.editor), "ols session should be ready")
+
+	before := strings.clone(play.buffer_text(&p))
+	defer delete(before)
+	play.run_command(&p, "lsp.format")
+	testing.expectf(
+		t,
+		wait_text_changed(&p, before, 12 * time.Second),
+		"lsp.format should change buffer; still %q; messages=%v",
+		play.buffer_text(&p),
+		editor.messages(&p.app.editor),
+	)
+
+	play.keys(&p, "u")
+	play.assert_buffer_text(t, &p, before)
+	play.keys(&p, "==")
+	testing.expectf(
+		t,
+		wait_text_changed(&p, before, 12 * time.Second),
+		"== should fall back to document format; still %q; messages=%v",
+		play.buffer_text(&p),
+		editor.messages(&p.app.editor),
+	)
+}
+
+@(private = "file")
+wait_text_changed :: proc(p: ^play.Play, before: string, timeout: time.Duration) -> bool {
+	start := time.now()
+	for time.since(start) < timeout {
+		app.frame(p.app)
+		if play.buffer_text(p) != before {
+			return true
+		}
+		time.sleep(10 * time.Millisecond)
+	}
+	return false
+}

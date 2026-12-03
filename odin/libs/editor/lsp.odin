@@ -9,9 +9,9 @@ import "libs:buffer"
 import "libs:model"
 import "libs:process"
 
-// Language Server Sessions: one server process per (catalog id, root, Workspace). Every File
-// Buffer the catalog matches is attached as a document of its server; edits stream to the server
-// as full-text didChange once per frame, so diagnostics stay current without a request.
+// Language Server Sessions: one server process per (catalog id, root, Workspace). A File Buffer
+// may attach to several matching servers at once (HTML + Tailwind, TS + Tailwind). Edits stream
+// to each as full-text didChange once per frame, so diagnostics stay current without a request.
 
 Lsp_Server :: struct {
 	// Stable handle; slots in `lsp_servers` move when servers are removed.
@@ -57,6 +57,7 @@ start_language_server :: proc(
 	cwd := "",
 	server_id := "",
 	language_id := "plaintext",
+	init_options := "",
 ) -> (
 	Owned_Process_Id,
 	bool,
@@ -76,6 +77,7 @@ start_language_server :: proc(
 		root,
 		process.Workspace_Tag(int(workspace.id)),
 		e.model.allocator,
+		init_options,
 	)
 	if !ok {
 		return 0, false
@@ -104,25 +106,29 @@ start_language_server :: proc(
 		active = true,
 		progress = true,
 	)
-	// Attach every open File Buffer this server serves (restart re-opens them all). Buffers taken
-	// from another server may leave it with no documents; those servers are stopped below.
-	left: [dynamic]int
-	left.allocator = context.temp_allocator
+	// Attach every open File Buffer this server serves (restart re-opens them all).
 	for &b in workspace.buffers {
 		if b.kind != .File || len(b.path) == 0 {
 			continue
 		}
 		lang := language_id
 		if !lsp_client.paths_equal(b.path, source_path) {
-			spec, found := language_server_for_path(b.path)
-			if len(server_id) == 0 || !found || spec.id != server_id || !path_under(b.path, root) {
+			if len(server_id) == 0 || !path_under(b.path, root) {
 				continue
 			}
-			lang = spec_language_id(spec, b.path)
+			matched := false
+			for spec in language_servers_for_path(b.path, context.temp_allocator) {
+				if spec.id == server_id {
+					lang = spec_language_id(spec, b.path)
+					matched = true
+					break
+				}
+			}
+			if !matched {
+				continue
+			}
 		}
-		if previous := lsp_attach(e, server, workspace.id, &b, lang); previous != 0 {
-			append(&left, previous)
-		}
+		lsp_attach(e, server, workspace.id, &b, lang)
 	}
 	if model.find_file_buffer(workspace, source_path) == nil {
 		// Plays may start a server for a file not open in a Buffer: send the disk text.
@@ -130,16 +136,10 @@ start_language_server :: proc(
 			lsp_client.open_document(&server.session, source_path, language_id, text)
 		}
 	}
-	for previous in left {
-		if old := lsp_server_by_serial(e, previous); old != nil && previous != serial && len(old.session.documents) == 0 {
-			lsp_stop_server(e, previous)
-		}
-	}
 	return process_id, true
 }
 
-// Attaches `b` to `server` (one server per Buffer). Returns the serial of the server it moved
-// away from, which no longer has the document open, or 0.
+// Attaches `b` to `server` without detaching other servers (multi-LSP per file).
 @(private)
 lsp_attach :: proc(
 	e: ^Editor,
@@ -147,29 +147,16 @@ lsp_attach :: proc(
 	workspace: model.Workspace_Id,
 	b: ^model.Buffer,
 	language_id: string,
-) -> (
-	previous: int,
 ) {
-	text := buffer.contents(&b.text, context.temp_allocator)
 	for &doc in e.lsp_documents {
-		if doc.workspace != workspace || doc.buffer != b.id {
-			continue
+		if doc.workspace == workspace && doc.buffer == b.id && doc.server == server.serial {
+			doc.synced_gen = b.text.edit_gen
+			return
 		}
-		if doc.server == server.serial {
-			return 0
-		}
-		if old := lsp_server_by_serial(e, doc.server); old != nil {
-			lsp_client.close_document(&old.session, b.path)
-			previous = doc.server
-		}
-		doc.server = server.serial
-		doc.synced_gen = b.text.edit_gen
-		lsp_client.open_document(&server.session, b.path, language_id, text)
-		return previous
 	}
+	text := buffer.contents(&b.text, context.temp_allocator)
 	lsp_client.open_document(&server.session, b.path, language_id, text)
 	append(&e.lsp_documents, Lsp_Document{workspace = workspace, buffer = b.id, server = server.serial, synced_gen = b.text.edit_gen})
-	return 0
 }
 
 // Ends one server and forgets its documents.
@@ -220,12 +207,17 @@ lsp_poll :: proc(e: ^Editor) {
 	for i := len(e.lsp_servers) - 1; i >= 0; i -= 1 {
 		server := &e.lsp_servers[i]
 		lsp_client.poll(&server.session)
+		lsp_client.refresh_pull_diagnostics_if_needed(&server.session)
 		msgs: [dynamic]string
 		msgs.allocator = context.temp_allocator
 		lsp_client.take_messages(&server.session, &msgs)
 		for msg in msgs {
 			log_message(e, msg)
 		}
+		lsp_apply_progress(e, server)
+		lsp_drain_show_documents(e, server)
+		lsp_drain_external_document(e, server)
+		lsp_drain_inline_completion(e, server)
 		if server.session.initialized && !server.toast_ready {
 			server.toast_ready = true
 			label := server.server_id if len(server.server_id) > 0 else "language server"
@@ -240,13 +232,22 @@ lsp_poll :: proc(e: ^Editor) {
 		}
 		if owned_process_exited(e, server.session.process_id) {
 			name := server.server_id if len(server.server_id) > 0 else "language server"
-			log_message(e, fmt.tprintf("lsp: %s exited; run lsp.start to restart it", name))
+			code, _ := owned_process_exit_code(e, server.session.process_id)
+			tail := lsp_client.log_text(&server.session)
+			if len(tail) > 240 {
+				tail = tail[len(tail) - 240:]
+			}
+			detail := fmt.tprintf("exit %d — Run lsp.start to restart it", code)
+			if len(tail) > 0 {
+				detail = fmt.tprintf("exit %d — %s", code, tail)
+			}
+			log_message(e, fmt.tprintf("lsp: %s exited (code %d); log tail:\n%s", name, code, tail))
 			notify_simple(
 				e,
 				fmt.tprintf("lsp.%d", server.serial),
 				.Error,
 				fmt.tprintf("%s exited", name),
-				"Run lsp.start to restart it",
+				detail,
 			)
 			lsp_stop_server(e, server.serial)
 		}
@@ -265,15 +266,60 @@ lsp_poll :: proc(e: ^Editor) {
 			unordered_remove(&e.lsp_documents, i)
 			continue
 		}
-		if b.text.edit_gen != doc.synced_gen {
-			lsp_client.change_document(&server.session, b.path, buffer.contents(&b.text, context.temp_allocator))
-			doc.synced_gen = b.text.edit_gen
-		}
+		_ = lsp_sync_document(e, server, doc, b)
 	}
 	lsp_handle_locations(e)
 	lsp_actions_poll(e)
 	autocomplete_poll(e)
 	hover_poll(e)
+}
+
+// Maps `$/progress` updates onto the toast stack (Rust apply_lsp_notifications parity).
+@(private)
+lsp_apply_progress :: proc(e: ^Editor, server: ^Lsp_Server) {
+	notes: [dynamic]lsp_client.Progress_Notification
+	notes.allocator = context.temp_allocator
+	lsp_client.take_progress(&server.session, &notes)
+	if len(notes) == 0 {
+		return
+	}
+	label := server.server_id if len(server.server_id) > 0 else "language server"
+	for note in notes {
+		body: [dynamic]string
+		body.allocator = context.temp_allocator
+		if len(note.body0) > 0 {
+			append(&body, note.body0)
+		}
+		if len(note.body1) > 0 {
+			append(&body, note.body1)
+		}
+		severity: Notification_Severity
+		switch note.level {
+		case .Info:
+			severity = .Info
+		case .Success:
+			severity = .Success
+		case .Warning:
+			severity = .Warning
+		case .Error:
+			severity = .Error
+		}
+		prog: Notification_Progress
+		if note.has_progress {
+			prog = {has = true, percentage = note.percentage}
+		}
+		_ = notify(
+			e,
+			Notification_Update {
+				key = fmt.tprintf("progress:%s:%s:%s", label, server.root, note.token),
+				severity = severity,
+				title = fmt.tprintf("LSP · %s", label),
+				body_lines = body[:],
+				progress = prog,
+				active = note.active,
+			},
+		)
+	}
 }
 
 // didClose for session documents no open Buffer of its Workspace still shows.
@@ -288,12 +334,175 @@ lsp_close_orphans :: proc(e: ^Editor, server: ^Lsp_Server) {
 	}
 }
 
-// didSave for a File Buffer just written.
+// Flush pending didChange, then didSave, for a File Buffer just written (every attached server).
+// LSP 3.17: servers apply didChange in order and treat didSave against the synced document;
+// save must not race ahead of an unflushed edit (frame order: handle_input before lsp_poll).
 @(private)
 lsp_saved :: proc(e: ^Editor, b: ^model.Buffer) {
-	if server, _ := lsp_for_buffer(e, b); server != nil {
-		lsp_client.save_document(&server.session, b.path)
+	workspace := model.active_workspace(&e.model)
+	if workspace == nil || b == nil {
+		return
 	}
+	for &doc in e.lsp_documents {
+		if doc.workspace != workspace.id || doc.buffer != b.id {
+			continue
+		}
+		if server := lsp_server_by_serial(e, doc.server); server != nil {
+			_ = lsp_sync_document(e, server, &doc, b)
+			lsp_client.save_document(&server.session, b.path)
+		}
+	}
+	// Open docs already got didSave. Skip didChangeWatchedFiles Changed for that path —
+	// create/delete still go through `lsp_notify_disk_changes` (oil / new files).
+}
+
+// Sends didChange when the Buffer is ahead of the server's copy. Advances synced_gen only
+// after a successful send so a failed flush cannot hide pending edits.
+@(private)
+lsp_sync_document :: proc(e: ^Editor, server: ^Lsp_Server, doc: ^Lsp_Document, b: ^model.Buffer) -> bool {
+	_ = e
+	if b == nil || server == nil || doc == nil {
+		return false
+	}
+	if b.text.edit_gen == doc.synced_gen {
+		return true
+	}
+	if !lsp_client.change_document(&server.session, b.path, buffer.contents(&b.text, context.temp_allocator)) {
+		return false
+	}
+	doc.synced_gen = b.text.edit_gen
+	return true
+}
+
+// Fans disk create/change/delete to every live Language Server Session (Roslyn project system).
+lsp_notify_disk_changes :: proc(e: ^Editor, changes: []lsp_client.File_Change) {
+	if e == nil || len(changes) == 0 {
+		return
+	}
+	for &server in e.lsp_servers {
+		_ = lsp_client.notify_watched_files(&server.session, changes)
+	}
+}
+
+@(private)
+lsp_drain_show_documents :: proc(e: ^Editor, server: ^Lsp_Server) {
+	docs: [dynamic]lsp_client.Show_Document
+	docs.allocator = context.temp_allocator
+	lsp_client.take_show_documents(&server.session, &docs)
+	for doc in docs {
+		_ = browser_open_url(e, doc.url, model.NO_BUFFER)
+	}
+}
+
+@(private)
+lsp_drain_external_document :: proc(e: ^Editor, server: ^Lsp_Server) {
+	doc, ok := lsp_client.take_external_document(&server.session)
+	if !ok {
+		return
+	}
+	name := external_buffer_name(doc.uri)
+	workspace := model.active_workspace(&e.model)
+	if workspace == nil {
+		return
+	}
+	id := model.NO_BUFFER
+	for &b in workspace.buffers {
+		if b.kind == .Scratch && b.name == name {
+			id = b.id
+			break
+		}
+	}
+	if id == model.NO_BUFFER {
+		id = model.create_buffer(&e.model, workspace, name, .Scratch)
+	}
+	if id == model.NO_BUFFER {
+		return
+	}
+	model.focus_buffer(workspace, id)
+	if focused := model.focused_buffer(&e.model); focused != nil {
+		_ = buffer.replace_untracked(&focused.text, 0, buffer.length(&focused.text), doc.source)
+		line := e.lsp_external_line if e.lsp_external_server == server.serial else 0
+		col := e.lsp_external_col if e.lsp_external_server == server.serial else 0
+		utf8 := e.lsp_external_utf8 || e.lsp_external_server != server.serial
+		start := buffer.offset_of_line(&focused.text, line)
+		if start < 0 {
+			buffer.set_cursor(&focused.text, 0)
+		} else {
+			if !utf8 && col > 0 {
+				text, _ := buffer.text_slice(&focused.text, start, buffer.line_end(&focused.text, start), context.temp_allocator)
+				col = lsp_client.utf16_to_byte(text, col)
+			}
+			buffer.set_cursor(&focused.text, min(start + max(col, 0), buffer.line_end(&focused.text, start)))
+		}
+		if e.lsp_external_server == server.serial {
+			e.lsp_external_server = 0
+		}
+	}
+}
+
+@(private)
+external_buffer_name :: proc(uri: string) -> string {
+	base := uri
+	if slash := strings.last_index_any(uri, "/\\"); slash >= 0 && slash + 1 < len(uri) {
+		base = uri[slash + 1:]
+	}
+	if len(base) == 0 {
+		base = "external"
+	}
+	return fmt.tprintf("*%s*", base)
+}
+
+@(private)
+lsp_drain_inline_completion :: proc(e: ^Editor, server: ^Lsp_Server) {
+	item, ok := lsp_client.take_inline_completion(&server.session)
+	if !ok {
+		return
+	}
+	delete(e.inline_ghost, e.model.allocator)
+	delete(e.inline_ghost_command, e.model.allocator)
+	e.inline_ghost = strings.clone(item.insert_text, e.model.allocator)
+	e.inline_ghost_command = strings.clone(item.command, e.model.allocator)
+	e.inline_ghost_server = server.serial
+	e.inline_ghost_seq += 1
+}
+
+// Clears ghost text after the buffer changes (caller: input / accept).
+clear_inline_ghost :: proc(e: ^Editor) {
+	if e == nil {
+		return
+	}
+	delete(e.inline_ghost, e.model.allocator)
+	delete(e.inline_ghost_command, e.model.allocator)
+	e.inline_ghost = ""
+	e.inline_ghost_command = ""
+	e.inline_ghost_server = 0
+}
+
+// Inserts the ghost text at the cursor when Copilot (or similar) offered one.
+accept_inline_ghost :: proc(e: ^Editor) -> bool {
+	if e == nil || len(e.inline_ghost) == 0 {
+		return false
+	}
+	text := strings.clone(e.inline_ghost, context.temp_allocator)
+	command := strings.clone(e.inline_ghost_command, context.temp_allocator)
+	server := lsp_server_by_serial(e, e.inline_ghost_server)
+	clear_inline_ghost(e)
+	if !accept_completion_text(e, text, false, 0, 0) {
+		return false
+	}
+	if server != nil && len(command) > 0 {
+		_ = lsp_client.notify_inline_completion_accepted(&server.session, command)
+	}
+	return true
+}
+
+// Asks the focused Buffer's Copilot session for ghost text (no-op when none attached).
+request_inline_ghost :: proc(e: ^Editor) -> bool {
+	server, b, line, col := lsp_focused(e)
+	if server == nil || server.server_id != "copilot-language-server" {
+		return false
+	}
+	return lsp_client.request_inline_completion(&server.session, b.path, line, col)
 }
 
 // --- Lookup ---------------------------------------------------------------------------------
@@ -337,19 +546,37 @@ lsp_document_buffer :: proc(e: ^Editor, doc: Lsp_Document) -> ^model.Buffer {
 	return model.find_buffer(workspace, doc.buffer)
 }
 
-// The server `b` (in the active Workspace) is attached to.
+// Primary server for `b` in the active Workspace: prefers a catalog match without activation
+// markers (HTML/TS over Tailwind) when several are attached.
 @(private)
 lsp_for_buffer :: proc(e: ^Editor, b: ^model.Buffer) -> (^Lsp_Server, ^Lsp_Document) {
 	workspace := model.active_workspace(&e.model)
 	if workspace == nil || b == nil {
 		return nil, nil
 	}
+	primary_id := ""
+	if spec, ok := language_server_for_path(b.path); ok {
+		primary_id = spec.id
+	}
+	fallback_server: ^Lsp_Server
+	fallback_doc: ^Lsp_Document
 	for &doc in e.lsp_documents {
-		if doc.workspace == workspace.id && doc.buffer == b.id {
-			return lsp_server_by_serial(e, doc.server), &doc
+		if doc.workspace != workspace.id || doc.buffer != b.id {
+			continue
+		}
+		server := lsp_server_by_serial(e, doc.server)
+		if server == nil {
+			continue
+		}
+		if len(primary_id) > 0 && server.server_id == primary_id {
+			return server, &doc
+		}
+		if fallback_server == nil {
+			fallback_server = server
+			fallback_doc = &doc
 		}
 	}
-	return nil, nil
+	return fallback_server, fallback_doc
 }
 
 // The focused File Buffer's server with the server's copy brought up to date, plus the request
@@ -365,10 +592,7 @@ lsp_focused :: proc(e: ^Editor) -> (server: ^Lsp_Server, b: ^model.Buffer, line,
 	if server == nil || !lsp_client.ready(&server.session) {
 		return nil, b, 0, 0
 	}
-	if b.text.edit_gen != doc.synced_gen {
-		lsp_client.change_document(&server.session, b.path, buffer.contents(&b.text, context.temp_allocator))
-		doc.synced_gen = b.text.edit_gen
-	}
+	_ = lsp_sync_document(e, server, doc, b)
 	line, col = buffer.line_col(&b.text, b.text.cursor)
 	return server, b, line, col
 }
@@ -404,30 +628,40 @@ diagnostics :: proc(e: ^Editor) -> []lsp_client.Diagnostic {
 }
 
 // Diagnostics for `b` with byte columns, appended to `out` (temp-friendly; messages are views).
+// Merges every attached server so HTML+Tailwind (etc.) all show in the gutter.
 buffer_diagnostics :: proc(e: ^Editor, b: ^model.Buffer, out: ^[dynamic]Buffer_Diagnostic) {
 	if b == nil || b.kind != .File {
 		return
 	}
-	server, _ := lsp_for_buffer(e, b)
-	if server == nil {
+	workspace := model.active_workspace(&e.model)
+	if workspace == nil {
 		return
 	}
-	session := &server.session
-	for d in session.diagnostics {
-		if !lsp_client.uri_matches_path(d.uri, b.path) {
+	for &doc in e.lsp_documents {
+		if doc.workspace != workspace.id || doc.buffer != b.id {
 			continue
 		}
-		append(
-			out,
-			Buffer_Diagnostic {
-				line = d.line,
-				start = lsp_byte_col(session, &b.text, d.line, d.start),
-				end_line = d.end_line,
-				end = lsp_byte_col(session, &b.text, d.end_line, d.end),
-				severity = d.severity,
-				message = d.message,
-			},
-		)
+		server := lsp_server_by_serial(e, doc.server)
+		if server == nil {
+			continue
+		}
+		session := &server.session
+		for d in session.diagnostics {
+			if !lsp_client.uri_matches_path(d.uri, b.path) {
+				continue
+			}
+			append(
+				out,
+				Buffer_Diagnostic {
+					line = d.line,
+					start = lsp_byte_col(session, &b.text, d.line, d.start),
+					end_line = d.end_line,
+					end = lsp_byte_col(session, &b.text, d.end_line, d.end),
+					severity = d.severity,
+					message = d.message,
+				},
+			)
+		}
 	}
 }
 

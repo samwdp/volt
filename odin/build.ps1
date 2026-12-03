@@ -1,14 +1,16 @@
-﻿# Builds the Odin tree on Windows. Usage: ./build.ps1 [build|run|run-hidden|test|play]
+﻿# Builds the Odin tree on Windows. Usage: ./build.ps1 [build|run|run-hidden|test|play] [out-dir]
+# Example: ./build.ps1 build c:/tools/volt/release
 param(
     [ValidateSet('build', 'run', 'run-hidden', 'test', 'play')]
-    [string]$Task = 'build'
+    [string]$Task = 'build',
+    [string]$OutDir = ''
 )
 
 $ErrorActionPreference = 'Stop'
 $Root = $PSScriptRoot
 $Odin = if ($env:ODIN) { $env:ODIN } else { 'C:\tools\odin\odin.exe' }
 $OdinRoot = Split-Path $Odin -Parent
-$Out = Join-Path $Root 'build'
+$Out = if ($OutDir) { $ExecutionContext.SessionState.Path.GetUnresolvedProviderPathFromPSPath($OutDir) } else { Join-Path $Root 'build' }
 $Flags = @(
     "-collection:clients=$Root\clients",
     "-collection:libs=$Root\libs",
@@ -87,6 +89,7 @@ switch ($Task) {
         Invoke-Odin test "$Root\libs\buffer" "-out:$Out\buffer_test.exe" @Flags
         Invoke-Odin test "$Root\libs\host" "-out:$Out\host_test.exe" @Flags
         Invoke-Odin test "$Root\libs\calculator" "-out:$Out\calculator_test.exe" @Flags
+        Invoke-Odin test "$Root\libs\markdown" "-out:$Out\markdown_test.exe" @Flags
     }
     # SDL video state is process-global, so Plays run on one thread.
     'play' {

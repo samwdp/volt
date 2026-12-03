@@ -145,6 +145,24 @@ notification_has_key :: proc(e: ^Editor, key: string) -> bool {
 	return false
 }
 
+// Drops the toast with `key`, if shown. Click dismiss uses this (MVP; action hooks later).
+notification_clear :: proc(e: ^Editor, key: string) -> bool {
+	center := &e.notifications
+	removed := false
+	for i := len(center.entries) - 1; i >= 0; i -= 1 {
+		if center.entries[i].key != key {
+			continue
+		}
+		notification_free_entry(&center.entries[i], e.model.allocator)
+		ordered_remove(&center.entries, i)
+		removed = true
+	}
+	if removed {
+		center.revision += 1
+	}
+	return removed
+}
+
 notify_simple :: proc(
 	e: ^Editor,
 	key: string,

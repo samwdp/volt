@@ -65,6 +65,46 @@ apply_vim_action :: proc(e: ^Editor, b: ^buffer.Buffer, action: Action) {
 		debug_pause(e)
 	case .Debug_Restart:
 		debug_restart(e)
+	case .Debug_Start_Last:
+		_ = debug_start_last(e)
+	case .Debug_Start_Recent:
+		_ = debug_start_recent(e)
+	case .Debug_Start_Picker:
+		_ = debug_start_picker(e)
+	case .Debug_Log:
+		_ = debug_open_log(e)
+	case .Debug_Breakpoints:
+		_ = debug_open_breakpoints(e)
+	case .Debug_Locals:
+		_ = debug_open_locals(e)
+	case .Debug_Repl:
+		_ = debug_open_repl(e)
+	case .Debug_Delete_Breakpoint:
+		debug_delete_breakpoint(e)
+	case .Debug_Expressions_Add:
+		debug_expressions_add_prompt(e)
+	case .Debug_Expressions_Remove:
+		debug_expressions_remove(e)
+	case .Debug_Eval:
+		debug_eval_prompt(e)
+	case .Debug_Eval_At_Point:
+		debug_eval_at_point(e)
+	case .Debug_Switch_Thread:
+		_ = debug_switch_thread(e)
+	case .Debug_Switch_Stack_Frame:
+		_ = debug_switch_stack_frame(e)
+	case .Debug_Breakpoint_Condition:
+		debug_breakpoint_condition_prompt(e)
+	case .Debug_Breakpoint_Hit_Condition:
+		debug_breakpoint_hit_condition_prompt(e)
+	case .Debug_Breakpoint_Log_Message:
+		debug_breakpoint_log_message_prompt(e)
+	case .Debug_Toggle_Variable:
+		debug_toggle_variable(e)
+	case .Debug_Goto_Breakpoint:
+		debug_goto_breakpoint(e)
+	case .Debug_Attach:
+		debug_attach_prompt(e)
 	case .Lsp_Restart:
 		lsp_restart_focused(e)
 	case .Lsp_Log:
@@ -445,7 +485,7 @@ apply_vim_action :: proc(e: ^Editor, b: ^buffer.Buffer, action: Action) {
 @(private)
 pending_text :: proc(e: ^Editor, b: ^buffer.Buffer, text: string) {
 	kind := e.vim.pending_kind
-	if kind == .Search_Forward || kind == .Search_Backward || kind == .Ex_Command {
+	if kind == .Search_Forward || kind == .Search_Backward || kind == .Ex_Command || kind == .Line_Prompt {
 		append(&e.vim.search_input, ..transmute([]u8)text)
 		return
 	}
@@ -821,14 +861,10 @@ operate_lines :: proc(e: ^Editor, b: ^buffer.Buffer, op: Operator, origin, start
 
 // The formatting operator (`==`, `{count}==`, `=ap`, `=j`, Visual `=` / `gq`): asks the focused
 // Buffer's Language Server to format the lines from the one holding `first` to the one holding
-// `last` (a textDocument/rangeFormatting request, through lsp_format_lines). The edits arrive
-// asynchronously and are applied as one undo step by the LSP response handler; with no server
-// the statusline says why instead of the keys silently doing nothing.
-//
-// Rust sends every one of these to `workspace.format`, which reformats the whole Buffer with an
-// external formatter, so `==` on one line could rewrite the entire file. Here the range the user
-// picked is the range that is formatted, and the formatter is the Language Server the Buffer
-// already talks to, so no second formatter registry is needed.
+// `last` (textDocument/rangeFormatting through lsp_format_lines). Servers that only advertise
+// documentFormattingProvider (OLS) fall back to formatting the whole document — same practical
+// outcome as Rust's workspace.format path. Edits arrive asynchronously as one undo step; with no
+// server the statusline says why instead of the keys silently doing nothing.
 @(private)
 format_lines :: proc(e: ^Editor, b: ^buffer.Buffer, first, last: int) {
 	buffer.set_cursor(b, first_non_blank(b, buffer.line_start(b, first)))
@@ -1158,7 +1194,7 @@ goto_mark :: proc(e: ^Editor, b: ^buffer.Buffer, name: rune, linewise: bool) {
 		if current := model.active_workspace(&e.model); current != nil && model.popup_focused(current) {
 			model.close_popup(current)
 		}
-		model.switch_workspace(&e.model, index)
+		switch_workspace(e, index)
 		if !model.focus_buffer(model.active_workspace(&e.model), owner.id) {
 			motion_fail(e)
 			return
@@ -1596,7 +1632,7 @@ visual_move_lines :: proc(e: ^Editor, b: ^buffer.Buffer, down: bool) {
 	buffer.set_cursor(b, cursor_to)
 }
 
-// `g c` in Visual mode: toggles `// ` comments on the selected lines.
+// `g c` in Visual mode: toggles the language line-comment token on the selected lines.
 @(private)
 visual_toggle_comment :: proc(e: ^Editor, b: ^buffer.Buffer) {
 	if e.vim.mode != .Visual {

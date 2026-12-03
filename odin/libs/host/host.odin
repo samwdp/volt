@@ -14,10 +14,12 @@ User_Library :: struct {
 	packages:    []sdk.Package,
 	// Statusline layout and theme colours; same lifetime as packages.
 	chrome:      sdk.Chrome,
-	// Optional exports: empty when the library does not export them.
+	// Optional exports: empty / zero when the library does not export them.
 	languages:   []sdk.Language,
 	themes:      []sdk.Theme,
 	snippets:    []sdk.Snippet,
+	markdown_pretty: sdk.Markdown_Pretty_Config,
+	has_markdown_pretty: bool,
 }
 
 Library_Not_Found :: struct {
@@ -90,6 +92,13 @@ load :: proc(path: string) -> (lib: User_Library, err: Load_Error) {
 	if address, has := dynlib.symbol_address(handle, sdk.SNIPPETS_SYMBOL); has {
 		snippets := (sdk.Snippets_Proc)(address)(&count)
 		lib.snippets = snippets[:count]
+	}
+	if address, has := dynlib.symbol_address(handle, sdk.MARKDOWN_PRETTY_SYMBOL); has {
+		pretty := (sdk.Markdown_Pretty_Proc)(address)()
+		if pretty != nil {
+			lib.markdown_pretty = pretty^
+			lib.has_markdown_pretty = true
+		}
 	}
 	return lib, nil
 }

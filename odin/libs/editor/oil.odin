@@ -31,6 +31,7 @@ OIL_DEFAULTS :: Oil_Options {
 OIL_HELP :: `oil: edit in Insert, Escape applies (trailing / = directory). dd deletes. yy/p copies.
 enter      open entry               -          parent directory
 g p        preview in next pane     g w        open as Project Workspace
+g w n      create git worktree      (branch picker, then type dirname)
 ctrl+\     open in vertical split   ctrl+|     open in horizontal split
 g .        toggle dot entries       g s        cycle sort (name, name desc, recent)
 g \        toggle Recycle Bin       g o        open with the system
@@ -164,7 +165,11 @@ oil_cycle_sort :: proc(e: ^Editor) -> bool {
 
 oil_toggle_trash :: proc(e: ^Editor) -> bool {
 	e.oil.trash = !e.oil.trash
-	log_message(e, "oil: deletes go to the Recycle Bin" if e.oil.trash else "oil: deletes are permanent")
+	when ODIN_OS == .Windows {
+		log_message(e, "oil: deletes go to the Recycle Bin" if e.oil.trash else "oil: deletes are permanent")
+	} else {
+		log_message(e, "oil: deletes go to Trash" if e.oil.trash else "oil: deletes are permanent")
+	}
 	return true
 }
 
@@ -183,19 +188,13 @@ oil_entry_path :: proc(e: ^Editor) -> (path: string, is_dir: bool, ok: bool) {
 	return join_path(dir, strings.trim_suffix(entry, "/")), is_dir, true
 }
 
-// Opens the entry with the program Windows associates with it (folders open in Explorer).
+// Opens the entry with the OS default handler (Explorer / xdg-open / open).
 oil_open_external :: proc(e: ^Editor) -> bool {
 	path, _, ok := oil_entry_path(e)
 	if !ok {
 		return false
 	}
-	native, _ := strings.replace_all(path, "/", "\\", context.temp_allocator)
-	result := win.ShellExecuteW(nil, win.utf8_to_wstring("open"), win.utf8_to_wstring(native), nil, nil, win.SW_SHOWNORMAL)
-	if uintptr(rawptr(result)) <= 32 {
-		log_message(e, fmt.tprintf("oil: cannot open %s externally", native))
-		return false
-	}
-	return true
+	return open_path_external(e, path)
 }
 
 // Shows the entry in the next Pane (splitting once if there is only one) and keeps focus on the
@@ -237,18 +236,22 @@ oil_show_help :: proc(e: ^Editor) -> bool {
 	return true
 }
 
-// Moves `path` (a file or directory) to the Recycle Bin.
+// Moves `path` (a file or directory) to the system trash.
 oil_trash :: proc(path: string) -> bool {
-	native, _ := strings.replace_all(path, "/", "\\", context.temp_allocator)
-	// pFrom is a list of paths, each NUL-terminated, ending with an extra NUL.
-	from := win.utf8_to_utf16(native, context.temp_allocator)
-	list := make([]u16, len(from) + 2, context.temp_allocator)
-	copy(list, from)
-	op := win.SHFILEOPSTRUCTW {
-		wFunc  = win.FO_DELETE,
-		pFrom  = cstring16(raw_data(list)),
-		fFlags = win.FOF_ALLOWUNDO | win.FOF_NOCONFIRMATION | win.FOF_SILENT | win.FOF_NOERRORUI,
+	when ODIN_OS == .Windows {
+		native, _ := strings.replace_all(path, "/", "\\", context.temp_allocator)
+		// pFrom is a list of paths, each NUL-terminated, ending with an extra NUL.
+		from := win.utf8_to_utf16(native, context.temp_allocator)
+		list := make([]u16, len(from) + 2, context.temp_allocator)
+		copy(list, from)
+		op := win.SHFILEOPSTRUCTW {
+			wFunc  = win.FO_DELETE,
+			pFrom  = cstring16(raw_data(list)),
+			fFlags = win.FOF_ALLOWUNDO | win.FOF_NOCONFIRMATION | win.FOF_SILENT | win.FOF_NOERRORUI,
+		}
+		return win.SHFileOperationW(&op) == 0 && !op.fAnyOperationsAborted
+	} else {
+		return oil_trash_unix(path)
 	}
-	return win.SHFileOperationW(&op) == 0 && !op.fAnyOperationsAborted
 }
 

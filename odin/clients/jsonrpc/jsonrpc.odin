@@ -35,6 +35,9 @@ feed :: proc(p: ^Parser, text: string) {
 	append(&p.data, ..transmute([]u8)text)
 }
 
+// Drop JSON-RPC bodies larger than this so a multi-MB completion dump cannot freeze the UI on parse.
+MAX_BODY_BYTES :: 1_048_576
+
 // Returns one complete body. The caller owns `body`.
 next :: proc(p: ^Parser, allocator := context.allocator) -> (body: string, ok: bool) {
 	if p == nil || p.cursor >= len(p.data) {
@@ -68,11 +71,18 @@ next :: proc(p: ^Parser, allocator := context.allocator) -> (body: string, ok: b
 	if body_end > len(p.data) {
 		return "", false
 	}
-	body = strings.clone(string(p.data[body_start:body_end]), allocator)
+	oversized := content_length > MAX_BODY_BYTES
+	if !oversized {
+		body = strings.clone(string(p.data[body_start:body_end]), allocator)
+	}
 	p.cursor = body_end
 	if p.cursor == len(p.data) {
 		clear(&p.data)
 		p.cursor = 0
+	}
+	if oversized {
+		// Drop the frame and keep scanning so one huge completion cannot stall the stream.
+		return next(p, allocator)
 	}
 	return body, true
 }

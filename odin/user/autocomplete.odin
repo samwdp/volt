@@ -1,6 +1,6 @@
 package user
 
-import "user:sdk"
+import "sdk"
 
 // The `autocomplete` Builtin Plugin: LSP completions in an overlay at the cursor. ctrl+space opens
 // it from Insert; ctrl+n / ctrl+p move, ctrl+y accepts and ctrl+e closes while it is open.
@@ -17,12 +17,12 @@ autocomplete_specs := [?]Command_Spec {
 
 @(private)
 autocomplete_key_bindings := [?]sdk.Key_Binding {
-	{chord = "ctrl+space", command = "autocomplete.trigger", scope = .Global, vim_mode = .Insert},
-	{chord = "ctrl+n", command = "autocomplete.next", scope = .Autocomplete, vim_mode = .Insert},
-	{chord = "ctrl+p", command = "autocomplete.previous", scope = .Autocomplete, vim_mode = .Insert},
-	{chord = "ctrl+y", command = "autocomplete.accept", scope = .Autocomplete, vim_mode = .Insert},
-	{chord = "ctrl+e", command = "autocomplete.cancel", scope = .Autocomplete, vim_mode = .Insert},
-	{chord = "tab", command = "autocomplete.docs", scope = .Autocomplete, vim_mode = .Insert},
+	kb("autocomplete.trigger", .Global, .Insert, kc(' ', MOD_CTRL)),
+	kb("autocomplete.next", .Autocomplete, .Insert, kc('n', MOD_CTRL)),
+	kb("autocomplete.previous", .Autocomplete, .Insert, kc('p', MOD_CTRL)),
+	kb("autocomplete.accept", .Autocomplete, .Insert, kc('y', MOD_CTRL)),
+	kb("autocomplete.cancel", .Autocomplete, .Insert, kc('e', MOD_CTRL)),
+	kb("autocomplete.docs", .Autocomplete, .Insert, kc(TAB)),
 }
 
 @(private)

@@ -247,7 +247,7 @@ toggle_comment_lines :: proc(e: ^Editor, b: ^buffer.Buffer, first, last: int) {
 	}
 }
 
-// `gcc`: toggles the comment on the cursor line (a count covers that many lines).
+// `gcc`: toggles the language line-comment token on the cursor line (a count covers that many).
 @(private)
 toggle_line_comment :: proc(e: ^Editor, b: ^buffer.Buffer) {
 	first := buffer.line_start(b, b.cursor)

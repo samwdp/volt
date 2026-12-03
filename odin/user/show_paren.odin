@@ -1,6 +1,6 @@
 package user
 
-import "user:sdk"
+import "sdk"
 
 // The `show_paren` Builtin Plugin: highlights the delimiter matching the one at the cursor.
 

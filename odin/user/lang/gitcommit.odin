@@ -1,6 +1,6 @@
 package lang
 
-import "user:sdk"
+import "../sdk"
 
 GITCOMMIT_HIGHLIGHT_QUERY :: #load("../../assets/grammars/queries/gitcommit/highlights.scm", cstring)
 

@@ -2,7 +2,6 @@ package editor
 
 import "libs:model"
 import "libs:process"
-import "libs:pty"
 
 // Process Launch of an Owned Process under a Share Key, tagged to the active Workspace.
 // A live Owned Process with the same Share Key is joined instead of started again; it dies
@@ -42,15 +41,12 @@ close_workspace :: proc(e: ^Editor, index: int) -> bool {
 	tag := process.Workspace_Tag(int(id))
 	was_active := index == e.model.window.active_workspace
 
-	terminal_tagged := e.terminal.open && process.tagged(&e.processes, e.terminal.process, tag)
 	stream_tagged := e.stream.open && process.tagged(&e.processes, e.stream.process, tag)
 
 	process.close_workspace(&e.processes, tag)
 
 	lsp_stop_workspace(e, id)
-	if terminal_tagged {
-		pty.destroy_terminal(&e.terminal)
-	}
+	close_terminals_for_workspace(e, id)
 	if stream_tagged {
 		e.stream = {}
 	}
@@ -68,13 +64,10 @@ close_workspace :: proc(e: ^Editor, index: int) -> bool {
 		if e.acp_sessions[i].workspace != id {
 			continue
 		}
+		acp_dock_forget_global(e, i)
 		acp_session_release(e, &e.acp_sessions[i])
 		ordered_remove(&e.acp_sessions, i)
-		if i < e.acp_dock.active {
-			e.acp_dock.active -= 1
-		}
 	}
-	e.acp_dock.active = clamp(e.acp_dock.active, 0, max(len(e.acp_sessions) - 1, 0))
 	if len(e.acp_sessions) == 0 {
 		e.acp_dock = {}
 	}
@@ -86,7 +79,11 @@ close_workspace :: proc(e: ^Editor, index: int) -> bool {
 		e.vim.visual_block = false
 		reset_vim_pending(e)
 	}
-	return model.close_workspace(&e.model, index)
+	if !model.close_workspace(&e.model, index) {
+		return false
+	}
+	acp_dock_sync_active(e)
+	return true
 }
 
 // Application Quit: one global teardown of the Process Registry (not a loop of Workspace Closes),
@@ -99,6 +96,6 @@ quit :: proc(e: ^Editor) {
 	}
 	clear(&e.acp_sessions)
 	e.acp_dock = {}
-	pty.destroy_terminal(&e.terminal)
+	destroy_all_terminals(e)
 	e.stream = {}
 }

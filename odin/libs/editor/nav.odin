@@ -1,5 +1,6 @@
 package editor
 
+import "core:slice"
 import "core:strings"
 import "clients:lsp_client"
 import "libs:buffer"
@@ -69,10 +70,10 @@ open_location :: proc(e: ^Editor, path: string, line, col: int) -> bool {
 
 // --- Language Server ------------------------------------------------------------------------
 
-// Whether the focused Buffer is attached to a live Language Server Session.
+// Whether the focused Buffer is attached to an initialized Language Server Session.
 lsp_ready :: proc(e: ^Editor) -> bool {
 	session := focused_session(e)
-	return session != nil && lsp_client.running(session)
+	return session != nil && lsp_client.ready(session)
 }
 
 @(private)
@@ -136,9 +137,8 @@ lsp_handle_locations :: proc(e: ^Editor) {
 		locations[i] = {uri = strings.clone(loc.uri, context.temp_allocator), line = loc.line, col = loc.col}
 	}
 	if kind == .Definition || len(locations) == 1 {
-		path := lsp_client.uri_to_path(locations[0].uri, context.temp_allocator)
-		if !lsp_open_location(e, path, locations[0].line, locations[0].col, utf8_positions) {
-			log_message(e, strings.concatenate({"lsp: cannot open ", path}, context.temp_allocator))
+		if !lsp_open_location_uri(e, server, locations[0].uri, locations[0].line, locations[0].col, utf8_positions) {
+			log_message(e, strings.concatenate({"lsp: cannot open ", locations[0].uri}, context.temp_allocator))
 		}
 		return
 	}
@@ -146,9 +146,32 @@ lsp_handle_locations :: proc(e: ^Editor) {
 	e.quickfix.title = strings.clone(name, e.model.allocator)
 	for location in locations {
 		path := lsp_client.uri_to_path(location.uri, context.temp_allocator)
+		if !strings.has_prefix(location.uri, "file:") && len(path) == 0 {
+			path = location.uri
+		}
 		quickfix_add(e, path, location.line, location.col)
 	}
 	quickfix_open(e)
+}
+
+// file:// opens on disk; csharp:/ and other schemes fetch text through the session first.
+@(private)
+lsp_open_location_uri :: proc(
+	e: ^Editor,
+	server: ^Lsp_Server,
+	uri: string,
+	line, col: int,
+	utf8_positions: bool,
+) -> bool {
+	if strings.has_prefix(uri, "file:") || (!strings.contains(uri, ":/") && !strings.contains(uri, ":\\")) {
+		path := lsp_client.uri_to_path(uri, context.temp_allocator)
+		return lsp_open_location(e, path, line, col, utf8_positions)
+	}
+	e.lsp_external_line = line
+	e.lsp_external_col = col
+	e.lsp_external_utf8 = utf8_positions
+	e.lsp_external_server = server.serial
+	return lsp_client.request_external_document(&server.session, uri)
 }
 
 // Opens `path` at a server position, converting the column from UTF-16 when needed.
@@ -203,8 +226,6 @@ hover_request :: proc(e: ^Editor, show_now: bool) -> bool {
 		return false
 	}
 	e.hover_anchor = Hover_Anchor{buffer = focused.id, cursor = focused.text.cursor}
-	hover_rebuild_providers(e, focused, "", "")
-	hover_sync_text(e)
 	server, b, line, col := lsp_focused(e)
 	if server != nil {
 		e.hover_server = server.serial
@@ -220,6 +241,9 @@ hover_request :: proc(e: ^Editor, show_now: bool) -> bool {
 		}
 		e.hover_pending = requested
 	}
+	// Rebuild after pending is set so Diagnostics is not the default tab while we wait on LSP.
+	hover_rebuild_providers(e, focused, "", "")
+	hover_sync_text(e)
 	if show_now && len(e.hover_providers) > 0 {
 		e.hover_visible = true
 	}
@@ -270,6 +294,22 @@ severity_label :: proc(s: lsp_client.Severity) -> string {
 	return "error"
 }
 
+// Picker order: Error, Warning, Info, Hint (Rust `lsp_diagnostic_severity_rank`).
+@(private)
+diagnostic_severity_rank :: proc(s: lsp_client.Severity) -> int {
+	switch s {
+	case .Error, .None:
+		return 0
+	case .Warning:
+		return 1
+	case .Information:
+		return 2
+	case .Hint:
+		return 3
+	}
+	return 0
+}
+
 // Merges LSP hover / signature answers into provider tabs. Called from `lsp_poll`.
 @(private)
 hover_poll :: proc(e: ^Editor) {
@@ -296,8 +336,11 @@ hover_poll :: proc(e: ^Editor) {
 		delete(e.hover_signature_text, e.model.allocator)
 		e.hover_signature_text = strings.clone(server.session.signature, e.model.allocator)
 	}
-	// Later answers still merge while the overlay stays visible (`hover_visible`).
-	e.hover_pending = false
+	// Signature can land first; keep pending until hover answers so the LSP tab can still win.
+	// If no hover request is in flight (hover_id==0), signature alone clears pending.
+	if hover_changed || server.session.hover_id == 0 {
+		e.hover_pending = false
+	}
 	focused := model.focused_buffer(&e.model)
 	if focused == nil || focused.id != e.hover_anchor.buffer {
 		return
@@ -305,7 +348,7 @@ hover_poll :: proc(e: ^Editor) {
 	hover_rebuild_providers(e, focused, e.hover_lsp_text, e.hover_signature_text)
 	hover_sync_text(e)
 	e.hover_visible = len(e.hover_providers) > 0
-	if !e.hover_visible {
+	if !e.hover_visible && !e.hover_pending {
 		log_message(e, "hover: nothing under the cursor")
 	}
 }
@@ -315,12 +358,33 @@ hover_visible :: proc(e: ^Editor) -> bool {
 	return e.hover_visible
 }
 
-// Fills the Diagnostics picker from every attached server's published diagnostics.
+// Fills the Diagnostics picker from the active Workspace's servers only (never other Workspaces).
+// Sorted Error→Warning→Info→Hint, then path, line, column, message (Rust diagnostics picker).
 @(private)
 fill_diagnostic_rows :: proc(e: ^Editor) {
+	Row :: struct {
+		label, icon, path: string,
+		line, col, rank:   int,
+		path_key:          string,
+		message_key:       string,
+	}
+	workspace := model.active_workspace(&e.model)
+	if workspace == nil {
+		return
+	}
+	rows := make([dynamic]Row, context.temp_allocator)
 	for &server in e.lsp_servers {
+		if server.workspace != workspace.id {
+			continue
+		}
 		for d in server.session.diagnostics {
 			path := picker_own(e, lsp_client.uri_to_path(d.uri, context.temp_allocator))
+			// Drop publishDiagnostics that escaped this Workspace's root (e.g. ols on a sibling tree).
+			if len(workspace.root) > 0 &&
+			   !paths_equal(path, workspace.root) &&
+			   !path_under(path, workspace.root) {
+				continue
+			}
 			label := picker_own_printf(
 				e,
 				"%s:%d:%d %s: %s",
@@ -331,16 +395,40 @@ fill_diagnostic_rows :: proc(e: ^Editor) {
 				d.message,
 			)
 			append(
-				&e.picker.items,
-				Picker_Row{
+				&rows,
+				Row {
 					label = label,
 					icon = oil_file_icon(path),
 					path = path,
 					line = d.line,
 					col = d.start,
+					rank = diagnostic_severity_rank(d.severity),
+					path_key = strings.to_lower(path, context.temp_allocator),
+					message_key = strings.to_lower(d.message, context.temp_allocator),
 				},
 			)
 		}
+	}
+	slice.sort_by(rows[:], proc(a, b: Row) -> bool {
+		if a.rank != b.rank {
+			return a.rank < b.rank
+		}
+		if a.path_key != b.path_key {
+			return a.path_key < b.path_key
+		}
+		if a.line != b.line {
+			return a.line < b.line
+		}
+		if a.col != b.col {
+			return a.col < b.col
+		}
+		return a.message_key < b.message_key
+	})
+	for r in rows {
+		append(
+			&e.picker.items,
+			Picker_Row{label = r.label, icon = r.icon, path = r.path, line = r.line, col = r.col},
+		)
 	}
 }
 
@@ -408,6 +496,13 @@ quickfix_step :: proc(e: ^Editor, delta: int) {
 
 @(private)
 quickfix_open :: proc(e: ^Editor) {
+	// Ctrl+Q on workspace.search: export current matches into the quickfix list (Rust extra keybind).
+	if e.picker.open && e.picker.source == .Search {
+		export_search_picker_to_quickfix(e)
+	} else if e.picker.open && e.picker.source != .Quickfix {
+		// Other pickers: swallow Ctrl+Q so Global editor.quit does not fire.
+		return
+	}
 	if len(e.quickfix.entries) == 0 {
 		log_message(e, QUICKFIX_EMPTY)
 		return
@@ -420,6 +515,25 @@ quickfix_open :: proc(e: ^Editor) {
 		ensure_picker_scroll(e)
 		sync_picker_cursor(e)
 	}
+}
+
+// Replaces the quickfix list with the current workspace.search picker matches.
+@(private)
+export_search_picker_to_quickfix :: proc(e: ^Editor) {
+	quickfix_clear(e)
+	e.quickfix.title = strings.clone("workspace.search", e.model.allocator)
+	for row in e.picker.rows {
+		if row.line < 0 || len(row.path) == 0 {
+			continue
+		}
+		text := row.label
+		if at := strings.last_index(text, ": "); at >= 0 && at + 2 < len(text) {
+			text = text[at + 2:]
+		}
+		quickfix_add(e, row.path, row.line, row.col, text)
+	}
+	e.quickfix.active = len(e.quickfix.entries) > 0
+	e.quickfix.index = 0
 }
 
 // quickfix.toggle-mark: marks or unmarks the selected picker row, else the current entry.

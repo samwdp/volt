@@ -1,9 +1,10 @@
 package user
 
-import "user:sdk"
+import "sdk"
 
 // The `terminal` Builtin Plugin — parity with Rust `user/terminal.rs`:
 // pane `terminal.open` (`*terminal*`) and popup `terminal.popup` (title "Terminal").
+// Each open creates a new Terminal Buffer + ConPTY (many per Workspace).
 // Shell program comes from `[terminal] program` in global.toml (default: nu on Windows).
 
 @(private)
@@ -23,7 +24,7 @@ terminal_commands: [2]sdk.Command
 
 @(private)
 terminal_key_bindings := [?]sdk.Key_Binding {
-	{chord = "ctrl+`", command = "terminal.open", scope = .Global, vim_mode = .Any},
+	kb("terminal.open", .Global, .Any, kc('`', MOD_CTRL)),
 }
 
 @(private)

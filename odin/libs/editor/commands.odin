@@ -19,9 +19,9 @@ apply_command_action :: proc(e: ^Editor, action: Action) {
 	case .Acp_Pick_Session:
 		acp_pick_session(e)
 	case .Browser_Open:
-		open_bookmark_picker(e, false)
+		browser_prompt_url(e, false)
 	case .Browser_Navigate:
-		open_bookmark_picker(e, true)
+		browser_prompt_url(e, true)
 	case .Browser_Back:
 		browser_request(e, .Back, "browser.back")
 	case .Browser_Forward:
@@ -64,6 +64,8 @@ apply_command_action :: proc(e: ^Editor, action: Action) {
 		lsp_install_focused(e)
 	case .Lsp_Install_Picker:
 		open_picker(e, .Lsp_Install)
+	case .Dap_Install_Server:
+		dap_install_open(e)
 	case .Picker_Open_Icon_Fonts:
 		open_picker(e, .Icon_Fonts)
 	case .Picker_Open_Themes:
@@ -74,7 +76,7 @@ apply_command_action :: proc(e: ^Editor, action: Action) {
 		if len(e.themes.active) > 0 {
 			request_theme(e, e.themes.active, false)
 		}
-	case .Picker_Toggle_Popup_Window:
+	case .Popup_Toggle:
 		popup_window_toggle(e)
 	case .Quickfix_Next:
 		quickfix_step(e, 1)
@@ -88,6 +90,8 @@ apply_command_action :: proc(e: ^Editor, action: Action) {
 		workspace_dashboard(e)
 	case .Workspace_Delete:
 		workspace_delete(e)
+	case .Workspace_Worktree_Remove:
+		workspace_worktree_remove(e)
 	case .Workspace_Mark:
 		workspace_mark(e)
 	case .Workspace_Marked_1:
@@ -104,6 +108,8 @@ apply_command_action :: proc(e: ^Editor, action: Action) {
 		open_picker(e, .Projects)
 	case .Workspace_Save:
 		workspace_save(e)
+	case .Workspace_Scratch:
+		_ = open_workspace_scratch(e)
 	case .Workspace_Search:
 		workspace_search(e)
 	case .Workspace_Unmark:
@@ -136,13 +142,11 @@ destroy_commands_state :: proc(e: ^Editor) {
 	quickfix_clear(e)
 	delete(e.quickfix.entries)
 	delete(e.quickfix.title, allocator)
-	delete(e.icon_font, allocator)
 	e.marks = nil
 	e.marks_path = ""
 	e.project_roots = nil
 	e.acp_clients = nil
 	e.quickfix = {}
-	e.icon_font = ""
 }
 
 // Clones `text` into the picker's owned strings and returns the clone.
@@ -183,10 +187,7 @@ fill_command_picker_rows :: proc(e: ^Editor, workspace: ^model.Workspace, source
 		placeholder = "(no buffers)"
 		for &b in workspace.buffers {
 			if buffer_closable(b.kind) {
-				append(
-					&e.picker.items,
-					Picker_Row{label = b.name, icon = picker_buffer_icon(&b), buffer = b.id},
-				)
+				append(&e.picker.items, make_buffer_picker_row(e, &b, dirty = true))
 			}
 		}
 	case .Delete_Workspaces:
@@ -220,6 +221,9 @@ fill_command_picker_rows :: proc(e: ^Editor, workspace: ^model.Workspace, source
 	case .Lsp_Install:
 		placeholder = "(no language server has an install recipe)"
 		fill_lsp_install_rows(e)
+	case .Dap_Install:
+		placeholder = "(no debug adapter has an install recipe)"
+		fill_dap_install_rows(e)
 	case .Acp_Clients:
 		placeholder = "(no ACP clients)"
 		fill_acp_client_rows(e)
@@ -238,6 +242,9 @@ fill_command_picker_rows :: proc(e: ^Editor, workspace: ^model.Workspace, source
 	case .Acp_Slash:
 		placeholder = "(no matching slash command)"
 		fill_acp_slash_rows(e)
+	case .Acp_File:
+		placeholder = "(no matching files)"
+		fill_acp_file_rows(e)
 	case .Lsp_Code_Actions:
 		placeholder = "(no code actions)"
 		fill_lsp_action_rows(e)
@@ -261,11 +268,17 @@ fill_command_picker_rows :: proc(e: ^Editor, workspace: ^model.Workspace, source
 // Applies the selected row of a command-plugin picker. The picker is already closed.
 @(private)
 select_command_picker_row :: proc(e: ^Editor, source: Picker_Source, row: Picker_Row) -> bool {
+	if row.divider {
+		return true
+	}
+	if row.index == CREATE_NEW_WORKSPACE_INDEX {
+		return begin_workspace_create(e)
+	}
 	if row.line < 0 {
 		return true
 	}
 	#partial switch source {
-	case .Marks, .Projects, .Worktrees:
+	case .Marks, .Projects:
 		return len(row.path) > 0 && open_project_workspace(e, row.path)
 	case .Search, .Diagnostics:
 		return open_location(e, row.path, row.line, row.col)
@@ -276,10 +289,14 @@ select_command_picker_row :: proc(e: ^Editor, source: Picker_Source, row: Picker
 	case .Quickfix:
 		return quickfix_jump(e, row.index)
 	case .Icon_Fonts:
-		delete(e.icon_font, e.model.allocator)
-		e.icon_font = strings.clone(row.label, e.model.allocator)
-		log_message(e, strings.concatenate({"icon font: ", row.label}, context.temp_allocator))
+		if len(row.path) == 0 {
+			return true
+		}
+		clipboard_write(e, row.path)
+		log_message(e, strings.concatenate({"icon: copied ", row.label}, context.temp_allocator))
 		return true
+	case .Dap_Install:
+		return len(row.path) > 0 && dap_install_adapter(e, row.path)
 	case .Themes:
 		return select_theme_row(e, row)
 	case .Acp_Clients:
@@ -294,6 +311,8 @@ select_command_picker_row :: proc(e: ^Editor, source: Picker_Source, row: Picker
 		return select_acp_model_row(e, row.index)
 	case .Acp_Slash:
 		return select_acp_slash_row(e, row.index)
+	case .Acp_File:
+		return select_acp_file_row(e, row)
 	case .Lsp_Code_Actions:
 		return select_lsp_action_row(e, row.index)
 	case .Lsp_Symbols:

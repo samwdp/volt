@@ -100,6 +100,35 @@ fn anti_conceal_detects_cursor_and_visual() {
 }
 
 #[test]
+fn pretty_display_places_multiple_link_icons_inline() {
+    let config = cfg();
+    let source =
+        "- [@vitejs/plugin-react](https://example.com/a) uses [Babel](https://babeljs.io/) for Fast Refresh";
+    let text = format!("{source}\n");
+    let plan = plan_markdown_pretty_ephemeral(&text, &config, Some(true), None);
+    let display = pretty_display_line(&plan, false, 0, source);
+    let link = editor_icons::symbols::md::MD_LINK;
+    let bullet = editor_icons::symbols::md::MD_FORMAT_LIST_BULLETED;
+    let piled = format!("{bullet} {link} {link} ");
+    assert!(
+        !display.starts_with(&piled),
+        "link icons must not pile at line start: {display:?}"
+    );
+    assert!(
+        display.contains(&format!("{link} @vitejs/plugin-react")),
+        "first link icon should sit before its label: {display:?}"
+    );
+    assert!(
+        display.contains(&format!("{link} Babel")),
+        "second link icon should sit before its label: {display:?}"
+    );
+    assert!(
+        !display.contains("https://"),
+        "link destinations should stay concealed: {display:?}"
+    );
+}
+
+#[test]
 fn pretty_display_decodes_html_entities_and_escapes() {
     let config = cfg();
     let text = "Creates an array from a&nbsp;IEnumerable\\<out&nbsp;T\\>\\.\n";

@@ -258,6 +258,19 @@ fn wrap_line_segments_keeps_unbroken_words_together() {
 }
 
 #[test]
+fn wrap_line_segments_hard_breaks_only_overlong_tokens() {
+    let map = LineCharMap::new("short supercalifragilistic more");
+    let segments = wrap_line_segments(&map, 10, 10);
+    assert!(segments.len() >= 3);
+    assert_eq!((segments[0].start_col, segments[0].end_col), (0, 6));
+    let second_width = map.display_cols_between(segments[1].start_col, segments[1].end_col);
+    assert!(
+        second_width <= 10,
+        "overlong token must hard-break within wrap cols, got {second_width}"
+    );
+}
+
+#[test]
 fn input_field_wrap_keeps_words_intact() {
     let mut input = InputField::new("> ");
     input.set_text("prefix text Please see the screenshot of this input");

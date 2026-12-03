@@ -1,6 +1,6 @@
 package lang
 
-import "user:sdk"
+import "../sdk"
 
 TYPESCRIPT_HIGHLIGHT_QUERY :: #load("../../assets/grammars/queries/typescript/highlights.scm", cstring)
 
