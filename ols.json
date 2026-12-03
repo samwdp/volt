@@ -1,0 +1,45 @@
+{
+	"$schema": "https://raw.githubusercontent.com/DanielGavin/ols/master/misc/ols.schema.json",
+	"odin_command": "C:/tools/odin/odin.exe",
+	"collections": [
+		{ "name": "clients", "path": "clients" },
+		{ "name": "libs", "path": "libs" },
+		{ "name": "user", "path": "user" }
+	],
+	"checker_args": "-vet -strict-style",
+	"enable_format": true,
+	"enable_hover": true,
+	"enable_document_symbols": true,
+	"enable_snippets": true,
+	"enable_semantic_tokens": true,
+	"enable_procedure_snippet": true,
+	"enable_references": true,
+	"enable_completions": true,
+	"enable_completion_matching": true,
+	"enable_document_highlights": true,
+	"enable_fake_methods": true,
+	"enable_checker_only_saved": true,
+	"enable_parser_errors": true,
+	"enable_diagnostics": true,
+	"enable_unused_imports_reporting": true,
+	"completion_exclude_attributes": ["test"],
+	"profile": "default",
+	"profiles": [
+		{
+			"name": "default",
+			"os": "windows",
+			"arch": "amd64",
+			"checker_path": ["volt", "libs", "clients", "user", "plays"],
+			"exclude_path": ["build", "vendor", "assets", "fixtures"],
+			"defines": { "ODIN_DEBUG": "false" }
+		},
+		{
+			"name": "plays",
+			"os": "windows",
+			"arch": "amd64",
+			"checker_path": ["plays"],
+			"exclude_path": ["build", "vendor"],
+			"defines": { "ODIN_DEBUG": "false" }
+		}
+	]
+}

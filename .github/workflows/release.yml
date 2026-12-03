@@ -27,19 +27,39 @@ jobs:
         if: runner.os == 'Linux'
         run: |
           sudo apt-get update
-          sudo apt-get install -y pkg-config libgtk-3-dev libwebkit2gtk-4.1-dev
-          sudo apt-get install -y build-essential git make \
-          pkg-config cmake ninja-build gnome-desktop-testing libasound2-dev libpulse-dev \
-          libaudio-dev libfribidi-dev libjack-dev libsndio-dev libx11-dev libxext-dev \
-          libxrandr-dev libxcursor-dev libxfixes-dev libxi-dev libxss-dev libxtst-dev \
-          libxkbcommon-dev libdrm-dev libgbm-dev libgl1-mesa-dev libgles2-mesa-dev \
-          libegl1-mesa-dev libdbus-1-dev libibus-1.0-dev libudev-dev libthai-dev
+          sudo apt-get install -y build-essential pkg-config \
+            libsdl3-dev libsdl3-ttf-dev libsdl3-image-dev \
+            libgtk-3-dev libwebkit2gtk-4.1-dev \
+            libx11-dev libxext-dev libxrandr-dev libxcursor-dev libxi-dev \
+            libgl1-mesa-dev libasound2-dev
 
-      - name: Install Rust toolchain
-        uses: dtolnay/rust-toolchain@stable
+      - name: Install Odin
+        shell: bash
+        run: |
+          set -euo pipefail
+          curl -fsSL https://github.com/odin-lang/Odin/releases/latest/download/odin-${{ runner.os == 'Windows' && 'windows-amd64' || runner.os == 'macOS' && 'macos-amd64' || 'ubuntu-amd64' }}.zip -o odin.zip || true
+          if [[ ! -f odin.zip ]] || [[ ! -s odin.zip ]]; then
+            git clone --depth 1 https://github.com/odin-lang/Odin.git "$HOME/odin-src"
+            (cd "$HOME/odin-src" && ./build_odin.sh)
+            echo "ODIN=$HOME/odin-src/odin" >> "$GITHUB_ENV"
+            echo "$HOME/odin-src" >> "$GITHUB_PATH"
+          else
+            mkdir -p "$HOME/odin"
+            unzip -q odin.zip -d "$HOME/odin"
+            echo "ODIN=$(find "$HOME/odin" -type f -name odin -o -name odin.exe | head -1)" >> "$GITHUB_ENV"
+            echo "$HOME/odin" >> "$GITHUB_PATH"
+          fi
 
-      - name: Build volt release artifacts
-        run: cargo build -p volt -p volt-user --release --locked
+      - name: Build release (Unix)
+        if: runner.os != 'Windows'
+        run: |
+          chmod +x ./build.sh ./user/build.sh
+          ./build.sh build
+
+      - name: Build release (Windows)
+        if: runner.os == 'Windows'
+        shell: pwsh
+        run: ./build.ps1 build
 
       - name: Stage release artifact
         shell: pwsh
@@ -49,7 +69,7 @@ jobs:
           $ext = if ($env:RUNNER_OS -eq 'Windows') { '.exe' } else { '' }
           $bundleName = "volt-$($env:RUNNER_OS.ToLower())-$($env:RUNNER_ARCH.ToLower()).zip"
           $bundleRoot = Join-Path $releaseAssets "bundle-root"
-          $sourceRoot = Join-Path $PWD "target/release"
+          $sourceRoot = Join-Path $PWD "build"
           $sourceBinary = Join-Path $sourceRoot "volt$ext"
           $userLib = if ($env:RUNNER_OS -eq 'Windows') {
             Join-Path $sourceRoot "user.dll"
@@ -58,24 +78,33 @@ jobs:
           } else {
             Join-Path $sourceRoot "libuser.so"
           }
-          $sourceAssets = Join-Path $sourceRoot "assets"
-          $sourceUser = Join-Path $sourceRoot "user"
           $bundlePath = Join-Path $releaseAssets $bundleName
 
           New-Item -ItemType Directory -Force -Path $bundleRoot | Out-Null
-          Copy-Item -Path $sourceAssets -Destination (Join-Path $bundleRoot "assets") -Recurse
-          Copy-Item -Path $sourceUser -Destination (Join-Path $bundleRoot "user") -Recurse
+          foreach ($name in @('assets','user','config','themes','snippets')) {
+            $src = Join-Path $sourceRoot $name
+            if (Test-Path $src) {
+              Copy-Item -Path $src -Destination (Join-Path $bundleRoot $name) -Recurse
+            }
+          }
           Copy-Item -Path $sourceBinary -Destination (Join-Path $bundleRoot "volt$ext")
-          Copy-Item -Path $userLib -Destination (Join-Path $bundleRoot (Split-Path $userLib -Leaf))
+          if (Test-Path $userLib) {
+            Copy-Item -Path $userLib -Destination (Join-Path $bundleRoot (Split-Path $userLib -Leaf))
+          }
+          Get-ChildItem $sourceRoot -File -Filter '*.dll' -ErrorAction SilentlyContinue | ForEach-Object {
+            Copy-Item $_.FullName (Join-Path $bundleRoot $_.Name) -Force
+          }
+          Get-ChildItem $sourceRoot -File -Filter '*.so' -ErrorAction SilentlyContinue | ForEach-Object {
+            Copy-Item $_.FullName (Join-Path $bundleRoot $_.Name) -Force
+          }
+          Get-ChildItem $sourceRoot -File -Filter '*.dylib' -ErrorAction SilentlyContinue | ForEach-Object {
+            Copy-Item $_.FullName (Join-Path $bundleRoot $_.Name) -Force
+          }
 
           if (Test-Path $bundlePath) {
             Remove-Item -Path $bundlePath -Force
           }
           Compress-Archive -Path (Join-Path $bundleRoot '*') -DestinationPath $bundlePath
-
-      - name: Build staged User Source Tree
-        run: cargo build --release -p volt-user
-        working-directory: target/release/user
 
       - name: Upload release artifact
         uses: actions/upload-artifact@v4

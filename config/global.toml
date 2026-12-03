@@ -1,0 +1,307 @@
+[options]
+"ui.line-number.relative" = true
+scrolloff = 5
+font = "Liga Berkeley Mono"
+font_size = 20
+# Multiplier on the font's native line height (1.0 = native). Try ~0.85 with tall fonts like Space Mono.
+line_height = 1.0
+emoji_font = "Segoe UI Emoji"
+emoji_font_size = 18
+cursor_roundness = 3
+corner_radius = 6
+"acp.chat.rounded" = true
+# Window backdrop (Windows compositor materials). Change without rebuilding.
+# Types: none | blur | acrylic | mica | mica-tabbed
+#   none        — no blur/mica/acrylic
+#   blur        — classic Windows blur (Win10+)
+#   acrylic     — frosted acrylic; usually more transparent than blur (Win10+)
+#   mica        — Windows 11 mica
+#   mica-tabbed — Windows 11 tabbed mica (alias: tabbed)
+# Opacity is surface alpha (0 = fully clear chrome, 1 = opaque). On macOS,
+# window.blur is the vibrancy corner radius; Windows materials ignore it.
+"window.transparency" = "mica-tabbed"
+"window.opacity" = 0.1
+"window.blur" = 1.0
+
+# Shell polish. Ligatures: HarfBuzz liga/calt on ASCII atlas runs (fitted to cell grid).
+[ui]
+ligatures = true
+show_fps = false
+golden_ratio_panes = true
+
+# Shell for terminal.open / terminal.popup (ConPTY). Match Rust: nushell on Windows.
+[terminal]
+program = "nu"
+args = []
+
+# ACP agent catalog for acp.pick-client. Edit and save — no rebuild.
+# Omit the section (or leave clients empty) to use the built-in defaults.
+# Fields: id, label, command (or program), args, logo (path under assets/).
+[[acp.clients]]
+id = "agent"
+label = "Cursor Agent(ACP)"
+command = "agent"
+args = ["acp", "--yolo"]
+logo = "acp/agent.svg"
+
+[[acp.clients]]
+id = "codex"
+label = "Codex (ACP)"
+command = "codex-acp"
+logo = "acp/codex.svg"
+
+[[acp.clients]]
+id = "copilot"
+label = "GitHub Copilot (ACP)"
+command = "copilot"
+args = ["--acp", "--stdio", "--yolo"]
+logo = "acp/copilot.svg"
+
+[[acp.clients]]
+id = "opencode"
+label = "OpenCode (ACP)"
+command = "opencode"
+args = ["acp"]
+logo = "acp/opencode.svg"
+
+[[acp.clients]]
+id = "pi"
+label = "Pi (ACP)"
+command = "npx"
+args = ["-y", "pi-acp"]
+logo = "acp/pi.svg"
+
+[langs.rust]
+indent = 4
+format_on_save = false
+use_tabs = false
+
+[langs.c]
+indent = 4
+format_on_save = false
+use_tabs = false
+
+[langs.cpp]
+indent = 4
+format_on_save = false
+use_tabs = false
+
+[langs.csharp]
+indent = 4
+format_on_save = false
+use_tabs = false
+
+[langs.css]
+indent = 2
+format_on_save = false
+use_tabs = false
+
+[langs.diff]
+indent = 2
+format_on_save = false
+use_tabs = false
+
+[langs.gitcommit]
+indent = 4
+format_on_save = false
+use_tabs = false
+
+[langs.go]
+indent = 4
+format_on_save = false
+use_tabs = false
+
+[langs.html]
+indent = 2
+format_on_save = false
+use_tabs = false
+
+[langs.razor]
+indent = 2
+format_on_save = false
+use_tabs = false
+
+[langs.javascript]
+indent = 2
+format_on_save = false
+use_tabs = false
+
+[langs.jsx]
+indent = 2
+format_on_save = false
+use_tabs = false
+
+[langs.json]
+indent = 2
+format_on_save = false
+use_tabs = false
+
+[langs.make]
+indent = 4
+format_on_save = false
+use_tabs = true
+
+[langs.markdown]
+indent = 0
+format_on_save = false
+use_tabs = false
+
+[langs.odin]
+indent = 4
+format_on_save = false
+use_tabs = false
+
+[langs.python]
+indent = 4
+format_on_save = true
+use_tabs = false
+
+[langs.scss]
+indent = 2
+format_on_save = false
+use_tabs = false
+
+[langs.sql]
+indent = 2
+format_on_save = false
+use_tabs = false
+
+[langs.typescript]
+indent = 2
+format_on_save = false
+use_tabs = false
+
+[langs.tsx]
+indent = 2
+format_on_save = false
+use_tabs = false
+
+[langs.toml]
+indent = 4
+format_on_save = false
+use_tabs = false
+
+[langs.yaml]
+indent = 2
+format_on_save = false
+use_tabs = false
+
+[langs.zig]
+indent = 4
+format_on_save = true
+use_tabs = false
+
+[langs.bash]
+indent = 4
+format_on_save = false
+use_tabs = false
+
+[langs.clojure]
+indent = 2
+format_on_save = false
+use_tabs = false
+
+[langs.cmake]
+indent = 2
+format_on_save = false
+use_tabs = false
+
+[langs.elixir]
+indent = 2
+format_on_save = false
+use_tabs = false
+
+[langs.graphql]
+indent = 2
+format_on_save = false
+use_tabs = false
+
+[langs.hcl]
+indent = 2
+format_on_save = false
+use_tabs = false
+
+[langs.terraform]
+indent = 2
+format_on_save = false
+use_tabs = false
+
+[langs.java]
+indent = 4
+format_on_save = false
+use_tabs = false
+
+[langs.kotlin]
+indent = 4
+format_on_save = false
+use_tabs = false
+
+[langs.latex]
+indent = 2
+format_on_save = false
+use_tabs = false
+
+[langs.lua]
+indent = 4
+format_on_save = false
+use_tabs = false
+
+[langs.nix]
+indent = 2
+format_on_save = false
+use_tabs = false
+
+[langs.perl]
+indent = 4
+format_on_save = false
+use_tabs = false
+
+[langs.powershell]
+indent = 4
+format_on_save = false
+use_tabs = false
+
+[langs.php]
+indent = 4
+format_on_save = false
+use_tabs = false
+
+[langs.proto]
+indent = 2
+format_on_save = false
+use_tabs = false
+
+[langs.r]
+indent = 2
+format_on_save = false
+use_tabs = false
+
+[langs.ruby]
+indent = 2
+format_on_save = false
+use_tabs = false
+
+[langs.scala]
+indent = 2
+format_on_save = false
+use_tabs = false
+
+[langs.solidity]
+indent = 4
+format_on_save = false
+use_tabs = false
+
+[langs.swift]
+indent = 4
+format_on_save = false
+use_tabs = false
+
+[langs.vim]
+indent = 2
+format_on_save = false
+use_tabs = false
+
+[langs.xml]
+indent = 2
+format_on_save = false
+use_tabs = false

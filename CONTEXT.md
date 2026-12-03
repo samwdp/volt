@@ -1,6 +1,6 @@
 # Volt
 
-Editor/runtime for a plugin-driven workspace shell. This context covers product language shared across core crates and user packages.
+Editor/runtime for a plugin-driven workspace shell. This context covers product language shared across core libraries and user packages.
 
 ## Language
 

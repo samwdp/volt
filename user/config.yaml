@@ -1,4 +1,0 @@
-workspace: config/workspace.yaml
-acp: config/acp.yaml
-ui: config/ui.yaml
-oil: config/oil.yaml
