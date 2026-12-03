@@ -50,81 +50,105 @@ Debug_State :: struct {
 	attach_pid: int,
 }
 
-// Adapter command line for `program`.
+Debug_Adapter_Launch :: struct {
+	cmd:       string,
+	args:      []string,
+	transport: dap_client.Transport,
+	tcp_host:  string,
+	tcp_port:  int,
+	ok:        bool,
+}
+
+// Adapter command line for `program`, chosen from the DAP catalog by extension then PATH fallbacks.
 @(private)
-debug_adapter :: proc(program: string) -> (cmd: string, args: []string, ok: bool) {
-	if strings.has_suffix(strings.to_lower(program, context.temp_allocator), ".py") {
-		args = make([]string, 2, context.temp_allocator)
-		args[0], args[1] = "-m", "debugpy.adapter"
-		if py, found := resolve_debug_adapter_program("debugpy", "debugpy", context.temp_allocator); found {
-			if strings.has_suffix(strings.to_lower(py, context.temp_allocator), "python") ||
-			   strings.has_suffix(strings.to_lower(py, context.temp_allocator), "python.exe") {
-				return py, args, true
-			}
-			pkg := settings.volt_dap_package_dir("debugpy", context.temp_allocator)
-			venv_py := install_venv_python(pkg, context.temp_allocator)
-			if os.exists(venv_py) {
-				return venv_py, args, true
-			}
+debug_adapter :: proc(program: string) -> Debug_Adapter_Launch {
+	if spec, found := debug_adapter_for_program(program); found {
+		if launch := debug_launch_from_spec(spec); launch.ok {
+			return launch
 		}
-		python := "python" when ODIN_OS == .Windows else "python3"
-		return python, args, true
-	}
-	if strings.has_suffix(strings.to_lower(program, context.temp_allocator), ".dll") ||
-	   strings.has_suffix(strings.to_lower(program, context.temp_allocator), ".cs") {
-		for name in ([]string{"netcoredbg", "sharpdbg"}) {
-			if path, found := resolve_debug_adapter_program(name, name, context.temp_allocator); found {
-				if name == "sharpdbg" {
-					sharp := make([]string, 1, context.temp_allocator)
-					sharp[0] = "--interpreter=vscode"
-					return path, sharp, true
+		// Preferred adapter missing: try other catalog entries that claim the same extension.
+		ext := strings.trim_left(strings.to_lower(filepath.ext(program), context.temp_allocator), ".")
+		for other in DEBUG_ADAPTERS {
+			if other.id == spec.id {
+				continue
+			}
+			for candidate in other.extensions {
+				if candidate == ext {
+					if launch := debug_launch_from_spec(other); launch.ok {
+						return launch
+					}
+					break
 				}
-				return path, nil, true
 			}
 		}
 	}
-	for name in ([]string{"lldb-dap", "lldb-vscode", "gdb"}) {
-		if path, found := find_on_path(name, context.temp_allocator); found {
-			if name == "gdb" {
-				gdb := make([]string, 1, context.temp_allocator)
-				gdb[0] = "-i=dap"
-				return path, gdb, true
+	// Extensionless native programs: lldb → codelldb → gdb.
+	ext := strings.trim_left(strings.to_lower(filepath.ext(program), context.temp_allocator), ".")
+	if len(ext) == 0 {
+		for id in ([]string{"lldb", "codelldb", "gdb"}) {
+			spec, found := debug_adapter_by_id(id)
+			if !found {
+				continue
 			}
-			return path, nil, true
+			if launch := debug_launch_from_spec(spec); launch.ok {
+				return launch
+			}
 		}
 	}
-	return "", nil, false
+	return {}
 }
 
 @(private)
-debug_resolve_adapter_id :: proc(adapter_id: string) -> (cmd: string, args: []string, ok: bool) {
-	switch adapter_id {
-	case "debugpy":
-		return debug_adapter("x.py")
-	case "lldb", "lldb-dap":
-		if path, found := find_on_path("lldb-dap", context.temp_allocator); found {
-			return path, nil, true
-		}
-		if path, found := find_on_path("lldb-vscode", context.temp_allocator); found {
-			return path, nil, true
-		}
-	case "gdb":
-		if path, found := find_on_path("gdb", context.temp_allocator); found {
-			gdb := make([]string, 1, context.temp_allocator)
-			gdb[0] = "-i=dap"
-			return path, gdb, true
-		}
-	case "netcoredbg", "sharpdbg":
-		if path, found := resolve_debug_adapter_program(adapter_id, adapter_id, context.temp_allocator); found {
-			if adapter_id == "sharpdbg" {
-				sharp := make([]string, 1, context.temp_allocator)
-				sharp[0] = "--interpreter=vscode"
-				return path, sharp, true
-			}
-			return path, nil, true
-		}
+debug_resolve_adapter_id :: proc(adapter_id: string) -> Debug_Adapter_Launch {
+	spec, found := debug_adapter_by_id(adapter_id)
+	if !found {
+		return {}
 	}
-	return "", nil, false
+	return debug_launch_from_spec(spec)
+}
+
+@(private)
+debug_launch_from_spec :: proc(spec: Debug_Adapter_Spec) -> Debug_Adapter_Launch {
+	launch: Debug_Adapter_Launch
+	launch.transport = .Tcp if spec.transport == .Tcp else .Stdio
+	launch.tcp_host = spec.tcp_host if len(spec.tcp_host) > 0 else "127.0.0.1"
+	launch.tcp_port = spec.tcp_port if spec.tcp_port > 0 else 13000
+	args := make([]string, len(spec.args), context.temp_allocator)
+	for arg, i in spec.args {
+		args[i] = arg
+	}
+	launch.args = args
+
+	if spec.id == "debugpy" {
+		py_args := make([]string, 2, context.temp_allocator)
+		py_args[0], py_args[1] = "-m", "debugpy.adapter"
+		launch.args = py_args
+		if py, found := resolve_debug_adapter_program(spec.program, spec.id, context.temp_allocator); found {
+			lower := strings.to_lower(py, context.temp_allocator)
+			if strings.has_suffix(lower, "python") || strings.has_suffix(lower, "python.exe") {
+				launch.cmd = py
+				launch.ok = true
+				return launch
+			}
+			pkg := settings.volt_dap_package_dir(spec.id, context.temp_allocator)
+			venv_py := install_venv_python(pkg, context.temp_allocator)
+			if os.exists(venv_py) {
+				launch.cmd = venv_py
+				launch.ok = true
+				return launch
+			}
+		}
+		launch.cmd = "python" when ODIN_OS == .Windows else "python3"
+		launch.ok = true
+		return launch
+	}
+
+	if path, found := resolve_debug_adapter_program(spec.program, spec.id, context.temp_allocator); found {
+		launch.cmd = path
+		launch.ok = true
+		return launch
+	}
+	return {}
 }
 
 // `:debug program args…`
@@ -181,17 +205,38 @@ debug_start_configuration :: proc(
 		}
 	}
 	debug_stop(e)
-	cmd, args, found := "", []string{}, false
+	resolved: Debug_Adapter_Launch
 	if len(adapter) > 0 {
-		cmd, args, found = adapter, adapter_args, true
+		resolved = {
+			cmd = adapter,
+			args = adapter_args,
+			transport = .Stdio,
+			ok = true,
+		}
+		if spec, found := debug_adapter_by_id(adapter); found {
+			if launch := debug_launch_from_spec(spec); launch.ok {
+				resolved = launch
+			} else {
+				resolved.transport = .Tcp if spec.transport == .Tcp else .Stdio
+				resolved.tcp_host = spec.tcp_host if len(spec.tcp_host) > 0 else "127.0.0.1"
+				resolved.tcp_port = spec.tcp_port if spec.tcp_port > 0 else 13000
+				if len(adapter_args) == 0 && len(spec.args) > 0 {
+					args := make([]string, len(spec.args), context.temp_allocator)
+					for arg, i in spec.args {
+						args[i] = arg
+					}
+					resolved.args = args
+				}
+			}
+		}
 	} else if len(configuration.adapter_id) > 0 {
-		cmd, args, found = debug_resolve_adapter_id(configuration.adapter_id)
+		resolved = debug_resolve_adapter_id(configuration.adapter_id)
 	}
-	if !found {
-		cmd, args, found = debug_adapter(configuration.program)
+	if !resolved.ok {
+		resolved = debug_adapter(configuration.program)
 	}
-	if !found {
-		log_message(e, "debug: no debug adapter found (install lldb-dap, gdb, debugpy, or netcoredbg)")
+	if !resolved.ok {
+		log_message(e, "debug: no debug adapter found (install via dap.install-server: debugpy, codelldb, netcoredbg; or put gdb/lldb-dap/sharpdbg on PATH)")
 		return false
 	}
 	tag := process.Workspace_Tag(int(workspace.id))
@@ -207,7 +252,20 @@ debug_start_configuration :: proc(
 		if strings.has_suffix(configuration.program, ".py") {
 			launch.extra = `"console":"internalConsole"`
 		}
-		session, ok = dap_client.start(&e.processes, cmd, args, launch, tag, e.model.allocator)
+		if resolved.transport == .Tcp {
+			session, ok = dap_client.start_tcp(
+				&e.processes,
+				resolved.cmd,
+				resolved.args,
+				resolved.tcp_host,
+				resolved.tcp_port,
+				launch,
+				tag,
+				e.model.allocator,
+			)
+		} else {
+			session, ok = dap_client.start(&e.processes, resolved.cmd, resolved.args, launch, tag, e.model.allocator)
+		}
 	case .Attach:
 		pid := configuration.process_id
 		if pid == 0 {
@@ -217,17 +275,31 @@ debug_start_configuration :: proc(
 			log_message(e, "debug: attach needs a process id (:DebugAttach <pid>)")
 			return false
 		}
-		session, ok = dap_client.start_attach(
-			&e.processes,
-			cmd,
-			args,
-			{process_id = pid, cwd = configuration.cwd},
-			tag,
-			e.model.allocator,
-		)
+		attach := dap_client.Attach{process_id = pid, cwd = configuration.cwd}
+		if resolved.transport == .Tcp {
+			session, ok = dap_client.start_attach_tcp(
+				&e.processes,
+				resolved.cmd,
+				resolved.args,
+				resolved.tcp_host,
+				resolved.tcp_port,
+				attach,
+				tag,
+				e.model.allocator,
+			)
+		} else {
+			session, ok = dap_client.start_attach(
+				&e.processes,
+				resolved.cmd,
+				resolved.args,
+				attach,
+				tag,
+				e.model.allocator,
+			)
+		}
 	}
 	if !ok {
-		log_message(e, fmt.tprintf("debug: cannot start %s", cmd))
+		log_message(e, fmt.tprintf("debug: cannot start %s", resolved.cmd))
 		return false
 	}
 	e.debug.session = session
@@ -238,9 +310,21 @@ debug_start_configuration :: proc(
 	if len(command_line) == 0 {
 		command_line = debug_command_line_from_config(configuration, context.temp_allocator)
 	}
-	debug_remember_launch(e, adapter if len(adapter) > 0 else configuration.adapter_id, args, command_line)
-	debug_history_record(e, configuration.adapter_id if len(configuration.adapter_id) > 0 else filepath.base(cmd), args, configuration)
-	notify_simple(e, "debug", .Info, fmt.tprintf("Debugging %s", filepath.base(configuration.program if len(configuration.program) > 0 else "attach")), cmd)
+	remembered_adapter := adapter if len(adapter) > 0 else configuration.adapter_id
+	debug_remember_launch(e, remembered_adapter, resolved.args, command_line)
+	debug_history_record(
+		e,
+		configuration.adapter_id if len(configuration.adapter_id) > 0 else filepath.base(resolved.cmd),
+		resolved.args,
+		configuration,
+	)
+	notify_simple(
+		e,
+		"debug",
+		.Info,
+		fmt.tprintf("Debugging %s", filepath.base(configuration.program if len(configuration.program) > 0 else "attach")),
+		resolved.cmd,
+	)
 	debug_refresh_surfaces(e)
 	return true
 }
@@ -429,6 +513,39 @@ debug_start_picker :: proc(e: ^Editor) -> bool {
 	return false
 }
 
+// Starts with a catalog adapter id. Uses the focused file when present; otherwise opens `:debug `.
+debug_start_named_adapter :: proc(e: ^Editor, adapter_id: string) -> bool {
+	spec, found := debug_adapter_by_id(adapter_id)
+	if !found {
+		log_message(e, fmt.tprintf("debug: unknown adapter %q", adapter_id))
+		return false
+	}
+	b := model.focused_buffer(&e.model)
+	if b != nil && b.kind == .File && len(b.path) > 0 {
+		workspace := model.active_workspace(&e.model)
+		cwd := ""
+		if workspace != nil {
+			cwd = workspace.root
+		}
+		config := Debug_Configuration {
+			name       = spec.id,
+			request    = .Launch,
+			program    = b.path,
+			cwd        = cwd,
+			adapter_id = spec.id,
+		}
+		return debug_start_configuration(e, config)
+	}
+	clear(&e.vim.search_input)
+	append(&e.vim.search_input, ..transmute([]u8)string("debug "))
+	e.vim.pending_kind = .Ex_Command
+	log_message(e, fmt.tprintf("debug: set adapter %s — enter a program", spec.id))
+	// Remember adapter for the forthcoming `:debug` via last_adapter so restart/continue paths can reuse it.
+	delete(e.debug.last_adapter, e.model.allocator)
+	e.debug.last_adapter = strings.clone(spec.id, e.model.allocator)
+	return true
+}
+
 debug_attach_prompt :: proc(e: ^Editor) {
 	clear(&e.vim.search_input)
 	append(&e.vim.search_input, ..transmute([]u8)string("DebugAttach "))
@@ -458,13 +575,10 @@ debug_attach :: proc(e: ^Editor, arg: string) -> bool {
 	if b != nil && b.kind == .File {
 		program = b.path
 	}
-	cmd, args, found := debug_adapter(program if len(program) > 0 else "a.out")
-	if !found {
+	if launch := debug_adapter(program if len(program) > 0 else "a.out"); !launch.ok {
 		log_message(e, "debug: no adapter for attach")
 		return false
 	}
-	_ = cmd
-	_ = args
 	return debug_start_configuration(e, config)
 }
 

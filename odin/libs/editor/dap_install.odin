@@ -6,17 +6,128 @@ import "core:strings"
 import "libs:process"
 import "libs:settings"
 
-// `dap.install-server`: installs a catalog Debug Adapter (same package-manager recipes as LSP).
-// Shims land in `%LOCALAPPDATA%\volt\dap\bin`. Release-archive adapters (codelldb) are not ported yet.
+// `dap.install-server`: installs a catalog Debug Adapter (same package-manager / archive recipes as LSP).
+// Shims land in `%LOCALAPPDATA%\volt\dap\bin`.
+
+Debug_Transport :: enum {
+	Stdio,
+	Tcp,
+}
 
 Debug_Adapter_Spec :: struct {
-	id:      string,
-	program: string,
-	install: Install_Recipe,
+	id:          string,
+	program:     string,
+	args:        []string,
+	extensions:  []string,
+	preference:  int,
+	transport:   Debug_Transport,
+	tcp_host:    string,
+	tcp_port:    int,
+	install:     Install_Recipe,
+}
+
+// Platform assets for archive recipes (parity with Rust `user/dap.rs` + Samsung netcoredbg).
+when ODIN_OS == .Windows {
+	when ODIN_ARCH == .amd64 {
+		CODELLDB_URL :: "https://github.com/vadimcn/codelldb/releases/latest/download/codelldb-win32-x64.vsix"
+		CODELLDB_BIN :: "extension/adapter/codelldb.exe"
+		NETCOREDBG_URL :: "https://github.com/Samsung/netcoredbg/releases/latest/download/netcoredbg-win-x64.zip"
+	} else when ODIN_ARCH == .arm64 {
+		CODELLDB_URL :: "https://github.com/vadimcn/codelldb/releases/latest/download/codelldb-win32-arm64.vsix"
+		CODELLDB_BIN :: "extension/adapter/codelldb.exe"
+		NETCOREDBG_URL :: "https://github.com/Samsung/netcoredbg/releases/latest/download/netcoredbg-win-arm64.zip"
+	} else {
+		CODELLDB_URL :: ""
+		CODELLDB_BIN :: ""
+		NETCOREDBG_URL :: ""
+	}
+} else when ODIN_OS == .Linux {
+	when ODIN_ARCH == .amd64 {
+		CODELLDB_URL :: "https://github.com/vadimcn/codelldb/releases/latest/download/codelldb-linux-x64.vsix"
+		CODELLDB_BIN :: "extension/adapter/codelldb"
+		NETCOREDBG_URL :: "https://github.com/Samsung/netcoredbg/releases/latest/download/netcoredbg-linux-amd64.tar.gz"
+	} else when ODIN_ARCH == .arm64 {
+		CODELLDB_URL :: "https://github.com/vadimcn/codelldb/releases/latest/download/codelldb-linux-arm64.vsix"
+		CODELLDB_BIN :: "extension/adapter/codelldb"
+		NETCOREDBG_URL :: "https://github.com/Samsung/netcoredbg/releases/latest/download/netcoredbg-linux-arm64.tar.gz"
+	} else {
+		CODELLDB_URL :: ""
+		CODELLDB_BIN :: ""
+		NETCOREDBG_URL :: ""
+	}
+} else when ODIN_OS == .Darwin {
+	when ODIN_ARCH == .amd64 {
+		CODELLDB_URL :: "https://github.com/vadimcn/codelldb/releases/latest/download/codelldb-darwin-x64.vsix"
+		CODELLDB_BIN :: "extension/adapter/codelldb"
+		NETCOREDBG_URL :: "https://github.com/Samsung/netcoredbg/releases/latest/download/netcoredbg-osx-amd64.tar.gz"
+	} else when ODIN_ARCH == .arm64 {
+		CODELLDB_URL :: "https://github.com/vadimcn/codelldb/releases/latest/download/codelldb-darwin-arm64.vsix"
+		CODELLDB_BIN :: "extension/adapter/codelldb"
+		NETCOREDBG_URL :: "https://github.com/Samsung/netcoredbg/releases/latest/download/netcoredbg-osx-arm64.tar.gz"
+	} else {
+		CODELLDB_URL :: ""
+		CODELLDB_BIN :: ""
+		NETCOREDBG_URL :: ""
+	}
+} else {
+	CODELLDB_URL :: ""
+	CODELLDB_BIN :: ""
+	NETCOREDBG_URL :: ""
 }
 
 DEBUG_ADAPTERS := [?]Debug_Adapter_Spec {
-	{id = "debugpy", program = "debugpy", install = {kind = .Pip, packages = {"debugpy"}}},
+	{
+		id = "debugpy",
+		program = "debugpy",
+		extensions = {"py"},
+		preference = 100,
+		install = {kind = .Pip, packages = {"debugpy"}},
+	},
+	{
+		id = "codelldb",
+		program = "codelldb",
+		args = {"--port", "13000"},
+		extensions = {"rs"},
+		preference = 100,
+		transport = .Tcp,
+		tcp_host = "127.0.0.1",
+		tcp_port = 13000,
+		install = {
+			kind = .Archive if len(CODELLDB_URL) > 0 else .None,
+			url = CODELLDB_URL,
+			binary = CODELLDB_BIN,
+		},
+	},
+	{
+		id = "gdb",
+		program = "gdb",
+		args = {"-i=dap"},
+		extensions = {"rs", "c", "cpp", "cc", "h", "hpp"},
+		preference = 50,
+	},
+	{
+		id = "lldb",
+		program = "lldb-dap",
+		extensions = {"rs", "c", "cpp", "cc", "h", "hpp"},
+		preference = 80,
+	},
+	{
+		id = "sharpdbg",
+		program = "sharpdbg",
+		args = {"--interpreter=vscode"},
+		extensions = {"cs"},
+		preference = 100,
+	},
+	{
+		id = "netcoredbg",
+		program = "netcoredbg",
+		extensions = {"cs", "dll"},
+		preference = 90,
+		install = {
+			kind = .Archive if len(NETCOREDBG_URL) > 0 else .None,
+			url = NETCOREDBG_URL,
+		},
+	},
 }
 
 // Runtime state for a background DAP install (named apart from `Picker_Source.Dap_Install`).
@@ -25,6 +136,7 @@ Dap_Install_State :: struct {
 	process:     Owned_Process_Id,
 	adapter_id:  string,
 	program:     string,
+	binary_rel:  string,
 	package_dir: string,
 	commands:    []Install_Command,
 	step:        int,
@@ -33,11 +145,48 @@ Dap_Install_State :: struct {
 
 debug_adapter_by_id :: proc(id: string) -> (Debug_Adapter_Spec, bool) {
 	for spec in DEBUG_ADAPTERS {
-		if spec.id == id {
+		if strings.equal_fold(spec.id, id) || strings.equal_fold(spec.program, id) {
 			return spec, true
 		}
 	}
 	return {}, false
+}
+
+// Highest-preference catalog adapter whose extensions match `program`.
+debug_adapter_for_program :: proc(program: string) -> (Debug_Adapter_Spec, bool) {
+	ext := strings.trim_left(strings.to_lower(filepath_ext(program), context.temp_allocator), ".")
+	if len(ext) == 0 {
+		return {}, false
+	}
+	best: Debug_Adapter_Spec
+	found := false
+	for spec in DEBUG_ADAPTERS {
+		for candidate in spec.extensions {
+			if candidate != ext {
+				continue
+			}
+			if !found || spec.preference > best.preference {
+				best = spec
+				found = true
+			}
+			break
+		}
+	}
+	return best, found
+}
+
+@(private)
+filepath_ext :: proc(path: string) -> string {
+	for i := len(path) - 1; i >= 0; i -= 1 {
+		switch path[i] {
+		case '.', '\\', '/':
+			if path[i] == '.' {
+				return path[i:]
+			}
+			return ""
+		}
+	}
+	return ""
 }
 
 // True when the adapter's program is on PATH or under the managed dap package/bin dirs.
@@ -45,11 +194,18 @@ resolve_debug_adapter_program :: proc(program, adapter_id: string, allocator := 
 	if found, ok := find_on_path(program, allocator); ok {
 		return found, true
 	}
+	// lldb catalog id resolves either binary name.
+	if adapter_id == "lldb" {
+		if found, ok := find_on_path("lldb-vscode", allocator); ok {
+			return found, true
+		}
+	}
 	if found, ok := find_under_dir(settings.volt_dap_bin_dir(context.temp_allocator), program, allocator); ok {
 		return found, true
 	}
 	package_dir := settings.volt_dap_package_dir(adapter_id, context.temp_allocator)
-	if found, ok := install_find_binary(package_dir, program, allocator); ok {
+	spec, _ := debug_adapter_by_id(adapter_id)
+	if found, ok := install_resolve_package_binary(package_dir, program, spec.install.binary, allocator); ok {
 		return found, true
 	}
 	// Pip debugpy: prefer the venv interpreter (used as `python -m debugpy.adapter`).
@@ -69,17 +225,38 @@ fill_dap_install_rows :: proc(e: ^Editor) {
 			continue
 		}
 		_, installed := resolve_debug_adapter_program(spec.program, spec.id, context.temp_allocator)
+		recipe_label := ""
+		switch spec.install.kind {
+		case .None:
+		case .Npm, .Dotnet_Tool, .Go, .Pip, .Cargo:
+			recipe_label = fmt.tprintf(
+				"%s: %s",
+				install_toolchain(spec.install.kind),
+				strings.join(spec.install.packages, " ", context.temp_allocator),
+			)
+		case .Archive:
+			recipe_label = fmt.tprintf("archive: %s", filepath_base_name(spec.install.url))
+		}
 		label := picker_own_printf(
 			e,
-			"%s %s  (%s: %s)%s",
+			"%s %s  (%s)%s",
 			GRAMMAR_INSTALLED_ICON if installed else GRAMMAR_MISSING_ICON,
 			spec.id,
-			install_toolchain(spec.install.kind),
-			strings.join(spec.install.packages, " ", context.temp_allocator),
+			recipe_label,
 			"  installed: enter updates" if installed else "",
 		)
 		append(&e.picker.items, Picker_Row{label = label, path = picker_own(e, spec.id)})
 	}
+}
+
+@(private)
+filepath_base_name :: proc(path: string) -> string {
+	for i := len(path) - 1; i >= 0; i -= 1 {
+		if path[i] == '/' || path[i] == '\\' {
+			return path[i + 1:]
+		}
+	}
+	return path
 }
 
 dap_install_open :: proc(e: ^Editor) -> bool {
@@ -109,6 +286,10 @@ dap_install_adapter :: proc(e: ^Editor, id: string) -> bool {
 		log_message(e, fmt.tprintf("dap install: %s has no install recipe; install %s yourself (on PATH or in %s)", spec.id, spec.program, settings.volt_dap_bin_dir(context.temp_allocator)))
 		return false
 	}
+	if spec.install.kind == .Archive && len(spec.install.url) == 0 {
+		dap_install_report_failure(e, spec.id, "no archive asset for this OS/arch")
+		return false
+	}
 	toolchain, toolchain_ok := install_resolve_toolchain(spec.install.kind, context.temp_allocator)
 	if !toolchain_ok {
 		dap_install_report_failure(e, spec.id, fmt.tprintf("%s is not on PATH (needed to install %s)", install_toolchain(spec.install.kind), spec.id))
@@ -128,6 +309,7 @@ dap_install_adapter :: proc(e: ^Editor, id: string) -> bool {
 	dap_install_reset(e)
 	s.adapter_id = strings.clone(spec.id, e.model.allocator)
 	s.program = strings.clone(spec.program, e.model.allocator)
+	s.binary_rel = strings.clone(spec.install.binary, e.model.allocator)
 	s.package_dir = strings.clone(package_dir, e.model.allocator)
 	s.commands = install_commands(spec.install, package_dir, toolchain, e.model.allocator)
 	s.active = true
@@ -211,7 +393,7 @@ dap_install_finish :: proc(e: ^Editor) {
 	s := &e.dap_install
 	bin_dir := settings.volt_dap_bin_dir(context.temp_allocator)
 	shim := ""
-	if target, found := install_find_binary(s.package_dir, s.program, context.temp_allocator); found {
+	if target, found := install_resolve_package_binary(s.package_dir, s.program, s.binary_rel, context.temp_allocator); found {
 		written: bool
 		shim, written = install_write_shim(bin_dir, s.program, target)
 		if !written {
@@ -254,6 +436,7 @@ dap_install_reset :: proc(e: ^Editor) {
 	s := &e.dap_install
 	delete(s.adapter_id, e.model.allocator)
 	delete(s.program, e.model.allocator)
+	delete(s.binary_rel, e.model.allocator)
 	delete(s.package_dir, e.model.allocator)
 	install_commands_destroy(s.commands, e.model.allocator)
 	output := s.output

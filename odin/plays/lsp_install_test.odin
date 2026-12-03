@@ -359,7 +359,53 @@ play_dap_install_picker_lists_recipes :: proc(t: ^testing.T) {
 		listed[row.path] = true
 	}
 	testing.expect(t, listed["debugpy"], "debugpy recipe is listed")
+	testing.expect(t, listed["codelldb"], "codelldb archive recipe is listed")
+	testing.expect(t, listed["netcoredbg"], "netcoredbg archive recipe is listed")
+	testing.expect(t, !listed["gdb"], "gdb has no install recipe and stays out of the picker")
+	testing.expect(t, !listed["lldb"], "lldb has no install recipe and stays out of the picker")
 	editor.close_picker(&p.app.editor)
+}
+
+@(test)
+play_dap_catalog_resolves_providers :: proc(t: ^testing.T) {
+	for id in ([]string{"debugpy", "codelldb", "gdb", "lldb", "sharpdbg", "netcoredbg"}) {
+		spec, found := editor.debug_adapter_by_id(id)
+		testing.expect(t, found, id)
+		_ = spec
+	}
+	codelldb, _ := editor.debug_adapter_by_id("codelldb")
+	testing.expect(t, codelldb.transport == .Tcp, "codelldb speaks DAP over TCP")
+	testing.expect(t, codelldb.tcp_port == 13000, "codelldb default port")
+	testing.expect(t, len(codelldb.args) >= 2 && codelldb.args[0] == "--port", "codelldb listens with --port")
+	when len(editor.CODELLDB_URL) > 0 {
+		testing.expect(t, codelldb.install.kind == .Archive, "codelldb installs from a GitHub release archive")
+		testing.expect(t, strings.contains(codelldb.install.url, "codelldb"), codelldb.install.url)
+		testing.expect(t, len(codelldb.install.binary) > 0, "codelldb archive names the adapter binary")
+	}
+	debugpy, _ := editor.debug_adapter_by_id("debugpy")
+	testing.expect(t, debugpy.install.kind == .Pip, "debugpy still installs via pip")
+	gdb, _ := editor.debug_adapter_by_id("gdb")
+	testing.expect(t, gdb.install.kind == .None, "gdb is PATH-resolved, not installed by Volt")
+}
+
+@(test)
+play_archive_install_commands_curl_then_tar :: proc(t: ^testing.T) {
+	recipe := editor.Install_Recipe {
+		kind = .Archive,
+		url = "https://github.com/vadimcn/codelldb/releases/latest/download/codelldb-win32-x64.vsix",
+		binary = "extension/adapter/codelldb.exe",
+	}
+	commands := editor.install_commands(recipe, "C:/pkg", "curl", context.temp_allocator)
+	testing.expect(t, len(commands) == 2, "archive recipes are curl then tar")
+	if len(commands) < 2 {
+		return
+	}
+	testing.expect(t, commands[0].program == "curl", commands[0].program)
+	testing.expect(t, commands[1].program == "tar", commands[1].program)
+	joined0 := strings.join(commands[0].args, " ", context.temp_allocator)
+	testing.expect(t, strings.contains(joined0, "codelldb-win32-x64.vsix"), joined0)
+	joined1 := strings.join(commands[1].args, " ", context.temp_allocator)
+	testing.expect(t, strings.contains(joined1, "-xf"), joined1)
 }
 
 @(test)

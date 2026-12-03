@@ -105,6 +105,18 @@ apply_vim_action :: proc(e: ^Editor, b: ^buffer.Buffer, action: Action) {
 		debug_goto_breakpoint(e)
 	case .Debug_Attach:
 		debug_attach_prompt(e)
+	case .Debug_Start_Codelldb:
+		_ = debug_start_named_adapter(e, "codelldb")
+	case .Debug_Start_Gdb:
+		_ = debug_start_named_adapter(e, "gdb")
+	case .Debug_Start_Sharpdbg:
+		_ = debug_start_named_adapter(e, "sharpdbg")
+	case .Debug_Start_Debugpy:
+		_ = debug_start_named_adapter(e, "debugpy")
+	case .Debug_Start_Netcoredbg:
+		_ = debug_start_named_adapter(e, "netcoredbg")
+	case .Debug_Start_Lldb:
+		_ = debug_start_named_adapter(e, "lldb")
 	case .Lsp_Restart:
 		lsp_restart_focused(e)
 	case .Lsp_Log:

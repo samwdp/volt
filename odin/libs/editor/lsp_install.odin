@@ -15,8 +15,8 @@ import "libs:settings"
 //   3. shim: find the server program under the package and write a `.cmd` (Windows) or `sh` shim
 //      for it into `%LOCALAPPDATA%\volt\lsp\bin`, where `resolve_language_server_program` looks,
 //   4. start: clear the missing-server note and attach the focused File Buffer when it uses it.
-// Rust reference: `editor-tool-install` (recipe, plan, shim). Release-archive recipes are not
-// ported: servers without a simple package-manager recipe say so in the log.
+// Rust reference: `editor-tool-install` (recipe, plan, shim). Archive recipes download a
+// GitHub release (zip/vsix/tar.gz) with curl and unpack with tar (Windows 10+ ships both).
 
 Install_Kind :: enum {
 	None,
@@ -25,14 +25,18 @@ Install_Kind :: enum {
 	Go,
 	Pip,
 	Cargo,
+	Archive,
 }
 
-// A package-manager recipe. `packages` holds the npm / pip package names, or the one dotnet tool,
-// Go module or cargo crate.
+// A package-manager or archive recipe. `packages` holds the npm / pip package names, or the one
+// dotnet tool, Go module or cargo crate. For `.Archive`, `url` is the download and `binary` is the
+// optional relative path of the program inside the extract (empty: search like other recipes).
 Install_Recipe :: struct {
 	kind:       Install_Kind,
 	packages:   []string,
 	prerelease: bool,
+	url:        string,
+	binary:     string,
 }
 
 // One External Command of an install. `env_key` (when set) is added to the environment.
@@ -73,6 +77,8 @@ install_toolchain :: proc(kind: Install_Kind) -> string {
 		return "python"
 	case .Cargo:
 		return "cargo"
+	case .Archive:
+		return "curl"
 	}
 	return ""
 }
@@ -107,6 +113,37 @@ install_commands :: proc(
 	case .Cargo:
 		krate := recipe.packages[0] if len(recipe.packages) > 0 else ""
 		append(&out, install_command(fmt.tprintf("cargo install %s", krate), toolchain, {"install", "--root", package_dir, krate}, nil, allocator = allocator))
+	case .Archive:
+		file_name := filepath.base(recipe.url)
+		if len(file_name) == 0 {
+			file_name = "download.bin"
+		}
+		archive_path, _ := filepath.join({package_dir, file_name}, context.temp_allocator)
+		append(
+			&out,
+			install_command(
+				fmt.tprintf("curl %s", file_name),
+				toolchain,
+				{"-fsSL", "-o", archive_path, recipe.url},
+				nil,
+				allocator = allocator,
+			),
+		)
+		lower := strings.to_lower(file_name, context.temp_allocator)
+		if strings.has_suffix(lower, ".tar.gz") || strings.has_suffix(lower, ".tgz") {
+			append(&out, install_command("tar extract", "tar", {"-xzf", archive_path, "-C", package_dir}, nil, allocator = allocator))
+		} else if strings.has_suffix(lower, ".zip") || strings.has_suffix(lower, ".vsix") {
+			append(&out, install_command("tar extract", "tar", {"-xf", archive_path, "-C", package_dir}, nil, allocator = allocator))
+		} else if strings.has_suffix(lower, ".gz") {
+			dest, _ := filepath.join({package_dir, recipe.binary if len(recipe.binary) > 0 else "bin"}, context.temp_allocator)
+			when ODIN_OS == .Windows {
+				append(&out, install_command(fmt.tprintf("gzip %s", filepath.base(dest)), "tar", {"-xzf", archive_path, "-C", package_dir}, nil, allocator = allocator))
+			} else {
+				append(&out, install_command(fmt.tprintf("gzip %s", filepath.base(dest)), "gzip", {"-dc", archive_path}, nil, allocator = allocator))
+			}
+		} else {
+			append(&out, install_command("tar extract", "tar", {"-xf", archive_path, "-C", package_dir}, nil, allocator = allocator))
+		}
 	}
 	return out[:]
 }
@@ -248,7 +285,7 @@ install_search_tree :: proc(dir, program: string, depth: int, allocator := conte
 
 @(private)
 install_recipes_equal :: proc(a, b: Install_Recipe) -> bool {
-	if a.kind != b.kind || a.prerelease != b.prerelease || len(a.packages) != len(b.packages) {
+	if a.kind != b.kind || a.prerelease != b.prerelease || len(a.packages) != len(b.packages) || a.url != b.url || a.binary != b.binary {
 		return false
 	}
 	for pkg, i in a.packages {
@@ -257,6 +294,38 @@ install_recipes_equal :: proc(a, b: Install_Recipe) -> bool {
 		}
 	}
 	return true
+}
+
+// Joins `package_dir` with a recipe-relative path that may use `/` separators.
+install_join_relative :: proc(package_dir, relative: string, allocator := context.allocator) -> string {
+	parts := make([dynamic]string, context.temp_allocator)
+	append(&parts, package_dir)
+	for part in strings.split(relative, "/", context.temp_allocator) {
+		if len(part) == 0 || part == "." {
+			continue
+		}
+		append(&parts, part)
+	}
+	path, _ := filepath.join(parts[:], allocator)
+	return path
+}
+
+// Prefer an explicit archive `binary` path; otherwise search the package tree for `program`.
+install_resolve_package_binary :: proc(
+	package_dir, program, relative: string,
+	allocator := context.allocator,
+) -> (
+	string,
+	bool,
+) {
+	if len(relative) > 0 {
+		candidate := install_join_relative(package_dir, relative, allocator)
+		if os.exists(candidate) {
+			return candidate, true
+		}
+		delete(candidate, allocator)
+	}
+	return install_find_binary(package_dir, program, allocator)
 }
 
 // The catalog server whose id or program is id (any case).

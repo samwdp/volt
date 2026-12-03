@@ -1,4 +1,4 @@
-// Package dap_client speaks the Debug Adapter Protocol to one adapter process over stdio
+// Package dap_client speaks the Debug Adapter Protocol to one adapter process over stdio or TCP
 // (Content-Length framing, shared with the LSP client). It drives launch or attach, syncs
 // breakpoints (with condition / hit / logpoint fields), and on every stop fetches threads,
 // the selected stack frame and its locals. Evaluate / expand / thread and frame switches are
@@ -8,10 +8,20 @@ package dap_client
 import "base:runtime"
 import json "core:encoding/json"
 import "core:fmt"
+import "core:net"
 import "core:strconv"
 import "core:strings"
+import "core:time"
 import "clients:jsonrpc"
 import "libs:process"
+
+Transport :: enum {
+	Stdio,
+	Tcp,
+}
+
+TCP_CONNECT_TIMEOUT :: 5 * time.Second
+TCP_CONNECT_RETRY :: 50 * time.Millisecond
 
 State :: enum {
 	// Waiting for the initialize/launch (or attach) handshake.
@@ -86,6 +96,9 @@ Eval_Result :: struct {
 Session :: struct {
 	registry:     ^process.Process_Registry,
 	process_id:   process.Owned_Process_Id,
+	transport:    Transport,
+	tcp:          net.TCP_Socket,
+	tcp_open:     bool,
 	rpc:          jsonrpc.Parser,
 	allocator:    runtime.Allocator,
 	seq:          int,
@@ -120,7 +133,7 @@ Session :: struct {
 	exit_code:    int,
 }
 
-// Starts the adapter `program args` and sends `initialize`; the launch goes out when it answers.
+// Starts the adapter `program args` over stdio and sends `initialize`; the launch goes out when it answers.
 start :: proc(
 	registry: ^process.Process_Registry,
 	program: string,
@@ -132,26 +145,24 @@ start :: proc(
 	session: ^Session,
 	ok: bool,
 ) {
-	session, ok = begin(registry, program, args, launch.cwd, workspace, allocator)
-	if !ok {
-		return nil, false
-	}
-	session.request_kind = .Launch
-	session.launch = {
-		program = strings.clone(launch.program, allocator),
-		cwd     = strings.clone(launch.cwd, allocator),
-		extra   = strings.clone(launch.extra, allocator),
-		args    = make([]string, len(launch.args), allocator),
-	}
-	for arg, i in launch.args {
-		session.launch.args[i] = strings.clone(arg, allocator)
-	}
-	request(
-		session,
-		"initialize",
-		`{"clientID":"volt","clientName":"Volt","adapterID":"volt","linesStartAt1":true,"columnsStartAt1":true,"pathFormat":"path","supportsRunInTerminalRequest":false,"supportsVariableType":true}`,
-	)
-	return session, true
+	return start_with_transport(registry, program, args, .Stdio, "", 0, launch, {}, .Launch, workspace, allocator)
+}
+
+// Like `start`, but the DAP framing runs over TCP after the adapter process is launched.
+start_tcp :: proc(
+	registry: ^process.Process_Registry,
+	program: string,
+	args: []string,
+	host: string,
+	port: int,
+	launch: Launch,
+	workspace: process.Workspace_Tag,
+	allocator := context.allocator,
+) -> (
+	session: ^Session,
+	ok: bool,
+) {
+	return start_with_transport(registry, program, args, .Tcp, host, port, launch, {}, .Launch, workspace, allocator)
 }
 
 // Like `start`, but sends `attach` after initialize (processId + optional extra fields).
@@ -166,15 +177,64 @@ start_attach :: proc(
 	session: ^Session,
 	ok: bool,
 ) {
-	session, ok = begin(registry, program, args, attach.cwd, workspace, allocator)
+	return start_with_transport(registry, program, args, .Stdio, "", 0, {}, attach, .Attach, workspace, allocator)
+}
+
+start_attach_tcp :: proc(
+	registry: ^process.Process_Registry,
+	program: string,
+	args: []string,
+	host: string,
+	port: int,
+	attach: Attach,
+	workspace: process.Workspace_Tag,
+	allocator := context.allocator,
+) -> (
+	session: ^Session,
+	ok: bool,
+) {
+	return start_with_transport(registry, program, args, .Tcp, host, port, {}, attach, .Attach, workspace, allocator)
+}
+
+@(private)
+start_with_transport :: proc(
+	registry: ^process.Process_Registry,
+	program: string,
+	args: []string,
+	transport: Transport,
+	host: string,
+	port: int,
+	launch: Launch,
+	attach: Attach,
+	kind: Request_Kind,
+	workspace: process.Workspace_Tag,
+	allocator: runtime.Allocator,
+) -> (
+	session: ^Session,
+	ok: bool,
+) {
+	cwd := launch.cwd if kind == .Launch else attach.cwd
+	session, ok = begin(registry, program, args, cwd, workspace, transport, host, port, allocator)
 	if !ok {
 		return nil, false
 	}
-	session.request_kind = .Attach
-	session.attach = {
-		process_id = attach.process_id,
-		cwd        = strings.clone(attach.cwd, allocator),
-		extra      = strings.clone(attach.extra, allocator),
+	session.request_kind = kind
+	if kind == .Launch {
+		session.launch = {
+			program = strings.clone(launch.program, allocator),
+			cwd     = strings.clone(launch.cwd, allocator),
+			extra   = strings.clone(launch.extra, allocator),
+			args    = make([]string, len(launch.args), allocator),
+		}
+		for arg, i in launch.args {
+			session.launch.args[i] = strings.clone(arg, allocator)
+		}
+	} else {
+		session.attach = {
+			process_id = attach.process_id,
+			cwd        = strings.clone(attach.cwd, allocator),
+			extra      = strings.clone(attach.extra, allocator),
+		}
 	}
 	request(
 		session,
@@ -191,6 +251,9 @@ begin :: proc(
 	args: []string,
 	cwd: string,
 	workspace: process.Workspace_Tag,
+	transport: Transport,
+	host: string,
+	port: int,
 	allocator: runtime.Allocator,
 ) -> (
 	session: ^Session,
@@ -200,6 +263,7 @@ begin :: proc(
 	session = new(Session, allocator)
 	session.registry = registry
 	session.process_id = id
+	session.transport = transport
 	session.allocator = allocator
 	session.pending = make(map[int]string, allocator)
 	session.pending_detail = make(map[int]string, allocator)
@@ -210,7 +274,32 @@ begin :: proc(
 	session.output.allocator = allocator
 	session.messages.allocator = allocator
 	jsonrpc.init(&session.rpc, allocator)
+	if transport == .Tcp {
+		sock, connected := dial_tcp_retry(host if len(host) > 0 else "127.0.0.1", port if port > 0 else 13000)
+		if !connected {
+			process.terminate(registry, id)
+			jsonrpc.destroy(&session.rpc)
+			free(session, allocator)
+			return nil, false
+		}
+		_ = net.set_blocking(sock, false)
+		session.tcp = sock
+		session.tcp_open = true
+	}
 	return session, true
+}
+
+@(private)
+dial_tcp_retry :: proc(host: string, port: int) -> (net.TCP_Socket, bool) {
+	deadline := time.tick_now()
+	for time.tick_since(deadline) < TCP_CONNECT_TIMEOUT {
+		sock, err := net.dial_tcp(host, port)
+		if err == nil {
+			return sock, true
+		}
+		time.sleep(TCP_CONNECT_RETRY)
+	}
+	return 0, false
 }
 
 destroy :: proc(s: ^Session) {
@@ -220,6 +309,10 @@ destroy :: proc(s: ^Session) {
 	context.allocator = s.allocator
 	if s.state != .Ended {
 		request(s, "disconnect", `{"terminateDebuggee":true}`)
+	}
+	if s.tcp_open {
+		net.close(s.tcp)
+		s.tcp_open = false
 	}
 	process.terminate(s.registry, s.process_id)
 	jsonrpc.destroy(&s.rpc)
@@ -277,7 +370,13 @@ free_attach :: proc(s: ^Session) {
 // Reads adapter output and handles every complete message.
 poll :: proc(s: ^Session) {
 	context.allocator = s.allocator
-	text, ok := process.drain_stdout(s.registry, s.process_id, context.temp_allocator, &s.output)
+	text := ""
+	ok := false
+	if s.transport == .Tcp && s.tcp_open {
+		text, ok = recv_tcp_available(s)
+	} else {
+		text, ok = process.drain_stdout(s.registry, s.process_id, context.temp_allocator, &s.output)
+	}
 	if ok && len(text) > 0 {
 		jsonrpc.feed(&s.rpc, text)
 		for {
@@ -290,7 +389,29 @@ poll :: proc(s: ^Session) {
 	}
 	if _, exited, _, known := process.query(s.registry, s.process_id); known && exited && s.state != .Ended {
 		s.state = .Ended
+		if s.tcp_open {
+			net.close(s.tcp)
+			s.tcp_open = false
+		}
 	}
+}
+
+@(private)
+recv_tcp_available :: proc(s: ^Session) -> (string, bool) {
+	buf: [8192]u8
+	n, err := net.recv_tcp(s.tcp, buf[:])
+	if err == .Would_Block || err == .Timeout {
+		return "", true
+	}
+	if err != nil || n == 0 {
+		s.state = .Ended
+		if s.tcp_open {
+			net.close(s.tcp)
+			s.tcp_open = false
+		}
+		return "", true
+	}
+	return strings.clone_from_bytes(buf[:n], context.temp_allocator), true
 }
 
 // Replaces the breakpoints of `path` and tells the adapter once configured.
@@ -440,9 +561,26 @@ thread_request :: proc(s: ^Session, command: string) {
 request :: proc(s: ^Session, command, arguments: string) -> int {
 	s.seq += 1
 	body := fmt.tprintf(`{{"seq":%d,"type":"request","command":"%s","arguments":%s}}`, s.seq, command, arguments)
-	process.write(s.registry, s.process_id, jsonrpc.frame(body, context.temp_allocator))
+	write_framed(s, jsonrpc.frame(body, context.temp_allocator))
 	s.pending[s.seq] = strings.clone(command, s.allocator)
 	return s.seq
+}
+
+@(private)
+write_framed :: proc(s: ^Session, framed: string) {
+	if s.transport == .Tcp && s.tcp_open {
+		data := transmute([]u8)framed
+		for len(data) > 0 {
+			n, err := net.send_tcp(s.tcp, data)
+			if err != nil || n <= 0 {
+				s.state = .Ended
+				return
+			}
+			data = data[n:]
+		}
+		return
+	}
+	process.write(s.registry, s.process_id, framed)
 }
 
 @(private)
@@ -570,7 +708,7 @@ handle :: proc(s: ^Session, body: string) {
 			seq,
 			json_string(value, "command"),
 		)
-		process.write(s.registry, s.process_id, jsonrpc.frame(reply, context.temp_allocator))
+		write_framed(s, jsonrpc.frame(reply, context.temp_allocator))
 	}
 }
 

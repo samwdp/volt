@@ -267,7 +267,7 @@ Plugin-by-plugin check against live Odin. Several open-table rows below were sta
 | Markdown Pretty | Listed missing | **Done** — package + paint + `space m p` | Optional inline images |
 | Statusline icons | P2 open | **Done** (NFM glyphs in segments) | — |
 | LSP server install / watched files / csharp metadata / incremental didChange | Mixed stale claims | **Done** | Copilot opt-in polish; snippet expand on accept; archive install recipes |
-| DAP extras | Logic present, UI unwired | **Commands + Ex wired** (`dap.*`, `:DebugAttach` / `:DebugWatch` / `:DebugEval` / `:DebugBp*`) | Config/recent pickers still stubs; thread picker stub |
+| DAP extras | Logic present, UI unwired | **Commands + Ex wired** (`dap.*`, `:DebugAttach` / `:DebugWatch` / `:DebugEval` / `:DebugBp*`); catalog providers `debugpy` (pip), `codelldb` (GitHub archive + TCP), `netcoredbg` (archive), plus PATH `gdb`/`lldb`/`sharpdbg`; `dap.start-*` per adapter | Config/recent pickers still stubs; thread picker stub |
 | `oil.git-worktree` | Missing oil chord | **Done** — `g w n` / `oil.git-worktree` → existing oil worktree flow | — |
 | `git.status-open-popup` | Not ported | Still not | Intentional pane-only status |
 | Browser dock/tabs/popup | Not ported | Still not | Intentional Buffer-as-tab. URL entry: `space o b` open / `space o n` navigate (type host in picker); header click → navigate |
