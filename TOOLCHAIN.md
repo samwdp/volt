@@ -16,12 +16,12 @@ Check the pin with `odin version`.
 
 ## Language server (OLS) and formatting
 
-OLS configs live next to this tree and at the monorepo root (so either workspace root works):
+OLS configs live at the repo root:
 
 | File | Role |
 | --- | --- |
-| `odin/ols.json` / root `ols.json` | Collections (`clients`, `libs`, `user`), checker profiles, `odin_command` |
-| `odin/odinfmt.json` / root `odinfmt.json` | `odinfmt` style (tabs, width 100, LF) |
+| `ols.json` | Collections (`clients`, `libs`, `user`), checker profiles, `odin_command` |
+| `odinfmt.json` | `odinfmt` style (tabs, width 100, LF) |
 
 Collections match `build.ps1` (`-collection:clients|libs|user`). Default profile checks `volt`, `libs`, `clients`, `user`, and `plays` with `-vet -strict-style`. Override the compiler with `$env:ODIN` in the shell; set `odin_command` in `ols.json` if OLS cannot find `odin` on `PATH`.
 
@@ -31,7 +31,7 @@ Collections match `build.ps1` (`-collection:clients|libs|user`). Default profile
 - `clients/` — protocol clients imported through the `clients:` collection.
   - `clients/jsonrpc` — shared JSON-RPC 2.0 envelopes and LSP Content-Length framing.
   - `clients/lsp_client` — Language Server Session, diagnostics, completion, and hover.
-- `libs/` — Odin libraries, imported through the `libs:` collection (`-collection:libs=odin/libs`).
+- `libs/` — Odin libraries, imported through the `libs:` collection (`-collection:libs=libs`).
   - `libs/shell` — SDL3 window/renderer; turns SDL events into `libs/input` events.
   - `libs/input` — platform-neutral input events (text, key chords).
   - `libs/buffer` — gap-buffer text store with undo history.

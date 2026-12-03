@@ -13,9 +13,9 @@ you should speak like a caveman using the caveman skill
 
 ## Agent skills
 
-### Odinrewrite landing review
+### Landing review
 
-After a subagent lands work under `odin/`, run `.agents/skills/odinrewrite-review/SKILL.md` before marking `PARITY_AUDIT.md` done. Rewrite bar: Odin seams over Rust clone.
+After a subagent lands feature/package work, run `.agents/skills/odinrewrite-review/SKILL.md` before marking `PARITY_AUDIT.md` done. Rewrite bar: Odin seams over lift-and-shift clones.
 
 ### Issue tracker
 
