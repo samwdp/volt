@@ -28,6 +28,3 @@
 **/graphify-out/manifest.json
 **/graphify-out/cost.json
 
-# Legacy Rust parking lot (removed after cutover commit)
-/rust/target*/
-/target*/
