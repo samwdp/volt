@@ -197,7 +197,10 @@ acp_plan_text :: proc(client: ^acp_client.Session, allocator := context.temp_all
 			if strings.builder_len(b) > 0 {
 				strings.write_byte(&b, '\n')
 			}
-			strings.write_string(&b, strings.trim_space(string(item.text[:])))
+			strings.write_string(
+				&b,
+				strings.trim_space(buffer.normalize_newlines(string(item.text[:]), allocator)),
+			)
 		}
 	}
 	return strings.to_string(b)
@@ -259,9 +262,25 @@ acp_read_layout :: proc(
 		for item, i in client.items {
 			switch item.kind {
 			case .User:
-				add(&text, &blocks, &rows, .User, strings.trim_space(string(item.text[:])), bubble_cols, i)
+				add(
+					&text,
+					&blocks,
+					&rows,
+					.User,
+					strings.trim_space(buffer.normalize_newlines(string(item.text[:]), allocator)),
+					bubble_cols,
+					i,
+				)
 			case .Agent:
-				add(&text, &blocks, &rows, .Agent, strings.trim_space(string(item.text[:])), bubble_cols, i)
+				add(
+					&text,
+					&blocks,
+					&rows,
+					.Agent,
+					strings.trim_space(buffer.normalize_newlines(string(item.text[:]), allocator)),
+					bubble_cols,
+					i,
+				)
 			case .Tool:
 				title := item.title if len(item.title) > 0 else "tool"
 				status := item.status if len(item.status) > 0 else "pending"
@@ -290,7 +309,11 @@ acp_read_layout :: proc(
 				add(&text, &blocks, &rows, .Tool_Body, content, wrap_cols, i, len(diff) > 0)
 				add(&text, &blocks, &rows, .Tool_Diff, diff, wrap_cols, i)
 			case .Notice:
-				note := fmt.aprintf("[%s]", strings.trim_space(string(item.text[:])), allocator = allocator)
+				note := fmt.aprintf(
+					"[%s]",
+					strings.trim_space(buffer.normalize_newlines(string(item.text[:]), allocator)),
+					allocator = allocator,
+				)
 				add(&text, &blocks, &rows, .Notice, note, wrap_cols, i)
 			case .Thought, .Plan:
 			}
@@ -351,7 +374,8 @@ append_wrapped_rows :: proc(rows: ^[dynamic]Acp_Row, piece: string, base, cols: 
 // The first `limit` lines of `text`, then "… N more lines" when there are others.
 @(private)
 acp_clip_lines :: proc(text: string, limit: int, allocator := context.temp_allocator) -> string {
-	body := strings.trim_right_space(text)
+	// Tool payloads from Windows agents often keep CRLF. Paint expands leftover `\r` to `^M`.
+	body := strings.trim_right_space(buffer.normalize_newlines(text, allocator))
 	if len(body) == 0 {
 		return ""
 	}

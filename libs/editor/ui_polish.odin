@@ -1,7 +1,5 @@
 package editor
 
-import "core:fmt"
-
 // Session toggles for `[ui]` polish. Config reload resets these from settings; commands flip
 // them for the running session without rewriting global.toml.
 
@@ -15,15 +13,7 @@ fps_overlay_enabled :: proc(e: ^Editor) -> bool {
 
 ligatures_toggle :: proc(e: ^Editor) {
 	e.ligatures = !e.ligatures
-	// Honest limit: shell draws via TTF_RenderText_Blended (no TextEngine / HB feature tags).
-	// Preference is stored; kerning is the only wireable FreeType control without new deps.
-	log_message(
-		e,
-		fmt.tprintf(
-			"ligatures: %s (preference saved; liga/calt need TextEngine — kerning toggled only)",
-			"on" if e.ligatures else "off",
-		),
-	)
+	log_message(e, "ligatures: on" if e.ligatures else "ligatures: off")
 }
 
 fps_overlay_toggle :: proc(e: ^Editor) {

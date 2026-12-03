@@ -284,6 +284,7 @@ Action :: enum {
 	Quickfix_Previous,
 	Quickfix_Toggle_Mark,
 	Workspace_Dashboard,
+	Workspace_Clone,
 	Workspace_Delete,
 	Workspace_Worktree_Remove,
 	Workspace_Mark,

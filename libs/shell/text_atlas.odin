@@ -2,19 +2,23 @@ package shell
 
 import "core:fmt"
 import "core:strings"
+import "core:unicode/utf8"
 import sdl "vendor:sdl3"
 import ttf "vendor:sdl3/ttf"
 
-// Text atlas: shaped runs are rasterized once with SDL_ttf (white, straight alpha), packed into
-// shared RGBA textures, and drawn as sub-rect blits. Every draw then reuses the same few
-// textures, so SDL can batch them and no surface/texture is created per frame.
+// Text atlas: glyphs/runs are rasterized once with SDL_ttf (white, straight alpha), packed into
+// shared RGBA textures, and drawn as sub-rect blits.
 //
-// Keying: (text, font generation) for ASCII runs, tinted per draw with texture color mod.
-// Runs containing non-ASCII (emoji / icon fonts may carry their own colors) are keyed by
+// Ligatures off: one codepoint per `cell_w` (caret-safe).
+// Ligatures on: ASCII runs go through HarfBuzz via RenderText_Blended (liga/calt), then the
+// blit is fitted to `rune_cells * cell_w` so the caret grid stays exact.
+//
+// Keying: (text, font generation) for ASCII, tinted per draw with texture color mod.
+// Non-ASCII (emoji / icon fonts may carry their own colors) are keyed by
 // (text, rgba, font generation) and drawn untinted.
 //
 // Bounding: at most ATLAS_MAX_PAGES pages and ATLAS_MAX_ENTRIES entries. When either limit is
-// hit mid-frame, the overflowing run is drawn uncached and the whole atlas is cleared at the
+// hit mid-frame, the overflowing glyph is drawn uncached and the whole atlas is cleared at the
 // next begin_frame (never mid-frame: queued draws still reference old page pixels).
 
 ATLAS_PAGE_SIZE :: 2048
@@ -246,6 +250,12 @@ atlas_insert :: proc(s: ^Shell, surface: ^sdl.Surface, line: string, tint: bool)
 
 @(private)
 atlas_blit :: proc(s: ^Shell, x, y: f32, entry: Atlas_Entry, color: Color) {
+	atlas_blit_width(s, x, y, entry, color, entry.src.w)
+}
+
+// Caps destination width (single glyphs must not spill into the next cell).
+@(private)
+atlas_blit_width :: proc(s: ^Shell, x, y: f32, entry: Atlas_Entry, color: Color, max_w: f32) {
 	texture := s.atlas.pages[entry.page].texture
 	if entry.tint {
 		_ = sdl.SetTextureColorMod(texture, color.r, color.g, color.b)
@@ -255,48 +265,196 @@ atlas_blit :: proc(s: ^Shell, x, y: f32, entry: Atlas_Entry, color: Color) {
 		_ = sdl.SetTextureAlphaMod(texture, 255)
 	}
 	src := entry.src
-	dst := sdl.FRect{x, y, src.w, src.h}
+	dst_w := src.w
+	if max_w > 0 && dst_w > max_w {
+		src.w = max_w
+		dst_w = max_w
+	}
+	dst := sdl.FRect{x, y, dst_w, src.h}
 	_ = sdl.RenderTexture(s.renderer, texture, &src, &dst)
 }
 
+// Stretch/squash a shaped run to an exact pixel width (N * cell_w) so liga/calt ink stays on grid.
+@(private)
+atlas_blit_fit :: proc(s: ^Shell, x, y: f32, entry: Atlas_Entry, color: Color, target_w: f32) {
+	texture := s.atlas.pages[entry.page].texture
+	if entry.tint {
+		_ = sdl.SetTextureColorMod(texture, color.r, color.g, color.b)
+		_ = sdl.SetTextureAlphaMod(texture, color.a)
+	} else {
+		_ = sdl.SetTextureColorMod(texture, 255, 255, 255)
+		_ = sdl.SetTextureAlphaMod(texture, 255)
+	}
+	src := entry.src
+	dst_w := target_w if target_w > 0 else src.w
+	dst := sdl.FRect{x, y, dst_w, src.h}
+	_ = sdl.RenderTexture(s.renderer, texture, &src, &dst)
+}
+
+// Buffer/UI text. Ligatures on → shaped ASCII run (HB liga/calt) fitted to the cell grid;
+// ligatures off → one glyph per cell.
 @(private)
 draw_text_ttf :: proc(s: ^Shell, x, y: f32, line: string, color: Color) {
 	if is_blank_run(line) {
 		return
 	}
-	tint := is_ascii_run(line)
-	rgba := u32(0) if tint else pack_rgba(color)
-	key := atlas_key(line, rgba, s.atlas.generation)
-
-	if entry, found := s.atlas.entries[key]; found {
-		if entry.text == line {
-			s.atlas.hits += 1
-			atlas_blit(s, x, y, entry, color)
+	if s.ligatures && is_ascii_run(line) && !run_has_zero_width(line) {
+		cells := rune_cell_count(line)
+		if cells > 0 {
+			atlas_draw_run(s, x, y, line, color, f32(cells) * cell_size(s))
 			return
 		}
-		// Hash collision: draw uncached rather than evict.
+	}
+	draw_text_per_cell(s, x, y, line, color)
+}
+
+@(private)
+draw_text_per_cell :: proc(s: ^Shell, x, y: f32, line: string, color: Color) {
+	cw := cell_size(s)
+	col := 0
+	i := 0
+	for i < len(line) {
+		r, size := utf8.decode_rune_in_string(line[i:])
+		if r == utf8.RUNE_ERROR && size == 1 {
+			size = 1
+		}
+		if rune_zero_width_cell(r) {
+			i += size
+			continue
+		}
+		if r != ' ' && r != '\t' {
+			atlas_draw_glyph(s, x + f32(col) * cw, y, line[i:i + size], color)
+		}
+		col += 1
+		i += size
+	}
+}
+
+@(private)
+run_has_zero_width :: proc(line: string) -> bool {
+	for r in line {
+		if rune_zero_width_cell(r) {
+			return true
+		}
+	}
+	return false
+}
+
+@(private)
+rune_cell_count :: proc(line: string) -> int {
+	n := 0
+	for r in line {
+		if !rune_zero_width_cell(r) {
+			n += 1
+		}
+	}
+	return n
+}
+
+@(private)
+rune_zero_width_cell :: proc(r: rune) -> bool {
+	u := u32(r)
+	return (u >= 0x200C && u <= 0x200D) ||
+		u == 0xFEFF ||
+		(u >= 0xFE00 && u <= 0xFE0F) ||
+		(u >= 0xE0100 && u <= 0xE01EF)
+}
+
+// Shaped multi-char ASCII run (HB liga/calt via RenderText_Blended), fitted to target_w.
+@(private)
+atlas_draw_run :: proc(s: ^Shell, x, y: f32, run: string, color: Color, target_w: f32) {
+	if len(run) == 0 {
+		return
+	}
+	tint := is_ascii_run(run)
+	rgba := u32(0) if tint else pack_rgba(color)
+	key := atlas_key(run, rgba, s.atlas.generation)
+
+	if entry, found := s.atlas.entries[key]; found {
+		if entry.text == run {
+			s.atlas.hits += 1
+			atlas_blit_fit(s, x, y, entry, color, target_w)
+			return
+		}
 		s.atlas.uncached += 1
-		draw_text_uncached(s, x, y, line, color)
+		draw_run_uncached_fit(s, x, y, run, color, target_w)
 		return
 	}
 
 	s.atlas.misses += 1
-	// Tinted runs rasterize white; the draw color is applied through color mod.
 	raster_color := Color{255, 255, 255, 255} if tint else color
-	surface := render_run_surface(s, line, raster_color)
+	surface := render_run_surface(s, run, raster_color)
 	if surface == nil {
 		return
 	}
 	defer sdl.DestroySurface(surface)
 
-	if entry, ok := atlas_insert(s, surface, line, tint); ok {
+	if entry, ok := atlas_insert(s, surface, run, tint); ok {
 		s.atlas.entries[key] = entry
-		atlas_blit(s, x, y, entry, color)
+		atlas_blit_fit(s, x, y, entry, color, target_w)
+		return
+	}
+	s.atlas.uncached += 1
+	draw_run_uncached_fit(s, x, y, run, color, target_w)
+}
+
+@(private)
+// One-shot shaped run (atlas full or wider than ATLAS_MAX_RUN_W). Color is baked into the
+// surface — do not ColorMod again (that double-tints and muddies long ACP/input lines once
+// they cross the atlas width cap; short cached runs stay white+mod and looked fine).
+draw_run_uncached_fit :: proc(s: ^Shell, x, y: f32, run: string, color: Color, target_w: f32) {
+	surface := render_run_surface(s, run, color)
+	if surface == nil {
+		return
+	}
+	defer sdl.DestroySurface(surface)
+	texture := sdl.CreateTextureFromSurface(s.renderer, surface)
+	if texture == nil {
+		return
+	}
+	defer sdl.DestroyTexture(texture)
+	dst_w := target_w if target_w > 0 else f32(surface.w)
+	dst := sdl.FRect{x, y, dst_w, f32(surface.h)}
+	_ = sdl.RenderTexture(s.renderer, texture, nil, &dst)
+}
+
+// Rasterize / cache / blit one codepoint (or short cluster string) at a pixel origin.
+@(private)
+atlas_draw_glyph :: proc(s: ^Shell, x, y: f32, glyph: string, color: Color) {
+	if len(glyph) == 0 {
+		return
+	}
+	tint := is_ascii_run(glyph)
+	rgba := u32(0) if tint else pack_rgba(color)
+	key := atlas_key(glyph, rgba, s.atlas.generation)
+
+	cw := cell_size(s)
+	if entry, found := s.atlas.entries[key]; found {
+		if entry.text == glyph {
+			s.atlas.hits += 1
+			atlas_blit_width(s, x, y, entry, color, cw)
+			return
+		}
+		s.atlas.uncached += 1
+		draw_glyph_uncached(s, x, y, glyph, color, cw)
+		return
+	}
+
+	s.atlas.misses += 1
+	raster_color := Color{255, 255, 255, 255} if tint else color
+	surface := render_run_surface(s, glyph, raster_color)
+	if surface == nil {
+		return
+	}
+	defer sdl.DestroySurface(surface)
+
+	if entry, ok := atlas_insert(s, surface, glyph, tint); ok {
+		s.atlas.entries[key] = entry
+		atlas_blit_width(s, x, y, entry, color, cw)
 		return
 	}
 	s.atlas.uncached += 1
 	if tint {
-		// Surface is white; tint through a one-shot texture's color mod.
 		texture := sdl.CreateTextureFromSurface(s.renderer, surface)
 		if texture == nil {
 			return
@@ -304,7 +462,11 @@ draw_text_ttf :: proc(s: ^Shell, x, y: f32, line: string, color: Color) {
 		defer sdl.DestroyTexture(texture)
 		_ = sdl.SetTextureColorMod(texture, color.r, color.g, color.b)
 		_ = sdl.SetTextureAlphaMod(texture, color.a)
-		dst := sdl.FRect{x, y, f32(surface.w), f32(surface.h)}
+		dst_w := f32(surface.w)
+		if cw > 0 && dst_w > cw {
+			dst_w = cw
+		}
+		dst := sdl.FRect{x, y, dst_w, f32(surface.h)}
 		_ = sdl.RenderTexture(s.renderer, texture, nil, &dst)
 		return
 	}
@@ -312,13 +474,23 @@ draw_text_ttf :: proc(s: ^Shell, x, y: f32, line: string, color: Color) {
 }
 
 @(private)
-draw_text_uncached :: proc(s: ^Shell, x, y: f32, line: string, color: Color) {
-	surface := render_run_surface(s, line, color)
+draw_glyph_uncached :: proc(s: ^Shell, x, y: f32, glyph: string, color: Color, max_w: f32 = 0) {
+	surface := render_run_surface(s, glyph, color)
 	if surface == nil {
 		return
 	}
 	defer sdl.DestroySurface(surface)
-	draw_run_direct(s, x, y, surface)
+	texture := sdl.CreateTextureFromSurface(s.renderer, surface)
+	if texture == nil {
+		return
+	}
+	defer sdl.DestroyTexture(texture)
+	dst_w := f32(surface.w)
+	if max_w > 0 && dst_w > max_w {
+		dst_w = max_w
+	}
+	dst := sdl.FRect{x, y, dst_w, f32(surface.h)}
+	_ = sdl.RenderTexture(s.renderer, texture, nil, &dst)
 }
 
 @(private)

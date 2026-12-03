@@ -88,6 +88,8 @@ apply_command_action :: proc(e: ^Editor, action: Action) {
 		quickfix_toggle_mark(e)
 	case .Workspace_Dashboard:
 		workspace_dashboard(e)
+	case .Workspace_Clone:
+		workspace_clone(e)
 	case .Workspace_Delete:
 		workspace_delete(e)
 	case .Workspace_Worktree_Remove:

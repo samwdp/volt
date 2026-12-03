@@ -125,6 +125,20 @@ clear_pending_worktree :: proc(e: ^Editor) {
 	e.pending_worktree = {}
 }
 
+// `workspace.clone`: after URL + bare prompts, Esc on the typed oil directory line runs `git clone`.
+Pending_Clone :: struct {
+	active: bool,
+	buffer: model.Buffer_Id,
+	line:   int,
+	url:    string, // owned
+	bare:   bool,
+}
+
+clear_pending_clone :: proc(e: ^Editor) {
+	delete(e.pending_clone.url, e.model.allocator)
+	e.pending_clone = {}
+}
+
 // "+ Create New" from workspace.switch / workspace.new: oil at the first project root; creating
 // one directory there runs `git init` and opens it as a Project Workspace (Rust workspace.create).
 @(private)

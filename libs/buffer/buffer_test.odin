@@ -18,7 +18,19 @@ load_and_insert_strip_crlf_so_caret_m_never_lands_in_text :: proc(t: ^testing.T)
 	load(&b, "alpha\r\n\r\nbeta\r")
 	expect_contents(t, &b, "alpha\n\nbeta\n")
 	testing.expect(t, insert(&b, length(&b), "\r\ngamma"))
-	expect_contents(t, &b, "alpha\n\nbeta\ngamma")
+	// insert also normalizes: leading `\r\n` → `\n` before gamma
+	expect_contents(t, &b, "alpha\n\nbeta\n\ngamma")
+}
+
+@(test)
+load_strips_utf8_bom_so_wrap_caret_and_paint_share_grid :: proc(t: ^testing.T) {
+	b: Buffer
+	init(&b)
+	defer destroy(&b)
+
+	// `dotnet new console` writes EF BB BF before Console.WriteLine.
+	load(&b, "\uFEFFConsole.WriteLine();\r\n")
+	expect_contents(t, &b, "Console.WriteLine();\n")
 }
 
 @(test)

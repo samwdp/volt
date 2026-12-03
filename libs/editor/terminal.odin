@@ -3,7 +3,6 @@ package editor
 import "core:fmt"
 import "core:os"
 import "core:strings"
-import "core:unicode/utf8"
 import "libs:buffer"
 import "libs:input"
 import "libs:model"
@@ -188,8 +187,8 @@ terminal_any_open :: proc(e: ^Editor) -> bool {
 	return false
 }
 
-// Enter Normal: freeze a plain-text mirror of the viewport so Vim motions / Visual / yank work
-// like any other Buffer. The VT grid still paints cells; sync pauses until Insert.
+// Enter Normal: freeze full scrollback+screen into the Buffer so Vim motions / Visual / yank
+// work like any other Buffer. VT cells still paint; sync pauses until Insert.
 terminal_begin_normal :: proc(e: ^Editor) {
 	term := focused_terminal(e)
 	if term == nil {
@@ -199,6 +198,11 @@ terminal_begin_normal :: proc(e: ^Editor) {
 	pty.begin_normal(&term.grid)
 	if b := terminal_session_buffer(e, term); b != nil {
 		pty.sync_buffer(term, &b.text)
+		// Land the view on the live prompt (bottom), like opening a file at EOF.
+		lines := buffer.line_count(&b.text)
+		page := page_lines(e)
+		b.scroll_line = max(lines - page, 0)
+		ensure_cursor_visible(e, b)
 	}
 }
 
@@ -211,6 +215,7 @@ terminal_end_normal :: proc(e: ^Editor) {
 	term.g_pending = false
 	pty.end_normal(&term.grid)
 	if b := terminal_session_buffer(e, term); b != nil {
+		b.scroll_line = 0
 		pty.sync_buffer(term, &b.text)
 	}
 }
@@ -375,133 +380,12 @@ terminal_enter_insert :: proc(e: ^Editor) -> bool {
 	return true
 }
 
-// Map a Vim motion Action onto the VT Normal grid (scrollback-aware). False when Visual,
-// an operator is pending, or the Action is not a terminal motion (fall through to Buffer vim).
+// Terminal Normal/Visual navigate the frozen history Buffer like any other Buffer — no VT
+// special-case motions. Kept as a hook so callers stay stable; always falls through.
 terminal_try_normal_motion :: proc(e: ^Editor, action: Action) -> bool {
-	term := focused_terminal(e)
-	if term == nil || e.vim.mode != .Normal || e.vim.operator != .None {
-		return false
-	}
-	motion, ok := terminal_motion_for_action(action)
-	if !ok {
-		return false
-	}
-	// Word/find motions may have moved the Buffer mirror; re-anchor vi before VT scroll.
-	terminal_pull_vi_from_buffer(e)
-	count := e.vim.count if e.vim.count > 0 else 1
-	e.vim.count = 0
-	scrolloff := e.viewport.scrolloff
-	moved := false
-	#partial switch action {
-	case .Scroll_Page_Down, .Scroll_Half_Down, .Scroll_Line_Up:
-		// ctrl+d / page: scroll the view; sign matches Alacritty (positive = history).
-		lines := 0
-		#partial switch action {
-		case .Scroll_Page_Down:
-			lines = -(pty.rows(&term.grid) * count)
-		case .Scroll_Half_Down:
-			lines = -(max(pty.rows(&term.grid) / 2, 1) * count)
-		case .Scroll_Line_Up:
-			lines = count // ctrl+y: look further into history
-		}
-		moved = pty.scroll_normal_view(&term.grid, lines, scrolloff)
-	case .Scroll_Page_Up, .Scroll_Half_Up:
-		lines := 0
-		#partial switch action {
-		case .Scroll_Page_Up:
-			lines = pty.rows(&term.grid) * count
-		case .Scroll_Half_Up:
-			lines = max(pty.rows(&term.grid) / 2, 1) * count
-		}
-		moved = pty.scroll_normal_view(&term.grid, lines, scrolloff)
-	case:
-		moved = pty.normal_motion(&term.grid, motion, count, scrolloff)
-	}
-	if moved {
-		terminal_resync_mirror(e)
-	}
-	return true
-}
-
-@(private)
-terminal_resync_mirror :: proc(e: ^Editor) {
-	term := focused_terminal(e)
-	if term == nil {
-		return
-	}
-	if b := terminal_session_buffer(e, term); b != nil {
-		pty.sync_buffer(term, &b.text)
-	}
-}
-
-// Push the Buffer mirror cursor into the VT vi cursor (same viewport row/col).
-@(private)
-terminal_pull_vi_from_buffer :: proc(e: ^Editor) {
-	term := focused_terminal(e)
-	if term == nil || !term.grid.normal {
-		return
-	}
-	b := terminal_session_buffer(e, term)
-	if b == nil {
-		return
-	}
-	line, byte_col := buffer.line_col(&b.text, b.text.cursor)
-	rows := pty.rows(&term.grid)
-	if line < 0 || line >= rows {
-		return
-	}
-	text := pty.line_plain(&term.grid, line, context.temp_allocator)
-	col := 0
-	i := 0
-	limit := clamp(byte_col, 0, len(text))
-	for i < limit {
-		_, size := utf8.decode_rune_in_string(text[i:])
-		if size <= 0 {
-			break
-		}
-		if i + size > limit {
-			break
-		}
-		col += 1
-		i += size
-	}
-	g := &term.grid
-	g.vi.row = pty.abs_row_for_view(g, line)
-	g.vi.col = clamp(col, 0, max(pty.cols(g) - 1, 0))
-	g.vi.visible = true
-}
-
-@(private)
-terminal_motion_for_action :: proc(action: Action) -> (pty.Normal_Motion, bool) {
-	#partial switch action {
-	case .Move_Up:
-		return .Up, true
-	case .Move_Down:
-		return .Down, true
-	case .Move_Left:
-		return .Left, true
-	case .Move_Right:
-		return .Right, true
-	case .Line_Start, .Line_First_Non_Blank:
-		return .Line_Start, true
-	case .Line_End:
-		return .Line_End, true
-	case .Buffer_Top:
-		return .First_Line, true
-	case .Buffer_Bottom:
-		return .Last_Line, true
-	case .Scroll_Page_Up:
-		return .Page_Up, true
-	case .Scroll_Page_Down:
-		return .Page_Down, true
-	case .Scroll_Half_Up:
-		return .Page_Up, true
-	case .Scroll_Half_Down:
-		return .Page_Down, true
-	case .Scroll_Line_Up:
-		return .Up, true
-	}
-	return .Up, false
+	_ = e
+	_ = action
+	return false
 }
 
 @(private)

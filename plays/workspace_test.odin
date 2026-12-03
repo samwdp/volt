@@ -2,6 +2,7 @@ package plays
 
 import "core:strings"
 import "core:testing"
+import "libs:buffer"
 import "libs:editor"
 import "libs:play"
 
@@ -301,4 +302,39 @@ play_workspace_commands_inactive_without_user_library :: proc(t: ^testing.T) {
 	play.assert_dock_focus(t, &p, false)
 	testing.expect(t, !play.run_command(&p, "workspace.next"), "no Plugin registers workspace.next")
 	play.assert_workspace(t, &p, "default", "")
+}
+
+// workspace.clone: URL prompt → bare prompt → oil listing with suggested name.
+@(test)
+play_workspace_clone_prompts_oil :: proc(t: ^testing.T) {
+	root, wrote := tree("clone_prompts")
+	testing.expect(t, wrote, "fixture tree should be written")
+	defer delete(root)
+	defer play.remove_fixture_tree(root)
+
+	p, ok := play.open()
+	testing.expect(t, ok, "Play should open through the User Library")
+	defer play.close(&p)
+
+	clear(&p.app.editor.project_roots)
+	append(&p.app.editor.project_roots, strings.clone(root, p.app.editor.model.allocator))
+	testing.expect(t, play.run_command(&p, "workspace.clone"), "workspace.clone should run")
+	testing.expect_value(t, p.app.editor.vim.pending_kind, editor.Pending_Kind.Line_Prompt)
+	testing.expect_value(t, p.app.editor.line_prompt, editor.Line_Prompt_Kind.Workspace_Clone_Url)
+
+	testing.expect(t, play.type_text(&p, "https://example.com/org/demo.git"), "type URL")
+	testing.expect(t, play.chord(&p, "enter"), "submit URL")
+	testing.expect_value(t, p.app.editor.line_prompt, editor.Line_Prompt_Kind.Workspace_Clone_Bare)
+
+	testing.expect(t, play.type_text(&p, "n"), "not bare")
+	testing.expect(t, play.chord(&p, "enter"), "submit bare")
+	play.assert_focus_directory(t, &p, root)
+	testing.expect(t, p.app.editor.pending_clone.active, "pending clone armed")
+	focused := editor.focused_buffer(&p.app.editor)
+	testing.expect(t, focused != nil && focused.kind == .Directory, "oil Directory focused")
+	if focused != nil {
+		text := buffer.contents(&focused.text, context.temp_allocator)
+		testing.expect(t, strings.contains(text, "demo"), "suggested clone name from URL")
+	}
+	play.assert_mode(t, &p, .Insert)
 }

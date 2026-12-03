@@ -528,6 +528,8 @@ draw_acp_output :: proc(
 		}
 		switch block.kind {
 		case .User:
+			// Accent wash only — text stays ui.foreground. Accent-on-accent (esp. gruvbox
+			// teal blue) was unreadable on the tinted bubble.
 			fill := blend_color(colors.panel, colors.accent, 0.24)
 			shell.fill_rounded_rect(
 				&a.shell,
@@ -538,7 +540,6 @@ draw_acp_output :: proc(
 				min(radius, 18),
 				shell.overlay_surface_color(fill, a.settings),
 			)
-			color = colors.accent
 		case .Agent:
 			fill := blend_color(colors.panel, colors.muted, 0.16)
 			shell.fill_rounded_rect(

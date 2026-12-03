@@ -156,7 +156,8 @@ open_picker :: proc(e: ^Editor, source: Picker_Source) -> bool {
 		title = "commands"
 		for cmd in e.commands {
 			label := cmd.name
-			if len(cmd.description) > 0 {
+			// Skip empty or name-echo descriptions so the picker never shows `foo  foo`.
+			if len(cmd.description) > 0 && cmd.description != cmd.name {
 				label = picker_own_printf(e, "%s  %s", cmd.name, cmd.description)
 			}
 			append(&e.picker.items, Picker_Row{label = label, command = cmd.name})

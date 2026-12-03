@@ -160,6 +160,8 @@ Editor :: struct {
 	pending_workspace_create: bool,
 	// "+ new worktree" oil flow: Esc on the typed directory line runs `git worktree add`.
 	pending_worktree:         Pending_Worktree,
+	// `workspace.clone` oil flow: Esc on the typed directory line runs `git clone`.
+	pending_clone:            Pending_Clone,
 	// Dot repeat and macro recording.
 	recorder:           Recorder,
 	registers:          Registers,
@@ -268,6 +270,7 @@ destroy :: proc(e: ^Editor) {
 	delete(e.acp_sessions)
 	destroy_commands_state(e)
 	clear_pending_worktree(e)
+	clear_pending_clone(e)
 	delete(e.snippet.points)
 	multicursor_clear(e)
 	delete(e.multicursor.ranges)

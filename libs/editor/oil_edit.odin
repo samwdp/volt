@@ -245,6 +245,55 @@ oil_paste_yank :: proc(e: ^Editor, b: ^model.Buffer) -> bool {
 	return true
 }
 
+// Esc after workspace.clone prompts: typed oil line → `git clone`.
+@(private)
+oil_apply_pending_clone :: proc(e: ^Editor, b: ^model.Buffer) -> bool {
+	if !e.pending_clone.active || e.pending_clone.buffer != b.id {
+		return false
+	}
+	url := strings.clone(e.pending_clone.url, context.temp_allocator)
+	bare := e.pending_clone.bare
+	line := e.pending_clone.line
+	clear_pending_clone(e)
+	lines := strings.split_lines(buffer.contents(&b.text, context.temp_allocator), context.temp_allocator)
+	name := ""
+	if line >= 0 && line < len(lines) {
+		name = oil_strip_icon(strings.trim_space(lines[line]))
+		name = strings.trim_right(name, "/")
+	}
+	if len(name) == 0 {
+		git_report(e, .Error, "workspace.clone: directory name is required")
+		return true
+	}
+	dir := name if filepath.is_abs(name) else join_path(b.path, name)
+	if os.exists(dir) {
+		git_report(e, .Error, fmt.tprintf("workspace.clone: path already exists: %s", dir))
+		return true
+	}
+	parent := b.path
+	dest := dir
+	args: [dynamic]string
+	args.allocator = context.temp_allocator
+	append(&args, "clone")
+	if bare {
+		append(&args, "--bare")
+	}
+	append(&args, "--progress", url, dest)
+	delete(e.git.op_open_path, e.model.allocator)
+	delete(e.git.op_open_name, e.model.allocator)
+	e.git.op_open_path = strings.clone(dest, e.model.allocator)
+	e.git.op_open_name = strings.clone(path_base(dest), e.model.allocator)
+	e.git.op_clone_bare = bare
+	if !git_start_op(e, parent, args[:], then = .Finish_Clone) {
+		delete(e.git.op_open_path, e.model.allocator)
+		delete(e.git.op_open_name, e.model.allocator)
+		e.git.op_open_path = ""
+		e.git.op_open_name = ""
+		e.git.op_clone_bare = false
+	}
+	return true
+}
+
 // Esc after "+ new worktree" branch pick: typed oil line → `git worktree add`.
 @(private)
 oil_apply_pending_worktree :: proc(e: ^Editor, b: ^model.Buffer) -> bool {
@@ -284,6 +333,9 @@ oil_apply_pending_worktree :: proc(e: ^Editor, b: ^model.Buffer) -> bool {
 oil_apply_now :: proc(e: ^Editor, b: ^model.Buffer, confirm_deletes: bool) -> bool {
 	if b == nil || b.kind != .Directory {
 		return false
+	}
+	if oil_apply_pending_clone(e, b) {
+		return true
 	}
 	if oil_apply_pending_worktree(e, b) {
 		return true

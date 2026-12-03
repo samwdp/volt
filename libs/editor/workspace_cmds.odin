@@ -3,6 +3,7 @@ package editor
 import "core:os"
 import "core:strconv"
 import "core:strings"
+import "libs:buffer"
 import "libs:git"
 import "libs:model"
 
@@ -166,6 +167,103 @@ skip_project_dir :: proc(name: string) -> bool {
 		name == "node_modules" ||
 		name == "target" ||
 		name == "System Volume Information"
+}
+
+// --- Clone (workspace.clone) ----------------------------------------------------------------
+
+// URL → bare? → oil parent + directory name → streamed `git clone` → open workspace / dashboard.
+@(private)
+workspace_clone :: proc(e: ^Editor) {
+	clear_pending_clone(e)
+	e.vim.pending_kind = .Line_Prompt
+	e.line_prompt = .Workspace_Clone_Url
+	delete(e.line_prompt_label, e.model.allocator)
+	e.line_prompt_label = strings.clone("Git URL: ", e.model.allocator)
+	clear(&e.vim.search_input)
+}
+
+@(private)
+workspace_clone_url_submit :: proc(e: ^Editor, text: string) {
+	url := strings.trim_space(text)
+	if len(url) == 0 {
+		log_message(e, "workspace.clone: URL required")
+		return
+	}
+	clear_pending_clone(e)
+	e.pending_clone.url = strings.clone(url, e.model.allocator)
+	e.vim.pending_kind = .Line_Prompt
+	e.line_prompt = .Workspace_Clone_Bare
+	delete(e.line_prompt_label, e.model.allocator)
+	e.line_prompt_label = strings.clone("Bare repository? [y/N]: ", e.model.allocator)
+	clear(&e.vim.search_input)
+}
+
+@(private)
+workspace_clone_bare_submit :: proc(e: ^Editor, text: string) {
+	answer := strings.to_lower(strings.trim_space(text), context.temp_allocator)
+	bare := answer == "y" || answer == "yes"
+	if len(e.pending_clone.url) == 0 {
+		log_message(e, "workspace.clone: URL missing")
+		clear_pending_clone(e)
+		return
+	}
+	e.pending_clone.bare = bare
+	root := ""
+	if len(e.project_roots) > 0 {
+		root = e.project_roots[0]
+	} else {
+		roots := project_roots_list(e, context.temp_allocator)
+		if len(roots) > 0 {
+			root = roots[0].path
+		}
+	}
+	if len(root) == 0 {
+		cwd, err := os.get_working_directory(context.temp_allocator)
+		if err != nil || len(cwd) == 0 {
+			log_message(e, "workspace.clone: no project root configured")
+			clear_pending_clone(e)
+			return
+		}
+		root = cwd
+	}
+	if !open_directory(e, root) {
+		log_message(e, "workspace.clone: cannot open oil listing")
+		clear_pending_clone(e)
+		return
+	}
+	workspace := model.active_workspace(&e.model)
+	focused := model.focused_buffer(&e.model)
+	if workspace == nil || focused == nil || focused.kind != .Directory {
+		log_message(e, "workspace.clone: oil listing missing")
+		clear_pending_clone(e)
+		return
+	}
+	suggested := clone_default_name(e.pending_clone.url)
+	buffer.set_cursor(&focused.text, buffer.length(&focused.text))
+	buffer.insert(&focused.text, focused.text.cursor, "\n")
+	if len(suggested) > 0 {
+		buffer.insert(&focused.text, focused.text.cursor, suggested)
+	}
+	line, _ := buffer.line_col(&focused.text, focused.text.cursor)
+	e.pending_clone.active = true
+	e.pending_clone.buffer = focused.id
+	e.pending_clone.line = line
+	enter_insert(e, &focused.text, focused.text.cursor)
+}
+
+@(private)
+clone_default_name :: proc(url: string) -> string {
+	s := strings.trim_right(strings.trim_space(url), "/")
+	if len(s) == 0 {
+		return ""
+	}
+	cut := max(strings.last_index_byte(s, '/'), strings.last_index_byte(s, '\\'))
+	if cut < 0 {
+		cut = strings.last_index_byte(s, ':')
+	}
+	name := s[cut + 1:] if cut >= 0 else s
+	name = strings.trim_suffix(name, ".git")
+	return name
 }
 
 // --- Worktrees (workspace.dashboard) --------------------------------------------------------

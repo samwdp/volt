@@ -62,8 +62,7 @@ Shell :: struct {
 	atlas:      Text_Atlas,
 	images:     Image_Cache,
 	stats:     Frame_Stats,
-	// Ligature preference: toggles FreeType kerning. No OpenType liga/calt feature API on the
-	// RenderText_Blended path (TextEngine would be required for real HB feature tags).
+	// When true, ASCII atlas runs are HarfBuzz-shaped (liga/calt) and fitted to N*cell_w.
 	ligatures: bool,
 	cell_w:    f32,
 	cell_h:    f32,
@@ -188,19 +187,31 @@ set_font :: proc(
 	return true
 }
 
-// Preference for ligatures. Wire: FreeType kerning on/off + atlas invalidate when it changes.
-// "Liga Berkeley Mono" may still embed liga glyphs via SDL_ttf default shaping; there is no
-// liga/calt feature toggle on the RenderText_Blended path without migrating to TextEngine.
+// Ligature preference. FreeType kerning stays OFF (pair kerning vs cell grid). When enabled,
+// ASCII runs use HB-shaped RenderText_Blended (liga/calt) fitted to N*cell_w.
 apply_ligatures :: proc(s: ^Shell, enabled: bool) {
 	changed := s.ligatures != enabled
 	s.ligatures = enabled
 	if s.font == nil {
 		return
 	}
-	ttf.SetFontKerning(s.font, enabled)
+	ttf.SetFontKerning(s.font, false)
 	if changed {
 		atlas_invalidate(s)
 	}
+}
+
+// True when buffer/UI ASCII text uses shaped liga/calt runs (HarfBuzz via SDL_ttf).
+text_ligatures_active :: proc(s: ^Shell) -> bool {
+	return s.ligatures && s.font != nil
+}
+
+// True when SDL_ttf reports FreeType kerning enabled on the UI font (should stay false).
+font_kerning_enabled :: proc(s: ^Shell) -> bool {
+	if s.font == nil {
+		return false
+	}
+	return ttf.GetFontKerning(s.font)
 }
 
 // Opens the emoji font and chains it behind the main font. Failure is non-fatal.
@@ -661,7 +672,8 @@ line_needs_control_expand :: proc(line: string) -> bool {
 
 // Draws one line of text with the UI font (TTF) or SDL debug text as fallback.
 // Tabs/controls are expanded first (same rule as buffer paint) so overlays cannot tofu.
-// Icon/PUA runes are painted per cell (sized + centered); ASCII stays on the atlas path.
+// Icon/PUA runes are painted per cell (sized + centered); other glyphs use the atlas at
+// one codepoint per cell_w so syntax runs and the block caret share the same grid.
 draw_text :: proc(s: ^Shell, x, y: f32, line: string, color := DEFAULT_FOREGROUND) {
 	if len(line) == 0 {
 		return

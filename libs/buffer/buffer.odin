@@ -83,24 +83,29 @@ destroy :: proc(b: ^Buffer) {
 	b^ = {}
 }
 
-// `\r\n` and lone `\r` → `\n`. Buffers store LF only; File Buffers remember CRLF for save.
-// Without this, `\r` stays on the line and the painter shows it as `^M`.
+// UTF-8 BOM (`U+FEFF`) plus `\r\n` / lone `\r` → `\n`. Buffers store LF only; File Buffers
+// remember CRLF for save. BOM must go: wrap treats it as width 0 while raw paint used width 1,
+// so `dotnet new` files ghosted a second glyph under the block caret on soft-wrapped File buffers.
 normalize_newlines :: proc(s: string, allocator := context.allocator) -> string {
-	if !strings.contains_rune(s, '\r') {
-		return s
+	text := s
+	if len(text) >= 3 && text[0] == 0xef && text[1] == 0xbb && text[2] == 0xbf {
+		text = text[3:]
 	}
-	b := strings.builder_make_len_cap(0, len(s), allocator)
+	if !strings.contains_rune(text, '\r') {
+		return text
+	}
+	b := strings.builder_make_len_cap(0, len(text), allocator)
 	i := 0
-	for i < len(s) {
-		if s[i] == '\r' {
-			if i + 1 < len(s) && s[i + 1] == '\n' {
+	for i < len(text) {
+		if text[i] == '\r' {
+			if i + 1 < len(text) && text[i + 1] == '\n' {
 				i += 1
 			}
 			strings.write_byte(&b, '\n')
 			i += 1
 			continue
 		}
-		strings.write_byte(&b, s[i])
+		strings.write_byte(&b, text[i])
 		i += 1
 	}
 	return strings.to_string(b)

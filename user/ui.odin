@@ -6,7 +6,7 @@ import "sdk"
 
 @(private)
 ui_specs := [?]Command_Spec {
-	{"ui.ligatures-toggle", "Toggle ligature preference (kerning; liga needs TextEngine)", "ui_ligatures_toggle"},
+	{"ui.ligatures-toggle", "Toggle OpenType ligatures (liga/calt via HarfBuzz)", "ui_ligatures_toggle"},
 	{"ui.fps-toggle", "Toggle the on-screen FPS overlay", "ui_fps_toggle"},
 }
 

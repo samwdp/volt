@@ -348,21 +348,30 @@ apply_scrolloff :: proc(g: ^Grid, scrolloff: int) {
 	}
 }
 
+// Plain text for a painted viewport row (respects view_offset / scrollback).
 line_plain :: proc(g: ^Grid, row: int, allocator := context.allocator) -> string {
 	if g == nil || row < 0 || row >= g.rows {
+		return ""
+	}
+	return line_plain_abs(g, abs_row_for_view(g, row), allocator)
+}
+
+// Plain text for an absolute history row (0 = oldest scrollback line).
+line_plain_abs :: proc(g: ^Grid, abs_row: int, allocator := context.allocator) -> string {
+	if g == nil || abs_row < 0 || abs_row >= history_lines(g) {
 		return ""
 	}
 	b := strings.builder_make(allocator)
 	end := g.cols
 	for end > 0 {
-		ch := cell_at(g, row, end - 1).ch
+		ch := cell_at_abs(g, abs_row, end - 1).ch
 		if ch != ' ' && ch != 0 {
 			break
 		}
 		end -= 1
 	}
 	for col in 0 ..< end {
-		cell := cell_at(g, row, col)
+		cell := cell_at_abs(g, abs_row, col)
 		if .Spacer in cell.attr {
 			continue
 		}

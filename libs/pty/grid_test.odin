@@ -114,6 +114,8 @@ grid_normal_scrollback_nav :: proc(t: ^testing.T) {
 	moved := normal_motion(&g, .Up, 5, 0)
 	testing.expect(t, moved, "vi Up should move into scrollback")
 	testing.expect(t, display_offset(&g) > 0, "view should scroll into history")
+	// Viewport plain text must follow view_offset (not only the live screen).
+	testing.expect_value(t, line_plain(&g, 0), "AAAA")
 	end_normal(&g)
 	testing.expect_value(t, display_offset(&g), 0)
 }

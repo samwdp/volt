@@ -5,6 +5,7 @@ import "core:testing"
 import "libs:app"
 import "libs:play"
 import "libs:settings"
+import "libs:shell"
 
 // `[ui]` parses ligatures / show_fps / golden_ratio_panes; golden split sizes ~61.8%.
 @(test)
@@ -60,8 +61,15 @@ play_ui_polish_commands_and_golden_panes :: proc(t: ^testing.T) {
 
 	play.run_command(&p, "ui.fps-toggle")
 	testing.expect(t, p.app.editor.show_fps, "fps toggled on")
+	// Ligatures on → shaped runs; kerning stays off so the cell grid holds.
+	testing.expect(t, p.app.editor.ligatures, "ligatures preference on")
+	testing.expect(t, shell.text_ligatures_active(&p.app.shell), "shaped liga/calt active")
+	testing.expect(t, !shell.font_kerning_enabled(&p.app.shell), "kerning off with ligatures on")
+	testing.expect(t, shell.cell_size(&p.app.shell) > 0, "cell_w for grid text")
 	play.run_command(&p, "ui.ligatures-toggle")
 	testing.expect(t, !p.app.editor.ligatures, "ligatures toggled off")
+	testing.expect(t, !shell.text_ligatures_active(&p.app.shell), "shaped runs off")
+	testing.expect(t, !shell.font_kerning_enabled(&p.app.shell), "kerning still off")
 
 	full_cols := p.app.editor.viewport.wrap_cols
 	play.run_command(&p, "pane.split-vertical")

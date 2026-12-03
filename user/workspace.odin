@@ -16,6 +16,7 @@ workspace_specs := [?]Command_Spec {
 	{"workspace.new", "Pick a discovered project to open as a Project Workspace", "workspace_new"},
 	{"workspace.delete", "Close the focused Project Workspace, or pick one to close", "workspace_delete"},
 	{"workspace.dashboard", "Pick a git worktree of the active Project Workspace", "workspace_dashboard"},
+	{"workspace.clone", "Clone a remote repository (bare or full) into an oil directory", "workspace_clone"},
 	{"workspace.worktree-remove", "Force-remove the selected git worktree from the dashboard picker", "workspace_worktree_remove"},
 	{"workspace.search", "Search lines of the active Project Workspace files", "workspace_search"},
 	{"workspace.save", "Save every modified File Buffer of the active Workspace", "workspace_save"},

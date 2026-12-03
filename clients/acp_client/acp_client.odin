@@ -13,6 +13,7 @@ import json "core:encoding/json"
 import "core:fmt"
 import "core:strings"
 import "clients:jsonrpc"
+import "libs:buffer"
 import "libs:process"
 
 Item_Kind :: enum {
@@ -762,10 +763,15 @@ read_tool_content :: proc(item: ^Item, value: json.Value) {
 			if len(text) == 0 {
 				continue
 			}
+			// Same LF-only rule as File buffers: leftover `\r` paints as caret `^M` in Output.
+			text = buffer.normalize_newlines(strings.trim_right_space(text), context.temp_allocator)
+			if len(text) == 0 {
+				continue
+			}
 			if len(item.content) > 0 {
 				append(&item.content, '\n')
 			}
-			append(&item.content, ..transmute([]u8)strings.trim_right_space(text))
+			append(&item.content, ..transmute([]u8)text)
 		case "diff":
 			append_diff(&item.diff, json_string(entry, "path"), json_string(entry, "oldText"), json_string(entry, "newText"))
 		case "terminal":

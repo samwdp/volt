@@ -8,13 +8,15 @@ Odin is the product tree at repo root (2026-12-03). Historical Rust→Odin pass 
 
 | Pri | Gap | Notes |
 | --- | --- | --- |
-| P2 | `workspace.format` / `workspace.clone` / `workspace.create` | No Plays yet for tree-filled snippets (`ctor`, `///`). |
+| P2 | `workspace.format` | Format-on-save / LSP format polish. |
+| done | `workspace.clone` | URL → bare? → oil dest → streamed clone; bare runs fetch refspec then dashboard. |
+| done | `workspace.create` | `+ Create New` oil → `git init` → open Project Workspace. |
 | P2 | DAP config / recent / thread pickers | Commands + Ex wired; picker UIs still stubs. |
 | P2 | LSP polish | Copilot opt-in ghost path; archive install recipes for ols/clangd/zls/lua-ls/marksman; completion snippet expand on accept. |
 | P2 | Issues place / jump-refs stubs | Board MVP done. |
 | P2 | Multi-csproj picker polish | `dotnet.open` / `dotnet.search` bound (`space n o` / `space n s`). |
 | P2 | PDF page blit | Lean MVP: text stub + `pdf.open-external`. Optional pdftocairo or WebView2 `file:///`. |
-| P2 | Real ligature off | `[ui] ligatures` is kerning only; needs TextEngine/HB for liga/calt. |
+| done | Ligatures | `[ui] ligatures` → HB-shaped ASCII atlas runs fitted to N×cell_w (kerning stays off; per-cell when off). |
 | P2 | ACP Output rich render | Tool body/diff/spinner; thinner than full markdown/image blit. See `PARITY_GAPS_CURSOR_ACP.md`. |
 | P2 | Terminal DECSCUSR / underline cursor | Insert→Bar only. |
 | P2 | Inactive-pane cursor | Only focused Pane draws cursor. |

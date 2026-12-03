@@ -286,6 +286,45 @@ play_acp_temp_arena_stays_bounded_across_frames :: proc(t: ^testing.T) {
 	)
 }
 
+// Windows tool payloads often arrive as CRLF. File buffers strip `\r` on load; ACP tool content
+// used to keep it, so Output paint expanded C0 `\r` to caret `^M` at each line end.
+@(test)
+play_acp_tool_content_strips_crlf_so_output_has_no_caret_m :: proc(t: ^testing.T) {
+	p, ok := play.open()
+	testing.expect(t, ok, "Play should open the editor")
+	if !ok {
+		return
+	}
+	defer play.close(&p)
+
+	_, started := play.start_fixture_acp_agent(&p, "ToolCRLF")
+	testing.expect(t, started, "ACP session should start")
+	if !started {
+		return
+	}
+	testing.expect(t, play.wait_for_acp_text(&p, "Fixture root reply", 8 * time.Second), "session should connect")
+	session := editor.acp_focused_session(&p.app.editor)
+	testing.expect(t, session != nil, "the ACP Buffer should be focused")
+	if session == nil {
+		return
+	}
+
+	item: acp_client.Item
+	item.kind = .Tool
+	item.title = strings.clone("search", session.client.allocator)
+	item.status = strings.clone("completed", session.client.allocator)
+	item.tool_kind = strings.clone("search", session.client.allocator)
+	item.content.allocator = session.client.allocator
+	append(&item.content, ..transmute([]u8)string("mapOptions: IAzureMapOptions }\r\nclassName=\"w-full\"\r"))
+	append(&session.client.items, item)
+	session.client.changed = true
+
+	layout := editor.acp_read_layout(session, .Output)
+	testing.expectf(t, strings.contains(layout.text, "mapOptions: IAzureMapOptions }"), "tool body kept: %q", layout.text)
+	testing.expectf(t, !strings.contains_rune(layout.text, '\r'), "layout must not keep CR (paint would show ^M): %q", layout.text)
+	testing.expectf(t, strings.contains(layout.text, "className=\"w-full\""), "second CRLF line kept: %q", layout.text)
+}
+
 // Plan/Output used to swallow printable keys not on a short allowlist, so Workspace binds
 // like `\` (pane.split-vertical) / `|` (split-horizontal) never reached the keymap.
 @(test)

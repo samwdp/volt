@@ -5,6 +5,7 @@ package app
 import "base:runtime"
 import "core:encoding/base64"
 import "core:fmt"
+import "core:math"
 import "core:os"
 import "core:path/filepath"
 import "core:strings"
@@ -436,26 +437,29 @@ draw_focused_terminal :: proc(a: ^App, focused: ^model.Buffer) {
 	flash := yank_flash_color(a, focused, sel_color)
 	// Selection / caret only on the focused Pane (mirror of pane_cursor).
 	this_focused := a.drawing_focused_pane
-	navigating := this_focused && editor.terminal_navigating(&a.editor)
+	history_view := g.normal // frozen history Buffer drives scroll_line
+	selecting := this_focused && editor.terminal_navigating(&a.editor)
+	scroll := focused.scroll_line if history_view else 0
 
 	y := MARGIN
 	for row in 0 ..< rows {
 		if y + step > limit_y {
 			break
 		}
-		if navigating {
-			if line, _, ok := visible_line_text(&focused.text, row); ok {
-				if sc, ec, sel_ok := editor.selection_display_cols(&a.editor, &focused.text, row, line); sel_ok {
+		abs_row := scroll + row if history_view else pty.abs_row_for_view(g, row)
+		if selecting {
+			if line, _, ok := visible_line_text(&focused.text, abs_row); ok {
+				if sc, ec, sel_ok := editor.selection_display_cols(&a.editor, &focused.text, abs_row, line); sel_ok {
 					draw_selection_highlight(a, text_x, y, sc, ec, sel_color)
 				}
 				if flash.a > 0 {
-					if fs, fe, flash_ok := editor.yank_flash_display_cols(&a.editor, &focused.text, row, line); flash_ok {
+					if fs, fe, flash_ok := editor.yank_flash_display_cols(&a.editor, &focused.text, abs_row, line); flash_ok {
 						draw_selection_highlight(a, text_x, y, fs, fe, flash)
 					}
 				}
 			}
 		}
-		draw_terminal_row(a, g, row, cols, text_x, y, cw, step, default_fg, default_bg)
+		draw_terminal_row(a, g, abs_row, cols, text_x, y, cw, step, default_fg, default_bg)
 		y += step
 	}
 
@@ -468,29 +472,23 @@ draw_focused_terminal :: proc(a: ^App, focused: ^model.Buffer) {
 	if a.editor.vim.mode == .Insert {
 		c := pty.cursor(g)
 		cursor_line, cursor_col, has_cursor = c.row, c.col, c.visible
-	} else if navigating {
-		// Buffer mirror cursor (Visual / word motions) preferred; else VT vi cursor.
+	} else if selecting {
 		line, byte_col := buffer.line_col(&focused.text, focused.text.cursor)
-		if line >= 0 && line < rows {
+		view_row := line - scroll
+		if view_row >= 0 && view_row < rows {
 			if text, _, ok := visible_line_text(&focused.text, line); ok {
-				cursor_line = line
+				cursor_line = view_row
 				cursor_col = byte_col_to_display(text, byte_col)
 				has_cursor = true
 			}
 		}
-		if !has_cursor {
-			if row, vi_col, ok := pty.vi_viewport(g); ok {
-				cursor_line, cursor_col, has_cursor = row, vi_col, true
-			}
-		}
-	} else if row, vi_col, ok := pty.vi_viewport(g); ok {
-		cursor_line, cursor_col, has_cursor = row, vi_col, true
 	}
 	if has_cursor && cursor_line >= 0 && cursor_line < rows && cols > 0 {
 		col := max(min(cursor_col, cols - 1), 0)
 		cx := text_x + f32(col) * cw
 		cy := MARGIN + f32(cursor_line) * step
-		cell := pty.cell_display(g, cursor_line, col)
+		abs_row := scroll + cursor_line if history_view else pty.abs_row_for_view(g, cursor_line)
+		cell := pty.cell_at_abs(g, abs_row, col)
 		ch := cell.ch if cell.ch != 0 else ' '
 		buf, n := utf8.encode_rune(ch)
 		// Insert/Replace → Bar (pty DECSCUSR shape not exposed yet); Normal/Visual → Block.
@@ -502,10 +500,11 @@ draw_focused_terminal :: proc(a: ^App, focused: ^model.Buffer) {
 // Draw one VT row. ASCII batches via atlas; box-drawing uses strokes (Rust parity);
 // other non-ASCII glyphs are cell-aligned so icon-font advances cannot walk columns.
 @(private)
+// `abs_row` is an absolute history row (scrollback + screen), not a viewport index.
 draw_terminal_row :: proc(
 	a: ^App,
 	g: ^pty.Grid,
-	row, cols: int,
+	abs_row, cols: int,
 	text_x, y, cw, step: f32,
 	default_fg, default_bg: shell.Color,
 ) {
@@ -513,7 +512,7 @@ draw_terminal_row :: proc(
 		return
 	}
 	run_col := 0
-	run_fg, run_bg, run_bg_vis := terminal_cell_colors(pty.cell_display(g, row, 0), default_fg, default_bg)
+	run_fg, run_bg, run_bg_vis := terminal_cell_colors(pty.cell_at_abs(g, abs_row, 0), default_fg, default_bg)
 	run_text := strings.builder_make(context.temp_allocator)
 	run_ascii := true
 
@@ -552,7 +551,7 @@ draw_terminal_row :: proc(
 	}
 
 	for col in 0 ..< cols {
-		cell := pty.cell_display(g, row, col)
+		cell := pty.cell_at_abs(g, abs_row, col)
 		fg, bg, bg_vis := terminal_cell_colors(cell, default_fg, default_bg)
 		if .Spacer in cell.attr {
 			same :=
@@ -623,35 +622,81 @@ draw_terminal_row :: proc(
 
 Box_Drawing_Segments :: struct {
 	up, down, left, right: bool,
+	// Nushell-style arc corners (╭╮╰╯). Sharp ┌┐└┘ keep this false.
+	rounded:               bool,
 }
 
 @(private)
 box_drawing_segments :: proc(ch: rune) -> (Box_Drawing_Segments, bool) {
 	switch ch {
 	case '│', '┃', '║':
-		return {true, true, false, false}, true
+		return {true, true, false, false, false}, true
 	case '─', '━', '═':
-		return {false, false, true, true}, true
-	case '┌', '┏', '╔', '╭':
-		return {false, true, false, true}, true
-	case '┐', '┓', '╗', '╮':
-		return {false, true, true, false}, true
-	case '└', '┗', '╚', '╰':
-		return {true, false, false, true}, true
-	case '┘', '┛', '╝', '╯':
-		return {true, false, true, false}, true
+		return {false, false, true, true, false}, true
+	case '╭':
+		return {false, true, false, true, true}, true
+	case '╮':
+		return {false, true, true, false, true}, true
+	case '╰':
+		return {true, false, false, true, true}, true
+	case '╯':
+		return {true, false, true, false, true}, true
+	case '┌', '┏', '╔':
+		return {false, true, false, true, false}, true
+	case '┐', '┓', '╗':
+		return {false, true, true, false, false}, true
+	case '└', '┗', '╚':
+		return {true, false, false, true, false}, true
+	case '┘', '┛', '╝':
+		return {true, false, true, false, false}, true
 	case '├', '┣', '╠':
-		return {true, true, false, true}, true
+		return {true, true, false, true, false}, true
 	case '┤', '┫', '╣':
-		return {true, true, true, false}, true
+		return {true, true, true, false, false}, true
 	case '┬', '┳', '╦':
-		return {false, true, true, true}, true
+		return {false, true, true, true, false}, true
 	case '┴', '┻', '╩':
-		return {true, false, true, true}, true
+		return {true, false, true, true, false}, true
 	case '┼', '╋', '╬':
-		return {true, true, true, true}, true
+		return {true, true, true, true, false}, true
 	}
 	return {}, false
+}
+
+@(private)
+box_drawing_thickness :: proc(cell_w, line_h: f32) -> f32 {
+	thickness := (min(cell_w, line_h) + 3) / 4
+	if thickness < 1 {
+		return 1
+	}
+	if thickness > 2 {
+		return 2
+	}
+	return thickness
+}
+
+// Quarter-circle stroke (Konsole geometry). Screen y grows down; angles match Qt
+// (0° east, CCW): samples along the arc with overlapping thickness squares.
+@(private)
+draw_box_drawing_arc_stroke :: proc(
+	a: ^App,
+	arc_cx, arc_cy, radius, thickness: f32,
+	start_deg, span_deg: f32,
+	color: shell.Color,
+) {
+	if radius < 0.5 || thickness < 1 {
+		return
+	}
+	samples := max(int(math.ceil(radius * abs(span_deg) / 90 * 10)), 8)
+	half := thickness / 2
+	for i in 0 ..= samples {
+		t := f32(i) / f32(samples)
+		deg := start_deg + span_deg * t
+		rad := deg * math.PI / 180
+		px := arc_cx + radius * math.cos(rad)
+		py := arc_cy - radius * math.sin(rad)
+		shell.fill_rect(&a.shell, px - half, py - half, thickness, thickness, color)
+	}
 }
 
 @(private)
@@ -663,15 +708,55 @@ draw_box_drawing_cell :: proc(
 ) {
 	width := max(cell_w, f32(1))
 	height := max(line_h, f32(1))
-	thickness := (min(width, height) + 3) / 4
-	if thickness < 1 {
-		thickness = 1
-	} else if thickness > 2 {
-		thickness = 2
-	}
+	thickness := box_drawing_thickness(width, height)
 	half := thickness / 2
 	cx := x + width / 2
 	cy := y + height / 2
+
+	if segs.rounded {
+		// Radius ~3/8 cell (Konsole). Arms stop at the arc join so corners stay soft.
+		r := min(width, height) * 0.375
+		if r < 1 {
+			r = 1
+		}
+		if segs.down {
+			h := y + height - (cy + r)
+			if h >= 1 {
+				shell.fill_rect(&a.shell, cx - half, cy + r, thickness, h, color)
+			}
+		}
+		if segs.up {
+			h := (cy - r) - y
+			if h >= 1 {
+				shell.fill_rect(&a.shell, cx - half, y, thickness, h, color)
+			}
+		}
+		if segs.right {
+			w := x + width - (cx + r)
+			if w >= 1 {
+				shell.fill_rect(&a.shell, cx + r, cy - half, w, thickness, color)
+			}
+		}
+		if segs.left {
+			w := (cx - r) - x
+			if w >= 1 {
+				shell.fill_rect(&a.shell, x, cy - half, w, thickness, color)
+			}
+		}
+		// Arc centers sit toward the cell interior; quarter faces the outer corner.
+		switch {
+		case segs.down && segs.right: // ╭
+			draw_box_drawing_arc_stroke(a, cx + r, cy + r, r, thickness, 90, 90, color)
+		case segs.down && segs.left: // ╮
+			draw_box_drawing_arc_stroke(a, cx - r, cy + r, r, thickness, 0, 90, color)
+		case segs.up && segs.left: // ╯
+			draw_box_drawing_arc_stroke(a, cx - r, cy - r, r, thickness, 270, 90, color)
+		case segs.up && segs.right: // ╰
+			draw_box_drawing_arc_stroke(a, cx + r, cy - r, r, thickness, 180, 90, color)
+		}
+		return
+	}
+
 	if segs.up || segs.down {
 		start_y := y if segs.up else cy - half
 		end_y := y + height if segs.down else cy + thickness - half
@@ -1920,19 +2005,20 @@ draw_line_expanded :: proc(
 			run_x = x
 		}
 
-		width: int
+		width := editor.display_columns_for_rune(r, display_col, TAB_WIDTH)
+		if width == 0 {
+			// BOM / ZWJ / variation selectors: wrap+vim already skip these; paint must too.
+			i += size
+			continue
+		}
 		if r == '\t' {
-			width = TAB_WIDTH - (display_col % TAB_WIDTH)
 			strings.write_string(&builder, tab_spaces(width))
 		} else if r < 0x20 {
-			width = 2
 			strings.write_byte(&builder, '^')
 			strings.write_rune(&builder, rune(u32(r) + 0x40))
 		} else if r == 0x7f {
-			width = 2
 			strings.write_string(&builder, "^?")
 		} else {
-			width = 1
 			strings.write_string(&builder, line[i:i + size])
 		}
 		x += f32(width) * glyph_w(a)
@@ -1945,7 +2031,7 @@ draw_line_expanded :: proc(
 @(private)
 line_needs_expand :: proc(line: string) -> bool {
 	for r in line {
-		if r == '\t' || r < 0x20 || r == 0x7f {
+		if r == '\t' || r < 0x20 || r == 0x7f || editor.is_zero_width_display_rune(r) {
 			return true
 		}
 	}
@@ -1967,7 +2053,7 @@ tab_spaces :: proc(width: int) -> string {
 	return ""
 }
 
-// Display column of the byte offset `byte_col` on `line` (tabs expand to TAB_WIDTH).
+// Display column of the byte offset `byte_col` on `line` (same rules as wrap / vim).
 @(private)
 byte_col_to_display :: proc(line: string, byte_col: int) -> int {
 	col := 0
@@ -1981,13 +2067,7 @@ byte_col_to_display :: proc(line: string, byte_col: int) -> int {
 		if i + size > limit {
 			break
 		}
-		if r == '\t' {
-			col += TAB_WIDTH - (col % TAB_WIDTH)
-		} else if r < 0x20 || r == 0x7f {
-			col += 2
-		} else {
-			col += 1
-		}
+		col += editor.display_columns_for_rune(r, col, TAB_WIDTH)
 		i += size
 	}
 	return col
@@ -2000,6 +2080,9 @@ display_char_at_byte :: proc(line: string, byte_col: int, allocator := context.a
 		return ""
 	}
 	r, size := utf8.decode_rune_in_string(line[byte_col:])
+	if editor.is_zero_width_display_rune(r) {
+		return ""
+	}
 	if r == '\t' {
 		return " "
 	}

@@ -609,11 +609,12 @@ git_start_op :: proc(e: ^Editor, root: string, args: []string, editor := false, 
 	e.git.op = id
 	e.git.op_alive = true
 	e.git.op_then = then
-	if then != .Open_Workspace {
+	if then != .Open_Workspace && then != .Finish_Clone {
 		delete(e.git.op_open_path, e.model.allocator)
 		delete(e.git.op_open_name, e.model.allocator)
 		e.git.op_open_path = ""
 		e.git.op_open_name = ""
+		e.git.op_clone_bare = false
 	}
 	return true
 }
@@ -660,6 +661,32 @@ git_remote_poll :: proc(e: ^Editor) {
 			_ = open_project_workspace(e, path)
 			return
 		}
+		if then == .Finish_Clone && len(e.git.op_open_path) > 0 {
+			path := strings.clone(e.git.op_open_path, context.temp_allocator)
+			bare := e.git.op_clone_bare
+			delete(e.git.op_open_path, e.model.allocator)
+			delete(e.git.op_open_name, e.model.allocator)
+			e.git.op_open_path = ""
+			e.git.op_open_name = ""
+			e.git.op_clone_bare = false
+			if bare {
+				_ = git_run(
+					e,
+					path,
+					{
+						"config",
+						"--replace-all",
+						"remote.origin.fetch",
+						"refs/heads/*:refs/remotes/origin/*",
+					},
+				)
+			}
+			_ = open_project_workspace(e, path)
+			if bare {
+				workspace_dashboard(e)
+			}
+			return
+		}
 		if then == .Rescan_Projects {
 			project_discovery_for_picker(e)
 		}
@@ -681,6 +708,7 @@ git_remote_poll :: proc(e: ^Editor) {
 	delete(e.git.op_open_name, e.model.allocator)
 	e.git.op_open_path = ""
 	e.git.op_open_name = ""
+	e.git.op_clone_bare = false
 	if workspace != nil {
 		for &b in workspace.buffers {
 			if b.kind == .File {

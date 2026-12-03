@@ -158,6 +158,8 @@ Git_Op_Then :: enum u8 {
 	Rescan_Projects,
 	// Dashboard "+ new worktree": after streamed `fetch --prune`, open the branch picker.
 	Open_Worktree_Branches,
+	// `workspace.clone`: after streamed clone, configure bare fetch + open workspace/dashboard.
+	Finish_Clone,
 }
 
 Git_State :: struct {
@@ -195,9 +197,11 @@ Git_State :: struct {
 	op:               Owned_Process_Id,
 	op_alive:         bool,
 	op_then:          Git_Op_Then,
-	// Owned path/name for `Open_Workspace` after a successful streamed op.
+	// Owned path/name for `Open_Workspace` / `Finish_Clone` after a successful streamed op.
 	op_open_path:     string,
 	op_open_name:     string,
+	// `Finish_Clone`: bare clone needs fetch refspec + dashboard.
+	op_clone_bare:    bool,
 	// Ref picker (branches or commits) and what selecting a row does.
 	ref_action:       Git_Ref_Action,
 	// Non-zero while `+ new worktree` oil flow owns the branch picker (oil Directory Buffer id).

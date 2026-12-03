@@ -33,6 +33,7 @@ STUB_COMMANDS :: [?]string {
 	"quickfix.previous",
 	"quickfix.toggle-mark",
 	"workspace.dashboard",
+	"workspace.clone",
 	"workspace.delete",
 	"workspace.mark",
 	"workspace.marked-1",

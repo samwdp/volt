@@ -81,7 +81,8 @@ display_cols_between :: proc(m: ^Line_Char_Map, start_col, end_col: int) -> int 
 	return max(display_col_at(m, end_col) - display_col_at(m, start_col), 0)
 }
 
-@(private)
+// Display cells for one rune (tabs expand from `display_col`; BOM / ZWJ / variation selectors = 0).
+// Shared by wrap, vim, and buffer paint so caret and glyphs stay on one grid.
 display_columns_for_rune :: proc(r: rune, display_col, tab_width: int) -> int {
 	if is_zero_width_display_rune(r) {
 		return 0
@@ -99,7 +100,6 @@ display_columns_for_rune :: proc(r: rune, display_col, tab_width: int) -> int {
 	return 1
 }
 
-@(private)
 is_zero_width_display_rune :: proc(r: rune) -> bool {
 	u := u32(r)
 	return (u >= 0x200C && u <= 0x200D) ||

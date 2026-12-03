@@ -47,39 +47,44 @@ poll :: proc(registry: ^process.Process_Registry, term: ^Terminal) -> bool {
 	return damaged(&term.grid)
 }
 
-// Rewrites `text` from the viewport (plain lines). Call after poll when damaged.
+// Rewrites `text` from the grid. Normal/Visual: full scrollback+screen so Vim navigates
+// like any Buffer. Insert: the live viewport only.
 sync_buffer :: proc(term: ^Terminal, text: ^buffer.Buffer) {
 	if text == nil || !term.open {
 		return
 	}
+	g := &term.grid
 	b := strings.builder_make(context.temp_allocator)
-	for row in 0 ..< rows(&term.grid) {
-		line := line_plain(&term.grid, row, context.temp_allocator)
-		strings.write_string(&b, line)
-		if row + 1 < rows(&term.grid) {
-			strings.write_byte(&b, '\n')
+	if g.normal {
+		n := history_lines(g)
+		for abs in 0 ..< n {
+			strings.write_string(&b, line_plain_abs(g, abs, context.temp_allocator))
+			if abs + 1 < n {
+				strings.write_byte(&b, '\n')
+			}
+		}
+	} else {
+		for row in 0 ..< rows(g) {
+			strings.write_string(&b, line_plain(g, row, context.temp_allocator))
+			if row + 1 < rows(g) {
+				strings.write_byte(&b, '\n')
+			}
 		}
 	}
 	buffer.load(text, strings.to_string(b))
-	// Park the Buffer cursor on the live PTY cursor, or the vi cursor while Normal.
-	// Cell cols map to UTF-8 byte offsets via the plain line encoding.
-	c_row, c_col := 0, 0
-	if term.grid.normal {
-		if row, col, ok := vi_viewport(&term.grid); ok {
-			c_row, c_col = row, col
-		} else {
-			c := cursor(&term.grid)
-			c_row, c_col = c.row, c.col
-		}
-	} else {
-		c := cursor(&term.grid)
-		c_row, c_col = c.row, c.col
+	// Park the Buffer cursor on the live PTY cursor (absolute row while Normal).
+	c := cursor(g)
+	c_row := c.row
+	c_col := c.col
+	if g.normal {
+		c_row = len(g.scrollback) + c.row
 	}
 	offset := 0
 	for r in 0 ..< c_row {
-		offset += len(line_plain(&term.grid, r, context.temp_allocator)) + 1
+		line := line_plain_abs(g, r, context.temp_allocator) if g.normal else line_plain(g, r, context.temp_allocator)
+		offset += len(line) + 1
 	}
-	line := line_plain(&term.grid, c_row, context.temp_allocator)
+	line := line_plain_abs(g, c_row, context.temp_allocator) if g.normal else line_plain(g, c_row, context.temp_allocator)
 	col_bytes := 0
 	cols_seen := 0
 	for cols_seen < c_col && col_bytes < len(line) {

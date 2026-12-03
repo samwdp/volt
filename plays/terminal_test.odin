@@ -142,7 +142,7 @@ play_terminal_vim_insert_only_pty :: proc(t: ^testing.T) {
 	testing.expect_value(t, app.caret_shape(p.app), app.Caret_Shape.Bar)
 }
 
-// Normal mode can scroll the VT view into scrollback; Insert snaps back to the live prompt.
+// Normal mode freezes full history into the Buffer; j/k scroll like any Buffer. Insert snaps back.
 @(test)
 play_terminal_normal_scrollback :: proc(t: ^testing.T) {
 	p, ok := play.open()
@@ -171,16 +171,27 @@ play_terminal_normal_scrollback :: proc(t: ^testing.T) {
 	play.assert_mode(t, &p, .Normal)
 	term := editor.focused_terminal(&p.app.editor)
 	testing.expect(t, term != nil && term.grid.normal, "grid Normal armed")
-
-	before_off := pty.display_offset(&term.grid)
+	focused := editor.focused_buffer(&p.app.editor)
+	testing.expect(t, focused != nil, "terminal Buffer focused")
+	if focused == nil {
+		return
+	}
+	history_lines := buffer.line_count(&focused.text)
+	testing.expect(t, history_lines > pty.rows(&term.grid), "Normal mirror holds scrollback+screen")
+	before_scroll := focused.scroll_line
+	before_cursor := focused.text.cursor
 	for _ in 0 ..< 30 {
 		_ = play.chord(&p, "k")
 	}
-	after_off := pty.display_offset(&term.grid)
-	testing.expect(t, after_off > before_off, "k in Normal should raise display_offset into history")
+	testing.expect(
+		t,
+		focused.scroll_line < before_scroll || focused.text.cursor < before_cursor,
+		"k in Normal should move up through history Buffer",
+	)
 
 	testing.expect(t, play.chord(&p, "i"), "i -> Insert")
 	play.assert_mode(t, &p, .Insert)
+	testing.expect_value(t, focused.scroll_line, 0)
 	testing.expect_value(t, pty.display_offset(&term.grid), 0)
 }
 
@@ -306,7 +317,8 @@ play_terminal_sets_term_xterm :: proc(t: ^testing.T) {
 	)
 }
 
-// Rounded box-drawing (nushell-style corners) must survive ConPTY + VT + grid.
+// Rounded box-drawing (nushell-style corners) must survive ConPTY + VT + grid,
+// and the stroke painter must take the arc path (frames exercise ╭╮ paint).
 @(test)
 play_terminal_box_drawing_round_corners :: proc(t: ^testing.T) {
 	p, ok := play.open()
@@ -343,6 +355,8 @@ play_terminal_box_drawing_round_corners :: proc(t: ^testing.T) {
 		}
 	}
 	testing.expect(t, found, "VT grid must keep rounded box corners")
+	// Force VT paint (arc strokes for ╭╮) — must not crash / assert.
+	play.frames(&p, 3)
 }
 
 // Sanity: after open under cmd, VT grid lines are readable cmd banner/prompt (no empty grid).

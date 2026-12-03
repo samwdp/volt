@@ -23,7 +23,7 @@ corner_radius = 6
 "window.opacity" = 0.1
 "window.blur" = 1.0
 
-# Shell polish. Ligatures: preference + kerning; full OpenType liga needs TextEngine (see PARITY_AUDIT).
+# Shell polish. Ligatures: HarfBuzz liga/calt on ASCII atlas runs (fitted to cell grid).
 [ui]
 ligatures = true
 show_fps = false

@@ -2,7 +2,6 @@ package editor
 
 import "libs:buffer"
 import "libs:model"
-import "libs:pty"
 
 // Mouse: the app turns pixels into a Pane and a byte offset; these procs apply the result to the
 // editor (Rust `shell_state_events.rs` mouse handling, reshaped):
@@ -133,13 +132,17 @@ scroll_buffer_view :: proc(e: ^Editor, b: ^model.Buffer, lines: int) -> bool {
 	return b.scroll_line != before
 }
 
-// The terminal's scrollback: in Normal mode the wheel moves through history (positive: down).
+// Terminal Normal/Visual: wheel scrolls the history Buffer like any other Buffer.
 terminal_wheel :: proc(e: ^Editor, lines: int) -> bool {
 	term := focused_terminal(e)
-	if term == nil {
+	if term == nil || !term.grid.normal {
 		return false
 	}
-	return pty.scroll_normal_view(&term.grid, -lines, e.viewport.scrolloff)
+	b := terminal_session_buffer(e, term)
+	if b == nil {
+		return false
+	}
+	return scroll_buffer_view(e, b, lines)
 }
 
 // The fixed end of the Visual selection (the cursor is the other).

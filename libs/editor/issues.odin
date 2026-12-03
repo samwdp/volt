@@ -23,6 +23,8 @@ Line_Prompt_Kind :: enum {
 	Issues_Create,
 	Dotnet_Search,
 	Db_Connect,
+	Workspace_Clone_Url,
+	Workspace_Clone_Bare,
 }
 
 Issue_Status :: enum {
@@ -658,6 +660,10 @@ line_prompt_commit :: proc(e: ^Editor) {
 		dotnet_run_search(e, text)
 	case .Db_Connect:
 		db_connect_submit(e, text)
+	case .Workspace_Clone_Url:
+		workspace_clone_url_submit(e, text)
+	case .Workspace_Clone_Bare:
+		workspace_clone_bare_submit(e, text)
 	case .None:
 	}
 }
