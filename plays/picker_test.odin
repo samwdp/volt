@@ -6,6 +6,7 @@ import "core:testing"
 import "libs:app"
 import "libs:editor"
 import "libs:play"
+import "libs:ui"
 
 @(test)
 play_picker_opens_with_popup_focus :: proc(t: ^testing.T) {
@@ -343,7 +344,7 @@ play_files_picker_preview_shows_file_body :: proc(t: ^testing.T) {
 @(test)
 play_truncate_picker_label_matches_rust_auto :: proc(t: ^testing.T) {
 	path := "src/dir1/dir2/test.rs"
-	testing.expect_value(t, app.truncate_picker_label(path, 40, context.temp_allocator), path)
-	testing.expect_value(t, app.truncate_picker_label(path, 14, context.temp_allocator), "s/d/d/test.rs")
-	testing.expect_value(t, app.truncate_picker_label(path, 11, context.temp_allocator), ".../test.rs")
+	testing.expect_value(t, ui.truncate_label(path, 40, context.temp_allocator), path)
+	testing.expect_value(t, ui.truncate_label(path, 14, context.temp_allocator), "s/d/d/test.rs")
+	testing.expect_value(t, ui.truncate_label(path, 11, context.temp_allocator), ".../test.rs")
 }

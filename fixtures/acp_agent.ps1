@@ -41,17 +41,35 @@ while ($true) {
     if ($null -eq $message) { break }
     switch ($message.method) {
         'initialize' {
-            Send-Message @{
-                jsonrpc = '2.0'
-                id = $message.id
-                result = @{
-                    protocolVersion = 1
-                    agentCapabilities = @{
-                        loadSession = $true
-                        sessionCapabilities = @{ list = @{} }
+            $reqVer = 1
+            if ($null -ne $message.params.protocolVersion) {
+                $reqVer = [int]$message.params.protocolVersion
+            }
+            if ($reqVer -ge 2) {
+                # Negotiate v2 with shared capabilities/info (no agentCapabilities).
+                Send-Message @{
+                    jsonrpc = '2.0'
+                    id = $message.id
+                    result = @{
+                        protocolVersion = 2
+                        capabilities = @{ session = @{} }
+                        authMethods = @()
+                        info = @{ name = 'fixture'; title = 'Fixture'; version = '2' }
                     }
-                    authMethods = @()
-                    agentInfo = @{ name = 'fixture'; version = '1' }
+                }
+            } else {
+                Send-Message @{
+                    jsonrpc = '2.0'
+                    id = $message.id
+                    result = @{
+                        protocolVersion = 1
+                        agentCapabilities = @{
+                            loadSession = $true
+                            sessionCapabilities = @{ list = @{} }
+                        }
+                        authMethods = @()
+                        agentInfo = @{ name = 'fixture'; version = '1' }
+                    }
                 }
             }
         }
@@ -97,21 +115,61 @@ while ($true) {
                 }
             }
         }
-        'session/prompt' {
-            $promptId = $message.id
-            $path = $message.params.prompt[0].text
-            # Read a file through the client (it must answer with the editor's view of the file).
-            Send-Message @{ jsonrpc = '2.0'; id = 'read-1'; method = 'fs/read_text_file'; params = @{ sessionId = 'root'; path = $path } }
-            $reply = Wait-Response 'read-1'
-            Send-Message @{ jsonrpc = '2.0'; method = 'session/update'; params = @{ sessionId = 'root'; update = @{ sessionUpdate = 'agent_message_chunk'; content = @{ type = 'text'; text = "read: $($reply.result.content)" } } } }
-            # Ask permission; the answer is echoed into the transcript.
-            Send-Message @{ jsonrpc = '2.0'; method = 'session/update'; params = @{ sessionId = 'root'; update = @{ sessionUpdate = 'tool_call'; toolCallId = 't1'; title = 'Edit file'; kind = 'edit'; status = 'pending'; content = @(@{ type = 'content'; content = @{ type = 'text'; text = 'Editing a.txt' } }, @{ type = 'diff'; path = 'a.txt'; oldText = "old line`nkeep"; newText = "new line`nkeep" }) } } }
-            Send-Message @{ jsonrpc = '2.0'; id = 77; method = 'session/request_permission'; params = @{ sessionId = 'root'; toolCall = @{ toolCallId = 't1'; title = 'Edit file' }; options = @(@{ optionId = 'allow'; name = 'Allow'; kind = 'allow_once' }, @{ optionId = 'reject'; name = 'Reject'; kind = 'reject_once' }) } }
-            $answer = Wait-Response 77
-            $choice = if ($answer.result.outcome.outcome -eq 'selected') { $answer.result.outcome.optionId } else { 'cancelled' }
-            Send-Message @{ jsonrpc = '2.0'; method = 'session/update'; params = @{ sessionId = 'root'; update = @{ sessionUpdate = 'tool_call_update'; toolCallId = 't1'; status = 'completed' } } }
-            Send-Message @{ jsonrpc = '2.0'; method = 'session/update'; params = @{ sessionId = 'root'; update = @{ sessionUpdate = 'agent_message_chunk'; content = @{ type = 'text'; text = " permission: $choice" } } } }
-            Send-Message @{ jsonrpc = '2.0'; id = $promptId; result = @{ stopReason = 'end_turn' } }
+        'session/resume' {
+            # ACP v2: resume with optional history replay, then replay_complete + state_update.
+            $loaded = $message.params.sessionId
+            $replay = $false
+            if ($null -ne $message.params.replayFrom -and $null -ne $message.params.replayFrom.type) {
+                $replay = $true
+            }
+            if ($replay) {
+                Send-Message @{
+                    jsonrpc = '2.0'
+                    method = 'session/update'
+                    params = @{
+                        sessionId = $loaded
+                        update = @{
+                            sessionUpdate = 'agent_message_chunk'
+                            content = @{ type = 'text'; text = "Loaded $loaded" }
+                        }
+                    }
+                }
+                Send-Message @{
+                    jsonrpc = '2.0'
+                    method = 'session/update'
+                    params = @{
+                        sessionId = $loaded
+                        update = @{ sessionUpdate = 'replay_complete' }
+                    }
+                }
+            }
+            Send-Message @{
+                jsonrpc = '2.0'
+                method = 'session/update'
+                params = @{
+                    sessionId = $loaded
+                    update = @{ sessionUpdate = 'state_update'; state = 'idle' }
+                }
+            }
+            Send-Message @{
+                jsonrpc = '2.0'
+                id = $message.id
+                result = @{
+                    configOptions = @(
+                        @{
+                            id = 'model'
+                            name = 'Model'
+                            category = 'model'
+                            type = 'select'
+                            currentValue = 'fast'
+                            options = @(
+                                @{ name = 'Fast'; value = 'fast' },
+                                @{ name = 'Deep'; value = 'deep' }
+                            )
+                        }
+                    )
+                }
+            }
         }
         'session/new' {
             Send-Message @{
@@ -127,7 +185,29 @@ while ($true) {
                         currentModelId = 'fast'
                         availableModels = @(@{ modelId = 'fast'; name = 'Fast' }, @{ modelId = 'deep'; name = 'Deep' })
                     }
-                    configOptions = $null
+                    # Claude ACP style: models also (preferentially) via configOptions select.
+                    configOptions = @(
+                        @{
+                            id = 'model'
+                            name = 'Model'
+                            category = 'model'
+                            type = 'select'
+                            currentValue = 'fast'
+                            options = @(
+                                @{ name = 'Fast'; value = 'fast'; description = 'Quick' },
+                                @{ name = 'Deep'; value = 'deep'; description = 'Thorough' },
+                                @{ name = 'Default (recommended)'; value = 'default'; description = 'Agent default' }
+                            )
+                        }
+                    )
+                }
+            }
+            Send-Message @{
+                jsonrpc = '2.0'
+                method = 'session/update'
+                params = @{
+                    sessionId = 'root'
+                    update = @{ sessionUpdate = 'state_update'; state = 'idle' }
                 }
             }
             Send-Message @{
@@ -165,6 +245,23 @@ while ($true) {
                     }
                 }
             }
+            # Claude-shaped task handoff: session_message into the child fold.
+            Send-Message @{
+                jsonrpc = '2.0'
+                method = 'session/update'
+                params = @{
+                    sessionId = 'child'
+                    update = @{
+                        sessionUpdate = 'session_message'
+                        messageId = 'msg_task_1'
+                        senderSessionId = 'root'
+                        recipientSessionId = 'child'
+                        content = @(
+                            @{ type = 'text'; text = 'Investigate the failure.' }
+                        )
+                    }
+                }
+            }
             Send-Message @{
                 jsonrpc = '2.0'
                 method = 'session/update'
@@ -176,6 +273,97 @@ while ($true) {
                     }
                 }
             }
+            # Finished child: idle collapses the fold (association stays).
+            Send-Message @{
+                jsonrpc = '2.0'
+                method = 'session/update'
+                params = @{
+                    sessionId = 'child'
+                    update = @{
+                        sessionUpdate = 'state_update'
+                        state = 'idle'
+                        stopReason = 'end_turn'
+                    }
+                }
+            }
+            Send-Message @{
+                jsonrpc = '2.0'
+                method = 'session/update'
+                params = @{
+                    sessionId = 'root'
+                    update = @{
+                        sessionUpdate = 'subagent_update'
+                        sessionId = 'child'
+                        state = @{ state = 'idle'; stopReason = 'end_turn' }
+                    }
+                }
+            }
+        }
+        'session/prompt' {
+            $promptId = $message.id
+            $path = $message.params.prompt[0].text
+            if ($path -eq 'PLAN_TODOS') {
+                # Seed Plan, then Cursor-style update_todos request (must be answered).
+                Send-Message @{
+                    jsonrpc = '2.0'
+                    method = 'session/update'
+                    params = @{
+                        sessionId = 'root'
+                        update = @{
+                            sessionUpdate = 'plan'
+                            entries = @(
+                                @{ content = 'Fixture plan A'; status = 'in_progress'; priority = 'high' },
+                                @{ content = 'Fixture plan B'; status = 'pending'; priority = 'medium' }
+                            )
+                        }
+                    }
+                }
+                Send-Message @{
+                    jsonrpc = '2.0'
+                    id = 910
+                    method = 'cursor/update_todos'
+                    params = @{
+                        toolCallId = 'todo-1'
+                        merge = $false
+                        todos = @(
+                            @{ id = 'a'; content = 'Fixture plan A'; status = 'completed' },
+                            @{ id = 'b'; content = 'Fixture plan B'; status = 'completed' }
+                        )
+                    }
+                }
+                $null = Wait-Response 910
+                Send-Message @{
+                    jsonrpc = '2.0'
+                    method = 'session/update'
+                    params = @{
+                        sessionId = 'root'
+                        update = @{
+                            sessionUpdate = 'agent_message_chunk'
+                            content = @{ type = 'text'; text = 'plan todos updated' }
+                        }
+                    }
+                }
+                Send-Message @{ jsonrpc = '2.0'; id = $promptId; result = @{ stopReason = 'end_turn' } }
+                break
+            }
+            # Read a file through the client (it must answer with the editor's view of the file).
+            Send-Message @{ jsonrpc = '2.0'; id = 'read-1'; method = 'fs/read_text_file'; params = @{ sessionId = 'root'; path = $path } }
+            $reply = Wait-Response 'read-1'
+            Send-Message @{ jsonrpc = '2.0'; method = 'session/update'; params = @{ sessionId = 'root'; update = @{ sessionUpdate = 'agent_message_chunk'; content = @{ type = 'text'; text = "read: $($reply.result.content)" } } } }
+            # Ask permission; the answer is echoed into the transcript.
+            Send-Message @{ jsonrpc = '2.0'; method = 'session/update'; params = @{ sessionId = 'root'; update = @{ sessionUpdate = 'tool_call'; toolCallId = 't1'; title = 'Edit file'; kind = 'edit'; status = 'pending'; content = @(@{ type = 'content'; content = @{ type = 'text'; text = 'Editing a.txt' } }, @{ type = 'diff'; path = 'a.txt'; oldText = "old line`nkeep"; newText = "new line`nkeep" }) } } }
+            Send-Message @{ jsonrpc = '2.0'; id = 77; method = 'session/request_permission'; params = @{ sessionId = 'root'; toolCall = @{ toolCallId = 't1'; title = 'Edit file' }; options = @(@{ optionId = 'allow'; name = 'Allow'; kind = 'allow_once' }, @{ optionId = 'reject'; name = 'Reject'; kind = 'reject_once' }) } }
+            $answer = Wait-Response 77
+            $choice = if ($answer.result.outcome.outcome -eq 'selected') { $answer.result.outcome.optionId } else { 'cancelled' }
+            Send-Message @{ jsonrpc = '2.0'; method = 'session/update'; params = @{ sessionId = 'root'; update = @{ sessionUpdate = 'tool_call_update'; toolCallId = 't1'; status = 'completed' } } }
+            Send-Message @{ jsonrpc = '2.0'; method = 'session/update'; params = @{ sessionId = 'root'; update = @{ sessionUpdate = 'agent_message_chunk'; content = @{ type = 'text'; text = " permission: $choice" } } } }
+            # v2 clients treat prompt result as ack; idle state_update ends the turn.
+            Send-Message @{ jsonrpc = '2.0'; method = 'session/update'; params = @{ sessionId = 'root'; update = @{ sessionUpdate = 'state_update'; state = 'idle'; stopReason = 'end_turn' } } }
+            Send-Message @{ jsonrpc = '2.0'; id = $promptId; result = @{ stopReason = 'end_turn' } }
+        }
+        'session/set_config_option' {
+            # Accept v1 ({value}) and v2 ({type,value}) shapes.
+            Send-Message @{ jsonrpc = '2.0'; id = $message.id; result = @{ configOptions = @() } }
         }
     }
 }

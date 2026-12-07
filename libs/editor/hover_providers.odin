@@ -3,25 +3,24 @@ package editor
 import "core:fmt"
 import "core:strings"
 import "libs:buffer"
-import "libs:calculator"
 import "libs:model"
 import "libs:syntax"
 
 // Multi-provider hover tabs (Rust `user/hover.rs` providers() order): LSP, Signature,
-// Diagnostics, Calculator, Token. DB omitted.
+// Diagnostics, Plugin (completion source docs), Token. DB omitted.
 
 Hover_Provider_Id :: enum u8 {
 	Lsp,
 	Signature,
 	Diagnostics,
-	Calculator,
+	Plugin,
 	Test,
 }
 
 Hover_Provider_Content :: struct {
 	id:    Hover_Provider_Id,
-	label: string, // static
-	icon:  string, // static
+	label: string, // static or User Library memory
+	icon:  string, // static or User Library memory
 	text:  string, // owned
 	// Ephemeral markdown highlight for LSP/Signature tabs (filled on first paint).
 	spans:       [dynamic]model.Highlight_Span,
@@ -131,13 +130,13 @@ hover_rebuild_providers :: proc(e: ^Editor, focused: ^model.Buffer, lsp_text, si
 	append_hover_provider(e, .Signature, "Signature", ICON_SIGNATURE, signature_text)
 	append_hover_provider(e, .Diagnostics, "Diagnostics", ICON_ALERT, hover_diagnostics_text(e, focused))
 
-	if focused.kind == .Calculator {
+	if source := plugin_completion_source(e, focused); source != nil {
 		token := hover_token_at_cursor(focused)
-		for sym in calculator.SYMBOLS {
-			if sym.replacement == token {
+		for item in source.items {
+			if string(item.insert_text) == token {
 				sb := strings.builder_make(context.temp_allocator)
-				fmt.sbprintf(&sb, "%s %s\n%s\n\n%s", ICON_CALC, sym.label, sym.detail, sym.documentation)
-				append_hover_provider(e, .Calculator, "Calculator", ICON_CALC, strings.to_string(sb))
+				fmt.sbprintf(&sb, "%s %s\n%s\n\n%s", source.icon, item.label, item.detail, item.documentation)
+				append_hover_provider(e, .Plugin, source.label, source.icon, strings.to_string(sb))
 				break
 			}
 		}

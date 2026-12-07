@@ -5,6 +5,7 @@ import "core:math"
 import "libs:editor"
 import "libs:model"
 import "libs:shell"
+import "libs:ui"
 
 // Window layout: the Workspace Dock (when open) on the left, then the active Workspace's Panes
 // split side by side (Vertical) or stacked (Horizontal). Each Pane is drawn through a shell
@@ -15,9 +16,7 @@ PANE_GAP :: f32(1)
 GOLDEN_RATIO :: f32(1.61803398875)
 
 @(private)
-Rect :: struct {
-	x, y, w, h: f32,
-}
+Rect :: ui.Rect
 
 // Area above the statusline.
 @(private)
@@ -279,6 +278,7 @@ draw_workspace :: proc(a: ^App) {
 		a.drawing_focused_pane = !popup_focus
 		draw_pane_buffer(a, active_buf)
 		if !popup_focus {
+			draw_multicursor_washes(a, active_buf)
 			draw_secondary_carets(a, active_buf)
 			draw_overlays(a)
 		}
@@ -294,6 +294,7 @@ draw_workspace :: proc(a: ^App) {
 			a.drawing_focused_pane = popup_focus
 			draw_pane_buffer(a, pb)
 			if popup_focus {
+				draw_multicursor_washes(a, pb)
 				draw_secondary_carets(a, pb)
 				draw_overlays(a)
 			}
@@ -346,7 +347,7 @@ draw_dock :: proc(a: ^App, r: Rect) {
 		if w.is_default {
 			label = "default"
 		}
-		shell.draw_text(&a.shell, r.x + MARGIN, y, clip_cols(label, cols), fg if i == window.active_workspace else muted)
+		shell.draw_text(&a.shell, r.x + MARGIN, y, ui.clip_cols(label, cols), fg if i == window.active_workspace else muted)
 		y += step
 	}
 }
@@ -412,10 +413,10 @@ draw_acp_dock :: proc(a: ^App, r: Rect) {
 		}
 		// Session name, the client it runs, then its state (and mode).
 		text_x := r.x + MARGIN + 4
-		shell.draw_text(&a.shell, text_x, ct + 2, clip_cols(card.name, text_cols), fg if i == active else muted)
-		shell.draw_text(&a.shell, text_x, ct + 2 + step, clip_cols(card.client, text_cols), muted)
+		shell.draw_text(&a.shell, text_x, ct + 2, ui.clip_cols(card.name, text_cols), fg if i == active else muted)
+		shell.draw_text(&a.shell, text_x, ct + 2 + step, ui.clip_cols(card.client, text_cols), muted)
 		if len(card.status) > 0 {
-			shell.draw_text(&a.shell, text_x, ct + 2 + step * 2, clip_cols(card.status, cols - 2), muted)
+			shell.draw_text(&a.shell, text_x, ct + 2 + step * 2, ui.clip_cols(card.status, cols - 2), muted)
 		}
 		if i + 1 < total {
 			shell.fill_rect(&a.shell, r.x + MARGIN, ct + card_h + ACP_DOCK_CARD_GAP * 0.5, r.w - 2 * MARGIN, 1, separator)
@@ -461,6 +462,39 @@ acp_dock_card_at :: proc(r: Rect, step: f32, count: int, x, y: f32) -> (index: i
 	return i, true
 }
 
+// Multicursor Mode: translucent wash over every linked match (including the seed). Drawn after
+// glyphs with an alpha colour so text stays readable — opaque `ui.selection` here blots glyphs.
+@(private)
+draw_multicursor_washes :: proc(a: ^App, b: ^model.Buffer) {
+	starts, _, ok := editor.multicursor_carets(&a.editor)
+	if !ok {
+		return
+	}
+	span := editor.multicursor_span(&a.editor)
+	if span <= 0 {
+		return
+	}
+	color := theme_color(
+		a,
+		"ui.multicursor.match",
+		theme_color(a, "ui.yank-flash", theme_color(a, "ui.show-paren.match", shell.DEFAULT_PICKER_SEL)),
+	)
+	cw, step := glyph_w(a), line_step(a)
+	for start in starts {
+		end := start + span
+		sx, sy, sok := cell_origin(a, b, start)
+		if !sok {
+			continue
+		}
+		ex, ey, eok := cell_origin(a, b, end)
+		if eok && ey == sy {
+			shell.fill_rect(&a.shell, sx, sy, max(ex - sx, cw), step, color)
+			continue
+		}
+		shell.fill_rect(&a.shell, sx, sy, f32(span) * cw, step, color)
+	}
+}
+
 // Multicursor Mode: every linked cursor other than the primary one. Outlined cell in Normal /
 // Visual, bar in Insert (same shape switch as the primary caret).
 @(private)
@@ -472,25 +506,13 @@ draw_secondary_carets :: proc(a: ^App, b: ^model.Buffer) {
 	rel := b.text.cursor - starts[primary]
 	shape := caret_shape(a)
 	color := caret_color(a, shape)
-	w, h := glyph_w(a), line_step(a)
-	if shape == .Bar {
-		w = caret_bar_width(a)
-	}
+	secondary: ui.Caret_Shape = .Bar if shape == .Bar else .Outline
 	for start, i in starts {
 		if i == primary {
 			continue
 		}
-		x, y, visible := cell_origin(a, b, start + rel)
-		if !visible {
-			continue
+		if x, y, visible := cell_origin(a, b, start + rel); visible {
+			ui.caret(&a.ui, x, y, secondary, color)
 		}
-		if shape == .Bar {
-			shell.fill_rounded_rect(&a.shell, x, y, w, h, a.settings.cursor_roundness, color)
-			continue
-		}
-		shell.fill_rect(&a.shell, x, y, w, 1, color)
-		shell.fill_rect(&a.shell, x, y + h - 1, w, 1, color)
-		shell.fill_rect(&a.shell, x, y, 1, h, color)
-		shell.fill_rect(&a.shell, x + w - 1, y, 1, h, color)
 	}
 }

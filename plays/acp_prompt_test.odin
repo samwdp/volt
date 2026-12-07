@@ -4,6 +4,7 @@ import "core:os"
 import "core:strings"
 import "core:testing"
 import "core:time"
+import "clients:acp_client"
 import "libs:app"
 import "libs:buffer"
 import "libs:editor"
@@ -70,6 +71,79 @@ play_acp_prompt_permission_and_file_read :: proc(t: ^testing.T) {
 	testing.expectf(t, strings.has_suffix(text, "ctrl+enter sends ────\n"), "input cleared: %q", text)
 }
 
+// Claude ACP advertises models via configOptions (category model), not models.availableModels.
+@(test)
+play_acp_config_options_fill_model_picker :: proc(t: ^testing.T) {
+	p, ok := play.open()
+	testing.expect(t, ok, "Play should open the editor")
+	if !ok {
+		return
+	}
+	defer play.close(&p)
+
+	_, started := play.start_fixture_acp_agent(&p, "Models")
+	testing.expect(t, started, "ACP session should start")
+	if !started {
+		return
+	}
+	testing.expect(t, play.wait_for_acp_text(&p, "Fixture root reply", 8 * time.Second), "session should connect")
+	session := editor.acp_focused_session(&p.app.editor)
+	testing.expect(t, session != nil, "ACP session focused")
+	if session == nil {
+		return
+	}
+	testing.expectf(t, len(session.client.models) >= 3, "configOptions models: %d", len(session.client.models))
+	testing.expect_value(t, session.client.model_config_id, "model")
+	testing.expect_value(t, session.client.current_model, "fast")
+	ids: [dynamic]string
+	ids.allocator = context.temp_allocator
+	for choice in session.client.models {
+		append(&ids, choice.id)
+	}
+	joined := strings.join(ids[:], ",", context.temp_allocator)
+	testing.expectf(t, strings.contains(joined, "fast"), "has fast: %s", joined)
+	testing.expectf(t, strings.contains(joined, "deep"), "has deep: %s", joined)
+	testing.expectf(t, strings.contains(joined, "default"), "has default: %s", joined)
+}
+
+// Cursor-style `cursor/update_todos` (request form) must update the Plan pane and answer the agent.
+@(test)
+play_acp_cursor_update_todos_marks_plan_complete :: proc(t: ^testing.T) {
+	p, ok := play.open()
+	testing.expect(t, ok, "Play should open the editor")
+	if !ok {
+		return
+	}
+	defer play.close(&p)
+
+	_, started := play.start_fixture_acp_agent(&p, "PlanTodos")
+	testing.expect(t, started, "ACP session should start")
+	if !started {
+		return
+	}
+	testing.expect(t, play.wait_for_acp_text(&p, "Fixture root reply", 8 * time.Second), "session should connect")
+
+	play.run_command(&p, "acp.focus-input")
+	play.type_text(&p, "PLAN_TODOS")
+	play.chord(&p, "ctrl+enter")
+
+	testing.expect(t, play.wait_for_acp_text(&p, "plan todos updated", 8 * time.Second), "fixture should finish update_todos")
+	session := editor.acp_focused_session(&p.app.editor)
+	testing.expect(t, session != nil, "ACP session focused")
+	if session == nil {
+		return
+	}
+	plan := editor.acp_plan_text(&session.client, context.temp_allocator)
+	testing.expectf(t, strings.contains(plan, "Fixture plan A"), "plan has A: %q", plan)
+	testing.expectf(t, strings.contains(plan, "Fixture plan B"), "plan has B: %q", plan)
+	// Both rows completed — no pending checkbox / spinner left.
+	testing.expectf(t, !strings.contains(plan, "[ ]"), "no ASCII pending left: %q", plan)
+	testing.expectf(t, !strings.contains(plan, "[~]"), "no ASCII in-progress left: %q", plan)
+	display := acp_client.display_text(&session.client, context.temp_allocator)
+	testing.expectf(t, strings.contains(display, "[x] Fixture plan A"), "A completed in transcript: %q", display)
+	testing.expectf(t, strings.contains(display, "[x] Fixture plan B"), "B completed in transcript: %q", display)
+}
+
 // The real Cursor agent (`agent acp`) connects: it speaks newline-delimited JSON
 // (set VOLT_PLAY_CURSOR=1; needs the agent installed and logged in).
 @(test)
@@ -83,7 +157,7 @@ play_acp_cursor_agent_connects :: proc(t: ^testing.T) {
 		return
 	}
 	defer play.close(&p)
-	// Through the client picker, as a user would: the first row is Cursor Agent.
+	// Through the client picker, as a user would: the first row is the fixture (or Grok).
 	testing.expect(t, play.run_command(&p, "acp.pick-client"), "client picker opens")
 	play.chord(&p, "enter")
 	start := time.now()

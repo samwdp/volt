@@ -4,6 +4,7 @@ import "core:fmt"
 import "core:strings"
 import "core:testing"
 import "core:time"
+import "clients:acp_client"
 import "libs:editor"
 import "libs:play"
 
@@ -93,13 +94,19 @@ play_delete_key_edits_only_the_acp_prompt :: proc(t: ^testing.T) {
 	if !started {
 		return
 	}
+	sub_closed := fmt.aprintf("## ACP Subagent: Investigator %s", acp_client.subagent_fold_glyph(false))
+	defer delete(sub_closed)
 	testing.expect(
 		t,
-		play.wait_for_acp_text(&p, "## ACP Subagent: Investigator [+]", 8 * time.Second),
+		play.wait_for_acp_text(&p, sub_closed, 8 * time.Second),
 		"fixture traffic should appear in the ACP Buffer",
 	)
 	transcript := strings.concatenate(
-		{"Fixture root reply\n\n## ACP Subagent: Investigator [+]", fmt.tprintf(editor.ACP_INPUT_HEADER_FMT, "ready")},
+		{
+			"Fixture root reply\n\n",
+			sub_closed,
+			fmt.tprintf(editor.ACP_INPUT_HEADER_FMT, "ready"),
+		},
 		context.temp_allocator,
 	)
 

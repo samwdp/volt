@@ -1,5 +1,6 @@
 package editor
 
+import "clients:rex_client"
 import "libs:model"
 import "libs:process"
 
@@ -47,6 +48,7 @@ close_workspace :: proc(e: ^Editor, index: int) -> bool {
 
 	lsp_stop_workspace(e, id)
 	close_terminals_for_workspace(e, id)
+	close_rex_terminals_for_workspace(e, id)
 	if stream_tagged {
 		e.stream = {}
 	}
@@ -97,5 +99,7 @@ quit :: proc(e: ^Editor) {
 	clear(&e.acp_sessions)
 	e.acp_dock = {}
 	destroy_all_terminals(e)
+	destroy_all_rex_terminals(e)
+	rex_client.shutdown_writer()
 	e.stream = {}
 }

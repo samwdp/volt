@@ -6,6 +6,7 @@ import "clients:lsp_client"
 import "libs:editor"
 import "libs:model"
 import "libs:shell"
+import "libs:ui"
 
 // Language Server diagnostics on the focused Buffer: an underline under each range and the most
 // severe message of a line as end-of-line virtual text.
@@ -102,7 +103,7 @@ draw_line_diagnostics :: proc(
 	}
 	text := strings.concatenate({icon, " ", message}, context.temp_allocator)
 	if utf8.rune_count_in_string(text) > cols {
-		text = strings.concatenate({clip_cols(text, cols - 1), "…"}, context.temp_allocator)
+		text = strings.concatenate({ui.clip_cols(text, cols - 1), "…"}, context.temp_allocator)
 	}
 	color := diagnostic_color(a, diags[worst].severity)
 	shell.draw_text(&a.shell, x, y, text, dim_color(color, theme_color(a, "ui.background", shell.DEFAULT_BACKGROUND)))

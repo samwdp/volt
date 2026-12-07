@@ -117,6 +117,7 @@ mouse_down :: proc(a: ^App, m: input.Mouse) {
 		b := popup_buffer(a)
 		if b == nil ||
 		   b.kind == .Terminal ||
+		   b.kind == .Rex ||
 		   b.kind == .Picker ||
 		   b.kind == .Browser ||
 		   (b.kind == .Image && b.image_mode == .Rendered) {
@@ -176,6 +177,7 @@ mouse_down :: proc(a: ^App, m: input.Mouse) {
 	}
 	if b == nil ||
 	   b.kind == .Terminal ||
+	   b.kind == .Rex ||
 	   b.kind == .Picker ||
 	   (b.kind == .Image && b.image_mode == .Rendered) {
 		return
@@ -432,7 +434,7 @@ mouse_wheel :: proc(a: ^App, m: input.Mouse) {
 			return
 		}
 		#partial switch b.kind {
-		case .Terminal:
+		case .Terminal, .Rex:
 			if editor.popup_focused(e) {
 				editor.terminal_wheel(e, lines)
 			}
@@ -456,7 +458,7 @@ mouse_wheel :: proc(a: ^App, m: input.Mouse) {
 		return
 	}
 	#partial switch b.kind {
-	case .Terminal:
+	case .Terminal, .Rex:
 		editor.terminal_wheel(e, lines)
 	case .Acp:
 		mouse_wheel_acp(a, m, r, b, lines)

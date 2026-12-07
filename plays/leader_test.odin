@@ -51,11 +51,12 @@ play_leader_space_a_a_opens_acp_client_picker :: proc(t: ^testing.T) {
 	play.assert_statusline(t, &p, "SPC a *scratch*", "1:1")
 	testing.expect(t, play.chord(&p, "a"), "leader a a runs acp.pick-client")
 	play.assert_picker_focus(t, &p, editor.Picker_Source.Acp_Clients)
-	play.assert_picker_row_count(t, &p, 5)
-	play.assert_picker_row(t, &p, 0, "Cursor Agent(ACP)")
-	play.assert_picker_row(t, &p, 2, "GitHub Copilot (ACP)")
-	play.assert_picker_row(t, &p, 3, "OpenCode (ACP)")
-	play.assert_picker_row(t, &p, 4, "Pi (ACP)")
+	play.assert_picker_row_count(t, &p, 6)
+	play.assert_picker_row(t, &p, 0, "Grok (ACP)")
+	play.assert_picker_row(t, &p, 1, "Claude (ACP)")
+	play.assert_picker_row(t, &p, 3, "GitHub Copilot (ACP)")
+	play.assert_picker_row(t, &p, 4, "OpenCode (ACP)")
+	play.assert_picker_row(t, &p, 5, "Pi (ACP)")
 }
 
 // Real keyboards sometimes deliver Space/letters as TEXT_INPUT without a usable KEY_DOWN.

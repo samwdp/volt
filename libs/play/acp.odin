@@ -10,7 +10,14 @@ import "libs:editor"
 import "libs:model"
 
 // Starts the repository fixture ACP agent through Process Registry.
-start_fixture_acp_agent :: proc(p: ^Play, label: string) -> (id: editor.Owned_Process_Id, ok: bool) {
+start_fixture_acp_agent :: proc(
+	p: ^Play,
+	label: string,
+	protocol_version: editor.Acp_Protocol_Preference = .Auto,
+) -> (
+	id: editor.Owned_Process_Id,
+	ok: bool,
+) {
 	dir, err := os.get_executable_directory(context.temp_allocator)
 	if err != nil {
 		return 0, false
@@ -29,6 +36,10 @@ start_fixture_acp_agent :: proc(p: ^Play, label: string) -> (id: editor.Owned_Pr
 		"powershell.exe",
 		[]string{"-NoProfile", "-ExecutionPolicy", "Bypass", "-File", script},
 		cwd,
+		"",
+		"fixture",
+		label,
+		protocol_version,
 	) or_return
 	ok = app.frame(p.app)
 	return

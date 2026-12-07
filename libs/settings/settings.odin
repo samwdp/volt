@@ -30,12 +30,14 @@ Lang_Options :: struct {
 }
 
 // One ACP agent from `[[acp.clients]]` (owned). `command` in the file maps to `program`.
+// `protocol_version`: 0 = auto (prefer 2, fall back to 1), 1 = pin v1, 2 = pin v2.
 Acp_Client_Config :: struct {
-	id:      string,
-	label:   string,
-	program: string,
-	args:    [dynamic]string,
-	logo:    string,
+	id:               string,
+	label:            string,
+	program:          string,
+	args:             [dynamic]string,
+	logo:             string,
+	protocol_version: int,
 }
 
 Options :: struct {
@@ -667,8 +669,12 @@ apply_acp_client :: proc(opts: ^Options, t: ^toml.Table, allocator := context.al
 					warn(opts, "line %d: acp.clients.args holds a %s; only strings are passed", line, toml.type_name(item))
 				}
 			}
+		case "protocol_version":
+			if !apply_acp_protocol_version(opts, line, v, &client.protocol_version) {
+				continue
+			}
 		case:
-			warn(opts, "line %d: unknown option %q in [[acp.clients]] (known: id, label, command, program, args, logo)", line, key)
+			warn(opts, "line %d: unknown option %q in [[acp.clients]] (known: id, label, command, program, args, logo, protocol_version)", line, key)
 		}
 	}
 	if len(client.id) == 0 || len(client.program) == 0 {
@@ -687,6 +693,41 @@ apply_acp_client :: proc(opts: ^Options, t: ^toml.Table, allocator := context.al
 		client.label = strings.clone(client.id, allocator)
 	}
 	append(&opts.acp_clients, client)
+}
+
+// Parses `protocol_version` as "auto"|0|1|2|"v1"|"v2". Returns false after warning on bad values.
+@(private)
+apply_acp_protocol_version :: proc(opts: ^Options, line: int, v: toml.Value, out: ^int) -> bool {
+	#partial switch x in v {
+	case string:
+		s := strings.to_lower(strings.trim_space(x), context.temp_allocator)
+		switch s {
+		case "auto", "0":
+			out^ = 0
+			return true
+		case "1", "v1":
+			out^ = 1
+			return true
+		case "2", "v2":
+			out^ = 2
+			return true
+		}
+		warn(opts, "line %d: protocol_version %q is not auto, 1, or 2; using auto", line, x)
+		out^ = 0
+		return true
+	case i64:
+		n := int(x)
+		if n == 0 || n == 1 || n == 2 {
+			out^ = n
+			return true
+		}
+		warn(opts, "line %d: protocol_version = %d is not auto/0, 1, or 2; using auto", line, n)
+		out^ = 0
+		return true
+	}
+	type_warning(opts, line, "protocol_version", `"auto", 1, or 2`, v)
+	out^ = 0
+	return true
 }
 
 @(private)

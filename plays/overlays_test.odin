@@ -194,6 +194,29 @@ play_hover_providers_follow_rust_order :: proc(t: ^testing.T) {
 	testing.expect(t, diag_i < token_i, "Diagnostics should precede Token (Rust providers() order)")
 }
 
+// Calculator autocomplete must use the plugin's completion source (sqrt, …), not LSP/OLS rows.
+@(test)
+play_calculator_autocomplete_uses_builtin_symbols :: proc(t: ^testing.T) {
+	p, ok := play.open()
+	testing.expect(t, ok, "Play should open through the User Library")
+	if !ok {
+		return
+	}
+	defer play.close(&p)
+
+	play.run_command(&p, "calculator.open")
+	play.assert_focus_buffer_named(t, &p, play.CALCULATOR_INPUT)
+	play.set_calculator_input(&p, "")
+	play.chord(&p, "i")
+	play.assert_mode(t, &p, .Insert)
+	play.type_text(&p, "sq")
+	// Builtin SYMBOLS only; must survive lsp poll with no language server attached.
+	play.assert_autocomplete(t, &p, {"sqrt(x)"}, 0)
+	play.chord(&p, "ctrl+y")
+	play.assert_buffer_text(t, &p, "sqrt")
+	play.assert_autocomplete_closed(t, &p)
+}
+
 @(test)
 play_calculator_open_evaluate_and_switch_pane :: proc(t: ^testing.T) {
 	p, ok := play.open()
@@ -215,7 +238,7 @@ play_calculator_open_evaluate_and_switch_pane :: proc(t: ^testing.T) {
 	play.assert_message_count(t, &p, "calculator.switch-pane: not in a calculator buffer", 1)
 
 	play.run_command(&p, "calculator.open")
-	play.assert_focus_kind(t, &p, .Calculator)
+	play.assert_focus_buffer_named(t, &p, play.CALCULATOR_INPUT)
 	play.assert_buffer_contains(t, &p, "sqrt(a + b)")
 	play.assert_calculator_output(t, &p, "(press ctrl+c ctrl+c to evaluate)")
 
@@ -227,22 +250,28 @@ play_calculator_open_evaluate_and_switch_pane :: proc(t: ^testing.T) {
 
 	// ctrl+tab flips between the Output and Input Buffers; evaluate works from either.
 	play.chord(&p, "ctrl+tab")
-	play.assert_focus_kind(t, &p, .Calculator_Output)
+	play.assert_focus_buffer_named(t, &p, play.CALCULATOR_OUTPUT)
 	play.run_command(&p, "calculator.evaluate")
 	play.assert_calculator_output(t, &p, "x = 4\n9\nerror: division by zero\n2")
 	play.chord(&p, "ctrl+tab")
-	play.assert_focus_kind(t, &p, .Calculator)
+	play.assert_focus_buffer_named(t, &p, play.CALCULATOR_INPUT)
 
 	// Re-opening reuses the same Buffers.
 	play.run_command(&p, "calculator.open")
-	play.assert_focus_kind(t, &p, .Calculator)
+	play.assert_focus_buffer_named(t, &p, play.CALCULATOR_INPUT)
 	count := 0
 	for &b in model.active_workspace(&p.app.editor.model).buffers {
-		if b.kind == .Calculator {
+		if b.plugin == "calculator" {
 			count += 1
 		}
 	}
-	testing.expect_value(t, count, 1)
+	testing.expect_value(t, count, 2)
+
+	// ctrl+c ctrl+c outside the calculator's Buffers is not the calculator's: no evaluate attempt.
+	play.run_command(&p, "workspace.scratch")
+	play.chord(&p, "ctrl+c")
+	play.chord(&p, "ctrl+c")
+	play.assert_message_count(t, &p, "calculator.evaluate: not in a calculator buffer", 1)
 }
 
 @(test)

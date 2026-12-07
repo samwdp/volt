@@ -151,6 +151,7 @@ start_acp_session :: proc(
 	logo := "",
 	client_id := "",
 	client_label := "",
+	protocol_version: Acp_Protocol_Preference = .Auto,
 ) -> (
 	Owned_Process_Id,
 	bool,
@@ -165,6 +166,7 @@ start_acp_session :: proc(
 		args,
 		cwd,
 		process.Workspace_Tag(int(workspace.id)),
+		protocol_version,
 		e.model.allocator,
 	)
 	if !ok {
@@ -640,25 +642,31 @@ acp_buffer_by_name :: proc(e: ^Editor, name: string) -> ^model.Buffer {
 
 // --- ACP client catalog and session commands -------------------------------------------------
 
+// Preferred ACP wire version for a catalog row (`[[acp.clients]].protocol_version`).
+// Alias of the client enum: Auto tries 2 then falls back to 1; V1/V2 pin that initialize only.
+Acp_Protocol_Preference :: acp_client.Protocol_Preference
+
 // One ACP agent the editor can launch. `args` and strings are views unless owned by the Editor.
 Acp_Client :: struct {
 	id:      string,
 	label:   string,
 	program: string,
 	args:    []string,
-	// Asset path relative to assets/ (for example `acp/agent.svg`); empty draws no logo.
+	// Asset path relative to assets/ (for example `acp/grok.svg`); empty draws no logo.
 	logo:    string,
+	protocol_version: Acp_Protocol_Preference,
 }
 
 // Built-in catalog when `[[acp.clients]]` is missing/empty in config/global.toml.
 // `set_acp_clients` (settings reload) replaces this list at runtime.
 DEFAULT_ACP_CLIENTS := [?]Acp_Client {
-	{"agent", "Cursor Agent(ACP)", "agent", {"acp", "--yolo"}, "acp/agent.svg"},
-	{"codex", "Codex (ACP)", "codex-acp", {}, "acp/codex.svg"},
-	{"copilot", "GitHub Copilot (ACP)", "copilot", {"--acp", "--stdio", "--yolo"}, "acp/copilot.svg"},
-	{"opencode", "OpenCode (ACP)", "opencode", {"acp"}, "acp/opencode.svg"},
+	{"grok", "Grok (ACP)", "grok", {"agent", "stdio"}, "acp/grok.svg", .Auto},
+	{"claude", "Claude (ACP)", "npx", {"-y", "@agentclientprotocol/claude-agent-acp"}, "acp/claude.svg", .Auto},
+	{"codex", "Codex (ACP)", "codex-acp", {}, "acp/codex.svg", .Auto},
+	{"copilot", "GitHub Copilot (ACP)", "copilot", {"--acp", "--stdio", "--yolo"}, "acp/copilot.svg", .Auto},
+	{"opencode", "OpenCode (ACP)", "opencode", {"acp"}, "acp/opencode.svg", .Auto},
 	// Script path mirrors Rust `PI_ACP_LOCATION` (empty until installed locally).
-	{"pi", "Pi (ACP)", "npx", {"-y", "pi-acp"}, "acp/pi.svg"},
+	{"pi", "Pi (ACP)", "npx", {"-y", "pi-acp"}, "acp/pi.svg", .Auto},
 }
 
 // The catalog `acp.pick-client` lists.
@@ -684,6 +692,7 @@ set_acp_clients :: proc(e: ^Editor, clients: []Acp_Client) {
 			program = strings.clone(client.program, allocator),
 			args = args,
 			logo = strings.clone(client.logo, allocator),
+			protocol_version = client.protocol_version,
 		})
 	}
 	e.acp_client_index = 0
@@ -735,7 +744,17 @@ acp_start_client :: proc(e: ^Editor, index: int) -> bool {
 	for n := 2; acp_buffer_by_name(e, label) != nil; n += 1 {
 		label = fmt.tprintf("%s %d", client.label, n)
 	}
-	if _, ok := start_acp_session(e, label, client.program, client.args, cwd, client.logo, client.id, client.label); !ok {
+	if _, ok := start_acp_session(
+		e,
+		label,
+		client.program,
+		client.args,
+		cwd,
+		client.logo,
+		client.id,
+		client.label,
+		client.protocol_version,
+	); !ok {
 		msg := fmt.tprintf("acp: cannot start %s (%s not found on PATH)", client.id, client.program)
 		log_message(e, msg)
 		notify_simple(e, fmt.tprintf("acp.start.%s", client.id), .Error, "ACP failed to start", msg)
@@ -789,11 +808,16 @@ fill_acp_session_rows :: proc(e: ^Editor) {
 		if current {
 			label = fmt.tprintf("%s (current)", entry.title)
 		}
+		// Picker frees via `owned`; keep model-owned copies (not temp / session views).
+		owned_label := strings.clone(label, e.model.allocator)
+		owned_path := strings.clone(entry.id, e.model.allocator)
+		append(&e.picker.owned, owned_label)
+		append(&e.picker.owned, owned_path)
 		append(
 			&e.picker.items,
 			Picker_Row {
-				label = label,
-				path = entry.id,
+				label = owned_label,
+				path = owned_path,
 				index = i,
 				line = 0,
 			},

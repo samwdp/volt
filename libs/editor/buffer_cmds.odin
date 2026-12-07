@@ -106,6 +106,9 @@ close_buffer_id :: proc(e: ^Editor, id: model.Buffer_Id) -> bool {
 	if kind == .Terminal {
 		close_terminal_session(e, workspace.id, id)
 	}
+	if kind == .Rex {
+		close_rex_terminal_session(e, workspace.id, id)
+	}
 	if e.stream.open && e.stream.buffer == id {
 		process.terminate(&e.processes, e.stream.process)
 		e.stream = {}

@@ -190,6 +190,10 @@ terminal_any_open :: proc(e: ^Editor) -> bool {
 // Enter Normal: freeze full scrollback+screen into the Buffer so Vim motions / Visual / yank
 // work like any other Buffer. VT cells still paint; sync pauses until Insert.
 terminal_begin_normal :: proc(e: ^Editor) {
+	if rex_terminal_focused(e) {
+		rex_begin_normal(e)
+		return
+	}
 	term := focused_terminal(e)
 	if term == nil {
 		return
@@ -208,6 +212,10 @@ terminal_begin_normal :: proc(e: ^Editor) {
 
 // Leave Normal: resume live PTY→Buffer sync and snap the view to the shell cursor.
 terminal_end_normal :: proc(e: ^Editor) {
+	if rex_terminal_focused(e) {
+		rex_end_normal(e)
+		return
+	}
 	term := focused_terminal(e)
 	if term == nil {
 		return
@@ -294,6 +302,9 @@ destroy_all_terminals :: proc(e: ^Editor) {
 
 // Normal/Visual browse the frozen text mirror — do not steal keys from the keymap.
 terminal_navigating :: proc(e: ^Editor) -> bool {
+	if rex_terminal_focused(e) {
+		return e.vim.mode == .Normal || e.vim.mode == .Visual
+	}
 	return terminal_focused(e) && (e.vim.mode == .Normal || e.vim.mode == .Visual)
 }
 
@@ -348,11 +359,17 @@ terminal_input :: proc(e: ^Editor, event: input.Event) -> bool {
 
 // True when a Vim edit would mutate terminal text (read-only mirror). Yank / Visual / motions OK.
 terminal_blocks_edit :: proc(e: ^Editor) -> bool {
+	if rex_terminal_focused(e) {
+		return rex_blocks_edit(e)
+	}
 	return terminal_focused(e) && e.vim.mode != .Insert
 }
 
 // `p` / `P` on a terminal: paste the put register into the PTY (Rust put_yank parity).
 terminal_put_yank :: proc(e: ^Editor) -> bool {
+	if rex_terminal_focused(e) {
+		return rex_put_yank(e)
+	}
 	term := focused_terminal(e)
 	if term == nil {
 		return false
@@ -370,6 +387,9 @@ terminal_put_yank :: proc(e: ^Editor) -> bool {
 
 // Enter Insert on a terminal without mutating the frozen mirror (i/a/A/I/o/O/s/S parity).
 terminal_enter_insert :: proc(e: ^Editor) -> bool {
+	if rex_terminal_focused(e) {
+		return rex_enter_insert(e)
+	}
 	if !terminal_focused(e) {
 		return false
 	}

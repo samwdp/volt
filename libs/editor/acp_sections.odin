@@ -139,6 +139,21 @@ acp_tool_status_glyph :: proc(status: string) -> string {
 	return nfs.COD_WARNING
 }
 
+// Status glyph for a Plan pane row. in_progress uses the same live spinner as tool calls.
+acp_plan_status_glyph :: proc(status: string) -> string {
+	switch status {
+	case "completed":
+		return nfs.MD_CHECKBOX_MARKED
+	case "cancelled":
+		return nfs.COD_CIRCLE_SLASH
+	case "in_progress":
+		return acp_spinner_frame()
+	case "pending":
+		return nfs.MD_CHECKBOX_BLANK_OUTLINE
+	}
+	return nfs.MD_CHECKBOX_BLANK_OUTLINE
+}
+
 // Kind glyph for a tool-call title (Rust `acp_tool_kind_icon`).
 acp_tool_kind_glyph :: proc(kind: string) -> string {
 	switch strings.to_lower(kind, context.temp_allocator) {
@@ -189,25 +204,132 @@ acp_prefix_nested_lines :: proc(text, prefix: string, allocator := context.temp_
 	return strings.to_string(b)
 }
 
-// Plan text: the plan entries of the client, one per line.
+// Plan text: the plan entries of the client, one per line, with status icons.
+// Layout rebuilds each paint so in_progress rows animate via `acp_spinner_frame`.
 acp_plan_text :: proc(client: ^acp_client.Session, allocator := context.temp_allocator) -> string {
 	b := strings.builder_make(allocator)
 	for item in client.items {
-		if item.kind == .Plan {
-			if strings.builder_len(b) > 0 {
-				strings.write_byte(&b, '\n')
+		if item.kind != .Plan {
+			continue
+		}
+		body := strings.trim_space(buffer.normalize_newlines(string(item.text[:]), allocator))
+		if len(body) == 0 {
+			continue
+		}
+		start := 0
+		for start <= len(body) {
+			nl := strings.index_byte(body[start:], '\n')
+			line_end := len(body) if nl < 0 else start + nl
+			line := strings.trim_right_space(body[start:line_end])
+			if len(line) > 0 {
+				if strings.builder_len(b) > 0 {
+					strings.write_byte(&b, '\n')
+				}
+				status, content := acp_plan_line_parts(line)
+				fmt.sbprintf(&b, "  %s %s", acp_plan_status_glyph(status), content)
 			}
-			strings.write_string(
-				&b,
-				strings.trim_space(buffer.normalize_newlines(string(item.text[:]), allocator)),
-			)
+			if nl < 0 {
+				break
+			}
+			start = line_end + 1
 		}
 	}
 	return strings.to_string(b)
 }
 
+// Plan rows are `id\tstatus\tcontent` (or legacy `status\tcontent` / `[ ]` marks).
+@(private)
+acp_plan_line_parts :: proc(line: string) -> (status, content: string) {
+	first := strings.index_byte(line, '\t')
+	if first >= 0 {
+		second := strings.index_byte(line[first + 1:], '\t')
+		if second >= 0 {
+			second += first + 1
+			status = line[first + 1:second]
+			content = line[second + 1:]
+			if len(status) == 0 {
+				status = "pending"
+			}
+			return status, content
+		}
+		status = line[:first]
+		content = line[first + 1:]
+		if len(status) == 0 {
+			status = "pending"
+		}
+		return status, content
+	}
+	trimmed := strings.trim_left_space(line)
+	switch {
+	case strings.has_prefix(trimmed, "[x]"):
+		return "completed", strings.trim_space(trimmed[len("[x]"):])
+	case strings.has_prefix(trimmed, "[~]"):
+		return "in_progress", strings.trim_space(trimmed[len("[~]"):])
+	case strings.has_prefix(trimmed, "[ ]"):
+		return "pending", strings.trim_space(trimmed[len("[ ]"):])
+	}
+	return "pending", trimmed
+}
+
 acp_has_plan :: proc(session: ^Acp_Session) -> bool {
 	return len(acp_plan_text(&session.client)) > 0
+}
+
+// Header (+ optional body) for one ACP Subagent, interleaved at its announce point in Output.
+@(private)
+acp_append_subagent_blocks :: proc(
+	sb: ^strings.Builder,
+	blks: ^[dynamic]Acp_Block,
+	rws: ^[dynamic]Acp_Row,
+	subagent: acp_client.Subagent,
+	index: int,
+	wrap_cols: int,
+	bubble_cols: int,
+	allocator := context.temp_allocator,
+) {
+	append_piece :: proc(
+		sb: ^strings.Builder,
+		blks: ^[dynamic]Acp_Block,
+		rws: ^[dynamic]Acp_Row,
+		kind: Acp_Block_Kind,
+		piece: string,
+		cols: int,
+		item_index: int,
+		joined := false,
+	) {
+		if len(piece) == 0 {
+			return
+		}
+		if len(blks^) > 0 {
+			strings.write_byte(sb, '\n')
+		}
+		start := strings.builder_len(sb^)
+		strings.write_string(sb, piece)
+		block := Acp_Block {
+			kind      = kind,
+			start     = start,
+			end       = start + len(piece),
+			row_first = len(rws^),
+			item      = item_index,
+			joined    = joined,
+		}
+		append_wrapped_rows(rws, piece, start, cols, len(blks^))
+		block.row_count = len(rws^) - block.row_first
+		append(blks, block)
+	}
+
+	body := strings.trim_space(string(subagent.text[:]))
+	show_body := subagent.expanded && len(body) > 0
+	header := fmt.aprintf(
+		"Subagent: %s %s",
+		subagent.title,
+		acp_client.subagent_fold_glyph(subagent.expanded),
+		allocator = allocator,
+	)
+	append_piece(sb, blks, rws, .Subagent, header, wrap_cols, index, show_body)
+	if show_body {
+		append_piece(sb, blks, rws, .Subagent_Body, body, bubble_cols, index)
+	}
 }
 
 // Builds the layout of a read-only section. Output blocks are the painted transcript entries
@@ -259,7 +381,17 @@ acp_read_layout :: proc(
 		add(&text, &blocks, &rows, .Plain, acp_plan_text(&session.client, allocator), wrap_cols, -1)
 	case .Output:
 		client := &session.client
+		emitted := make([]bool, len(client.subagents), context.temp_allocator)
 		for item, i in client.items {
+			for subagent, si in client.subagents {
+				if emitted[si] || subagent.at_item != i {
+					continue
+				}
+				acp_append_subagent_blocks(
+					&text, &blocks, &rows, subagent, si, wrap_cols, bubble_cols, allocator,
+				)
+				emitted[si] = true
+			}
 			switch item.kind {
 			case .User:
 				add(
@@ -323,15 +455,12 @@ acp_read_layout :: proc(
 			add(&text, &blocks, &rows, .Permission, note, wrap_cols, -1)
 		}
 		for subagent, i in client.subagents {
-			body := strings.trim_space(string(subagent.text[:]))
-			show_body := subagent.expanded && len(body) > 0
-			header := fmt.aprintf(
-				"Subagent: %s %s", subagent.title, "[-]" if subagent.expanded else "[+]", allocator = allocator,
-			)
-			add(&text, &blocks, &rows, .Subagent, header, wrap_cols, i, show_body)
-			if show_body {
-				add(&text, &blocks, &rows, .Subagent_Body, body, bubble_cols, i)
+			if emitted[i] {
+				continue
 			}
+			acp_append_subagent_blocks(
+				&text, &blocks, &rows, subagent, i, wrap_cols, bubble_cols, allocator,
+			)
 		}
 	}
 	return Acp_Layout{text = strings.to_string(text), blocks = blocks[:], rows = rows[:]}

@@ -124,6 +124,10 @@ apply_command_action :: proc(e: ^Editor, action: Action) {
 		workspace_window(e, .Right)
 	case .Workspace_Window_Up:
 		workspace_window(e, .Up)
+	case .Rex_Attach:
+		rex_attach_open_picker(e)
+	case .Rex_New:
+		rex_new_session(e)
 	}
 }
 
@@ -241,6 +245,9 @@ fill_command_picker_rows :: proc(e: ^Editor, workspace: ^model.Workspace, source
 	case .Acp_Models:
 		placeholder = "(the agent offers no models)"
 		fill_acp_model_rows(e)
+	case .Rex_Blocks:
+		placeholder = "(no Rex blocks in this workspace)"
+		fill_rex_block_rows(e)
 	case .Acp_Slash:
 		placeholder = "(no matching slash command)"
 		fill_acp_slash_rows(e)
@@ -315,6 +322,8 @@ select_command_picker_row :: proc(e: ^Editor, source: Picker_Source, row: Picker
 		return select_acp_slash_row(e, row.index)
 	case .Acp_File:
 		return select_acp_file_row(e, row)
+	case .Rex_Blocks:
+		return select_rex_block_row(e, row)
 	case .Lsp_Code_Actions:
 		return select_lsp_action_row(e, row.index)
 	case .Lsp_Symbols:

@@ -56,7 +56,6 @@ refresh_git_fringe :: proc(e: ^Editor, b: ^model.Buffer) {
 		b.fringe_gen = b.text.edit_gen
 		return
 	}
-	text := buffer.contents(&b.text, context.temp_allocator)
 	line_count := buffer.line_count(&b.text)
 	if !b.git_head_known {
 		// One `git show` per file (and per save), not per keystroke.
@@ -69,6 +68,14 @@ refresh_git_fringe :: proc(e: ^Editor, b: ^model.Buffer) {
 		b.git_head_tracked = ok
 		b.git_head_known = true
 	}
+	// One edit since the last fringe: patch in place. Full LCS vs HEAD is fine on open/save, but
+	// a large uncommitted mid-region is millions of DP cells per keystroke on the UI thread
+	// (scratch feels instant because it never takes this path).
+	if try_patch_git_fringe(b, line_count) {
+		b.fringe_gen = b.text.edit_gen
+		return
+	}
+	text := buffer.contents(&b.text, context.temp_allocator)
 	snapshot: [dynamic]model.Git_Fringe_Kind
 	if b.git_head_tracked {
 		snapshot = git.fringe_from_texts(b.git_head, text, line_count, e.model.allocator)
@@ -81,4 +88,84 @@ refresh_git_fringe :: proc(e: ^Editor, b: ^model.Buffer) {
 	delete(b.fringe)
 	b.fringe = snapshot
 	b.fringe_gen = b.text.edit_gen
+}
+
+// Patches fringe for exactly one Buffer mutation since `fringe_gen`. False → full rebuild.
+@(private)
+try_patch_git_fringe :: proc(b: ^model.Buffer, line_count: int) -> bool {
+	if b.fringe_gen == max(u64) || b.text.edit_gen != b.fringe_gen + 1 {
+		return false
+	}
+	if len(b.text.history) == 0 {
+		return false
+	}
+	edit := b.text.history[len(b.text.history) - 1]
+	nls := strings.count(edit.text, "\n")
+	if !b.git_head_tracked {
+		return patch_untracked_git_fringe(b, line_count, nls)
+	}
+	line, _ := buffer.line_col(&b.text, edit.offset)
+	#partial switch edit.kind {
+	case .Insert:
+		if nls == 0 {
+			if len(b.fringe) != line_count {
+				return false
+			}
+			touch_git_fringe_line(b, line)
+			return true
+		}
+		if len(b.fringe) + nls != line_count {
+			return false
+		}
+		touch_git_fringe_line(b, line)
+		for i in 0 ..< nls {
+			inject_at(&b.fringe, min(line + 1 + i, len(b.fringe)), .Added)
+		}
+		return len(b.fringe) == line_count
+	case .Delete:
+		if nls == 0 {
+			if len(b.fringe) != line_count {
+				return false
+			}
+			touch_git_fringe_line(b, line)
+			return true
+		}
+		if len(b.fringe) < nls || len(b.fringe) - nls != line_count {
+			return false
+		}
+		for _ in 0 ..< nls {
+			idx := min(line + 1, len(b.fringe) - 1)
+			if idx < 0 || len(b.fringe) == 0 {
+				return false
+			}
+			ordered_remove(&b.fringe, idx)
+		}
+		touch_git_fringe_line(b, line)
+		return len(b.fringe) == line_count
+	}
+	return false
+}
+
+@(private)
+patch_untracked_git_fringe :: proc(b: ^model.Buffer, line_count, nls: int) -> bool {
+	_ = nls
+	if line_count < 0 {
+		return false
+	}
+	clear(&b.fringe)
+	resize(&b.fringe, line_count)
+	for i in 0 ..< line_count {
+		b.fringe[i] = .Added
+	}
+	return true
+}
+
+@(private)
+touch_git_fringe_line :: proc(b: ^model.Buffer, line: int) {
+	if line < 0 || line >= len(b.fringe) {
+		return
+	}
+	if b.fringe[line] == .None {
+		b.fringe[line] = .Modified
+	}
 }

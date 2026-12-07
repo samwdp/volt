@@ -14,6 +14,7 @@ import "core:fmt"
 import "core:strings"
 import "clients:jsonrpc"
 import "libs:buffer"
+import nfs "libs:editor/nerd_font_symbols"
 import "libs:process"
 
 Item_Kind :: enum {
@@ -53,6 +54,15 @@ Subagent :: struct {
 	title:      string,
 	text:       [dynamic]u8,
 	expanded:   bool,
+	// `session.items` length when this child was announced; Output interleaves the region there.
+	at_item:    int,
+	// Foreground snapshot from child `state_update` / parent `subagent_update.state` (running/idle/…).
+	state:      string,
+}
+
+// Fold marker for an ACP Subagent header (chevron right = folded, down = open).
+subagent_fold_glyph :: proc(expanded: bool) -> string {
+	return nfs.COD_CHEVRON_DOWN if expanded else nfs.COD_CHEVRON_RIGHT
 }
 
 Permission_Option :: struct {
@@ -97,6 +107,13 @@ Saved_Session :: struct {
 	updated_at: string,
 }
 
+// Catalog `protocol_version`: Auto prefers 2 then falls back to 1; V1/V2 pin initialize.
+Protocol_Preference :: enum u8 {
+	Auto = 0,
+	V1   = 1,
+	V2   = 2,
+}
+
 Session :: struct {
 	registry:          ^process.Process_Registry,
 	process_id:        process.Owned_Process_Id,
@@ -111,7 +128,15 @@ Session :: struct {
 	state:             State,
 	session_id:        string,
 	cwd:               string,
-	// From initialize: `agentCapabilities.loadSession` and `sessionCapabilities.list`.
+	// Negotiated wire version after initialize (1 or 2); 0 until then.
+	protocol_version:  int,
+	protocol_pref:     Protocol_Preference,
+	tried_v1_fallback: bool,
+	// Launch params kept for Auto→v1 reconnect after a failed v2 initialize.
+	program:           string,
+	args:              [dynamic]string,
+	workspace_tag:     process.Workspace_Tag,
+	// From initialize: load/resume and list support.
 	can_load_session:  bool,
 	can_list_sessions: bool,
 	items:             [dynamic]Item,
@@ -123,6 +148,8 @@ Session :: struct {
 	current_mode:      string,
 	models:            [dynamic]Choice,
 	current_model:     string,
+	// Non-empty when models came from `configOptions` (Claude ACP): switch via set_config_option.
+	model_config_id:   string,
 	commands:          [dynamic]Choice,
 	requests:          [dynamic]Agent_Request,
 	// Latest `session/list` result; `listed_ready` is set once for the editor to open a picker.
@@ -134,7 +161,9 @@ Session :: struct {
 	allocator:         runtime.Allocator,
 }
 
-CLIENT_CAPABILITIES :: `{"fs":{"readTextFile":true,"writeTextFile":true},"terminal":false,"subagents":{}}`
+CLIENT_CAPABILITIES_V1 :: `{"fs":{"readTextFile":true,"writeTextFile":true},"terminal":false,"subagents":{}}`
+CLIENT_CAPABILITIES_V2 :: `{"session":{}}`
+CLIENT_INFO_V2 :: `{"name":"volt","title":"Volt","version":"odin"}`
 
 start :: proc(
 	registry: ^process.Process_Registry,
@@ -142,6 +171,7 @@ start :: proc(
 	args: []string,
 	cwd: string,
 	workspace: process.Workspace_Tag,
+	protocol_pref: Protocol_Preference = .Auto,
 	allocator := context.allocator,
 ) -> (
 	session: Session,
@@ -157,6 +187,9 @@ start :: proc(
 		selected_subagent = -1,
 		allocator         = allocator,
 		cwd               = strings.clone(cwd, allocator),
+		protocol_pref     = protocol_pref,
+		program           = strings.clone(program, allocator),
+		workspace_tag     = workspace,
 	}
 	session.items.allocator = allocator
 	session.subagents.allocator = allocator
@@ -167,14 +200,14 @@ start :: proc(
 	session.models.allocator = allocator
 	session.commands.allocator = allocator
 	session.listed.allocator = allocator
+	session.args.allocator = allocator
+	for arg in args {
+		append(&session.args, strings.clone(arg, allocator))
+	}
 	// ACP over stdio is newline-delimited JSON (no Content-Length headers).
 	jsonrpc.init(&session.rpc, allocator, .Line)
-	params := fmt.tprintf(
-		`{{"protocolVersion":1,"clientCapabilities":%s,"clientInfo":{{"name":"volt","version":"odin"}}}}`,
-		CLIENT_CAPABILITIES,
-	)
-	session.initialize_id = send_request(&session, "initialize", params)
-	if session.initialize_id == 0 {
+	init_version := 1 if protocol_pref == .V1 else 2
+	if !send_initialize(&session, init_version) {
 		destroy(&session)
 		return {}, false
 	}
@@ -191,6 +224,11 @@ destroy :: proc(session: ^Session) {
 	a := session.allocator
 	delete(session.session_id, a)
 	delete(session.cwd, a)
+	delete(session.program, a)
+	for arg in session.args {
+		delete(arg, a)
+	}
+	delete(session.args)
 	for &item in session.items {
 		delete_item(session, &item)
 	}
@@ -198,6 +236,7 @@ destroy :: proc(session: ^Session) {
 	for &subagent in session.subagents {
 		delete(subagent.session_id, a)
 		delete(subagent.title, a)
+		delete(subagent.state, a)
 		delete(subagent.text)
 	}
 	delete(session.subagents)
@@ -207,6 +246,7 @@ destroy :: proc(session: ^Session) {
 	clear_choices(session, &session.models)
 	delete(session.models)
 	delete(session.current_model, a)
+	delete(session.model_config_id, a)
 	clear_choices(session, &session.commands)
 	delete(session.commands)
 	clear_listed(session)
@@ -429,7 +469,28 @@ display_text :: proc(session: ^Session, allocator := context.allocator) -> strin
 			fmt.sbprintf(&b, "\n%s [%s]\n", item.title, item.status if len(item.status) > 0 else "pending")
 		case .Plan:
 			strings.write_string(&b, "\nPlan:\n")
-			strings.write_string(&b, text)
+			// Buffer transcript keeps ASCII marks; the Plan pane paints nerd-font icons.
+			start := 0
+			for start <= len(text) {
+				nl := strings.index_byte(text[start:], '\n')
+				line_end := len(text) if nl < 0 else start + nl
+				line := strings.trim_right_space(text[start:line_end])
+				if len(line) > 0 {
+					entry := parse_plan_line(line)
+					mark := "[ ]"
+					switch entry.status {
+					case "completed", "cancelled":
+						mark = "[x]"
+					case "in_progress":
+						mark = "[~]"
+					}
+					fmt.sbprintf(&b, "  %s %s\n", mark, entry.content)
+				}
+				if nl < 0 {
+					break
+				}
+				start = line_end + 1
+			}
 		case .Notice:
 			strings.write_string(&b, "\n[")
 			strings.write_string(&b, text)
@@ -446,7 +507,7 @@ display_text :: proc(session: ^Session, allocator := context.allocator) -> strin
 		strings.write_string(&b, "## ACP Subagent: ")
 		strings.write_string(&b, subagent.title)
 		strings.write_string(&b, " ")
-		strings.write_string(&b, "[-]" if subagent.expanded else "[+]")
+		strings.write_string(&b, subagent_fold_glyph(subagent.expanded))
 		if subagent.expanded && len(subagent.text) > 0 {
 			strings.write_byte(&b, '\n')
 			strings.write_string(&b, string(subagent.text[:]))
@@ -519,8 +580,9 @@ list_sessions :: proc(session: ^Session) -> bool {
 	return session.list_id != 0
 }
 
-// Reloads an agent-persisted session into this connection (`session/load`). History arrives as
-// `session/update` while the request is in flight; the transcript is cleared first.
+// Reloads an agent-persisted session into this connection.
+// v1: `session/load`. v2: `session/resume` with `replayFrom: {type:"start"}`.
+// History arrives as `session/update` while the request is in flight; the transcript is cleared first.
 load_session :: proc(session: ^Session, target_id: string) -> bool {
 	if session == nil || !session.connected || len(target_id) == 0 {
 		return false
@@ -539,8 +601,14 @@ load_session :: proc(session: ^Session, target_id: string) -> bool {
 	jsonrpc.write_quoted(&b, target_id)
 	strings.write_string(&b, `,"cwd":`)
 	jsonrpc.write_quoted(&b, session.cwd)
-	strings.write_string(&b, `,"mcpServers":[]}`)
-	session.load_id = send_request(session, "session/load", strings.to_string(b))
+	strings.write_string(&b, `,"mcpServers":[]`)
+	method := "session/load"
+	if session.protocol_version >= 2 {
+		method = "session/resume"
+		strings.write_string(&b, `,"replayFrom":{"type":"start"}`)
+	}
+	strings.write_byte(&b, '}')
+	session.load_id = send_request(session, method, strings.to_string(b))
 	if session.load_id == 0 {
 		return false
 	}
@@ -568,18 +636,37 @@ set_mode :: proc(session: ^Session, mode_id: string) -> bool {
 }
 
 // Asks the agent to switch to model `model_id` (an id from `models`).
+// Claude ACP (and current ACP) advertise models via `configOptions`; those use
+// `session/set_config_option`. Legacy agents still use `session/set_model`.
 set_model :: proc(session: ^Session, model_id: string) -> bool {
 	if session == nil || !session.connected || find_choice(session.models[:], model_id) < 0 {
 		return false
 	}
 	b := strings.builder_make(context.temp_allocator)
-	strings.write_string(&b, `{"sessionId":`)
-	jsonrpc.write_quoted(&b, session.session_id)
-	strings.write_string(&b, `,"modelId":`)
-	jsonrpc.write_quoted(&b, model_id)
-	strings.write_string(&b, `}`)
-	if send_request(session, "session/set_model", strings.to_string(b)) == 0 {
-		return false
+	if len(session.model_config_id) > 0 {
+		strings.write_string(&b, `{"sessionId":`)
+		jsonrpc.write_quoted(&b, session.session_id)
+		strings.write_string(&b, `,"configId":`)
+		jsonrpc.write_quoted(&b, session.model_config_id)
+		// v2 requires a type discriminator on the value payload (`type:"id"` for select values).
+		if session.protocol_version >= 2 {
+			strings.write_string(&b, `,"type":"id"`)
+		}
+		strings.write_string(&b, `,"value":`)
+		jsonrpc.write_quoted(&b, model_id)
+		strings.write_byte(&b, '}')
+		if send_request(session, "session/set_config_option", strings.to_string(b)) == 0 {
+			return false
+		}
+	} else {
+		strings.write_string(&b, `{"sessionId":`)
+		jsonrpc.write_quoted(&b, session.session_id)
+		strings.write_string(&b, `,"modelId":`)
+		jsonrpc.write_quoted(&b, model_id)
+		strings.write_string(&b, `}`)
+		if send_request(session, "session/set_model", strings.to_string(b)) == 0 {
+			return false
+		}
 	}
 	replace_string(session, &session.current_model, model_id)
 	session.changed = true
@@ -636,6 +723,7 @@ clear_transcript :: proc(session: ^Session) {
 	for &subagent in session.subagents {
 		delete(subagent.session_id, a)
 		delete(subagent.title, a)
+		delete(subagent.state, a)
 		delete(subagent.text)
 	}
 	clear(&session.subagents)
@@ -730,16 +818,72 @@ match_keys :: proc(keys: []string) -> []json.Match_Key_Variant {
 	return args
 }
 
-// Reads modes, models and the current picks out of a `session/new` result.
+// Reads modes, models and the current picks out of a `session/new` / `session/load` result.
 @(private)
 read_session_options :: proc(session: ^Session, value: json.Value) {
 	read_choices(session, &session.modes, value, "id", "result", "modes", "availableModes")
 	read_choices(session, &session.models, value, "modelId", "result", "models", "availableModels")
+	replace_string(session, &session.model_config_id, "")
 	if mode := json_string(value, "result", "modes", "currentModeId"); len(mode) > 0 {
 		replace_string(session, &session.current_mode, mode)
 	}
 	if model := json_string(value, "result", "models", "currentModelId"); len(model) > 0 {
 		replace_string(session, &session.current_model, model)
+	}
+	// Modern agents (Claude ACP) put the model picker in configOptions, not models.*.
+	read_config_option_models(session, value, "result", "configOptions")
+}
+
+// Fills `session.models` from a `configOptions` select with category/id "model".
+@(private)
+read_config_option_models :: proc(session: ^Session, value: json.Value, path: ..string) {
+	matched, err := json.match(value, ..match_keys(path))
+	if err != nil {
+		return
+	}
+	arr, ok := matched.(json.Array)
+	if !ok {
+		return
+	}
+	for option in arr {
+		category := json_string(option, "category")
+		id := json_string(option, "id")
+		type := json_string(option, "type")
+		if type != "select" {
+			continue
+		}
+		if category != "model" && id != "model" {
+			continue
+		}
+		entries, entries_ok := json.match(option, "options")
+		if entries_ok != nil {
+			continue
+		}
+		opts, is_arr := entries.(json.Array)
+		if !is_arr {
+			continue
+		}
+		clear_choices(session, &session.models)
+		for entry in opts {
+			value_id := json_string(entry, "value")
+			if len(value_id) == 0 {
+				continue
+			}
+			append(
+				&session.models,
+				Choice {
+					id = strings.clone(value_id, session.allocator),
+					name = strings.clone(json_string(entry, "name"), session.allocator),
+					description = strings.clone(json_string(entry, "description"), session.allocator),
+				},
+			)
+		}
+		config_id := id if len(id) > 0 else "model"
+		replace_string(session, &session.model_config_id, config_id)
+		if current := json_string(option, "currentValue"); len(current) > 0 {
+			replace_string(session, &session.current_model, current)
+		}
+		return
 	}
 }
 
@@ -905,12 +1049,24 @@ handle_body :: proc(session: ^Session, body: string) {
 			handle_agent_request(session, method, id_to_json(id), value)
 		} else if method == "session/update" {
 			handle_update(session, value)
+		} else {
+			// Cursor (and other agents) also fire extension notifications with no id.
+			handle_agent_notification(session, method, value)
 		}
 		return
 	}
 	id := json_int(value, "id")
 	if _, failed := root["error"]; failed {
 		push_message(session, fmt.tprintf("acp: %s", json_string(value, "error", "message")))
+		if id == session.initialize_id {
+			if try_v1_fallback(session) {
+				return
+			}
+			session.initialize_id = 0
+			session.state = .Failed
+			session.changed = true
+			return
+		}
 		if id == session.list_id {
 			session.list_id = 0
 		}
@@ -924,15 +1080,7 @@ handle_body :: proc(session: ^Session, body: string) {
 	switch {
 	case id == 0:
 	case id == session.initialize_id:
-		session.can_load_session = json_bool(value, "result", "agentCapabilities", "loadSession")
-		// `sessionCapabilities.list` may be `{}` or an object; presence means list is supported.
-		_, list_err := json.match(value, "result", "agentCapabilities", "sessionCapabilities", "list")
-		session.can_list_sessions = list_err == nil
-		b := strings.builder_make(context.temp_allocator)
-		strings.write_string(&b, `{"cwd":`)
-		jsonrpc.write_quoted(&b, session.cwd)
-		strings.write_string(&b, `,"mcpServers":[]}`)
-		session.new_session_id = send_request(session, "session/new", strings.to_string(b))
+		handle_initialize_result(session, value)
 	case id == session.new_session_id:
 		session_id := json_string(value, "result", "sessionId")
 		if len(session_id) > 0 {
@@ -951,15 +1099,23 @@ handle_body :: proc(session: ^Session, body: string) {
 		session.changed = true
 	case id == session.load_id:
 		session.load_id = 0
-		session.state = .Ready
+		// v2 resume stays Working until state_update idle (and replay_complete for history).
+		if session.protocol_version < 2 {
+			session.state = .Ready
+		}
 		read_session_options(session, value)
 		if session.permission.active {
 			clear_permission(session)
 		}
 		session.changed = true
 	case id == session.prompt_id:
-		session.state = .Ready
 		session.prompt_id = 0
+		if session.protocol_version >= 2 {
+			// v2: prompt result is an ack; Ready/Working come from state_update.
+			session.changed = true
+			return
+		}
+		session.state = .Ready
 		if reason := json_string(value, "result", "stopReason"); len(reason) > 0 && reason != "end_turn" {
 			item := push_item(session, .Notice)
 			append(&item.text, ..transmute([]u8)fmt.tprintf("stopped: %s", reason))
@@ -969,6 +1125,112 @@ handle_body :: proc(session: ^Session, body: string) {
 		}
 		session.changed = true
 	}
+}
+
+@(private)
+send_initialize :: proc(session: ^Session, version: int) -> bool {
+	params: string
+	if version >= 2 {
+		params = fmt.tprintf(
+			`{{"protocolVersion":2,"capabilities":%s,"info":%s}}`,
+			CLIENT_CAPABILITIES_V2,
+			CLIENT_INFO_V2,
+		)
+	} else {
+		params = fmt.tprintf(
+			`{{"protocolVersion":1,"clientCapabilities":%s,"clientInfo":{{"name":"volt","version":"odin"}}}}`,
+			CLIENT_CAPABILITIES_V1,
+		)
+	}
+	session.initialize_id = send_request(session, "initialize", params)
+	return session.initialize_id != 0
+}
+
+@(private)
+try_v1_fallback :: proc(session: ^Session) -> bool {
+	if session.protocol_pref != .Auto || session.tried_v1_fallback {
+		return false
+	}
+	session.tried_v1_fallback = true
+	push_message(session, "acp: v2 initialize failed; reconnecting with protocolVersion 1")
+	if session.registry != nil && session.process_id != 0 {
+		process.terminate(session.registry, session.process_id)
+		session.process_id = 0
+	}
+	jsonrpc.destroy(&session.rpc)
+	jsonrpc.init(&session.rpc, session.allocator, .Line)
+	session.next_id = 0
+	session.initialize_id = 0
+	process_id, ok := process.launch(
+		session.registry,
+		{
+			program = session.program,
+			args = session.args[:],
+			workspace = session.workspace_tag,
+			cwd = session.cwd,
+		},
+	)
+	if !ok {
+		session.state = .Failed
+		session.changed = true
+		return true
+	}
+	session.process_id = process_id
+	if !send_initialize(session, 1) {
+		session.state = .Failed
+		session.changed = true
+	}
+	return true
+}
+
+@(private)
+handle_initialize_result :: proc(session: ^Session, value: json.Value) {
+	negotiated := json_int(value, "result", "protocolVersion")
+	if negotiated == 0 {
+		negotiated = 1
+	}
+	switch session.protocol_pref {
+	case .V2:
+		if negotiated != 2 {
+			push_message(session, fmt.tprintf("acp: agent negotiated protocolVersion %d; catalog pinned 2", negotiated))
+			session.state = .Failed
+			session.changed = true
+			return
+		}
+	case .V1:
+		if negotiated != 1 {
+			push_message(session, fmt.tprintf("acp: agent negotiated protocolVersion %d; catalog pinned 1", negotiated))
+			session.state = .Failed
+			session.changed = true
+			return
+		}
+	case .Auto:
+	}
+	session.protocol_version = negotiated
+	if negotiated >= 2 {
+		// v2: baseline `capabilities.session` covers resume + list.
+		_, sess_err := json.match(value, "result", "capabilities", "session")
+		session.can_load_session = sess_err == nil
+		session.can_list_sessions = sess_err == nil
+	} else {
+		session.can_load_session = json_bool(value, "result", "agentCapabilities", "loadSession")
+		_, list_err := json.match(value, "result", "agentCapabilities", "sessionCapabilities", "list")
+		session.can_list_sessions = list_err == nil
+		// Peer claimed v1 but omitted agentCapabilities (v2-shaped body): Auto reconnects with v1 init.
+		if session.protocol_pref == .Auto && !session.tried_v1_fallback {
+			_, caps_err := json.match(value, "result", "agentCapabilities")
+			if caps_err != nil {
+				if try_v1_fallback(session) {
+					return
+				}
+			}
+		}
+	}
+	b := strings.builder_make(context.temp_allocator)
+	strings.write_string(&b, `{"cwd":`)
+	jsonrpc.write_quoted(&b, session.cwd)
+	strings.write_string(&b, `,"mcpServers":[]}`)
+	session.new_session_id = send_request(session, "session/new", strings.to_string(b))
 }
 
 @(private)
@@ -1013,9 +1275,55 @@ handle_agent_request :: proc(session: ^Session, method, id_json: string, value: 
 				content = strings.clone(json_string(value, "params", "content"), a),
 			},
 		)
+	case "cursor/update_todos", "_cursor/update_todos":
+		handle_cursor_update_todos(session, value, id_json)
+	case "ext_method":
+		// ACP wraps vendor methods: params.method + params.params.
+		inner := json_string(value, "params", "method")
+		if inner == "cursor/update_todos" || inner == "_cursor/update_todos" {
+			handle_cursor_update_todos_nested(session, value, id_json)
+		} else {
+			respond(session, id_json, "null")
+		}
+	case "cursor/create_plan", "_cursor/create_plan":
+		// Apply todos into the Plan pane and accept so Cursor keeps streaming updates.
+		// (Picker UX can replace this auto-accept later.)
+		apply_cursor_plan_request(session, value)
+		respond(session, id_json, `{"outcome":{"outcome":"accepted"}}`)
+	case "cursor/task", "_cursor/task", "cursor/generate_image", "_cursor/generate_image", "cursor/ask_question", "_cursor/ask_question":
+		// Unblock the agent; richer UX lands separately.
+		respond(session, id_json, cursor_extension_ack(method))
 	case:
 		respond_error(session, id_json, -32601, fmt.tprintf("method not found: %s", method))
 	}
+}
+
+@(private)
+handle_agent_notification :: proc(session: ^Session, method: string, value: json.Value) {
+	switch method {
+	case "cursor/update_todos", "_cursor/update_todos":
+		handle_cursor_update_todos(session, value, "")
+	case "ext_notification":
+		inner := json_string(value, "params", "method")
+		if inner == "cursor/update_todos" || inner == "_cursor/update_todos" {
+			handle_cursor_update_todos_nested(session, value, "")
+		}
+	case "cursor/task", "_cursor/task", "cursor/generate_image", "_cursor/generate_image":
+		// Fire-and-forget: nothing to paint yet beyond ignoring.
+	}
+}
+
+@(private)
+cursor_extension_ack :: proc(method: string) -> string {
+	switch method {
+	case "cursor/generate_image", "_cursor/generate_image":
+		return `{"outcome":{"outcome":"generated"}}`
+	case "cursor/task", "_cursor/task":
+		return `{"outcome":{"outcome":"completed"}}`
+	case "cursor/ask_question", "_cursor/ask_question":
+		return `{"outcome":{"outcome":"cancelled"}}`
+	}
+	return `{"outcome":{"outcome":"accepted"}}`
 }
 
 @(private)
@@ -1034,9 +1342,19 @@ handle_update :: proc(session: ^Session, value: json.Value) {
 			item := tail_item(session, kind)
 			append(&item.text, ..transmute([]u8)text)
 		} else if child := find_subagent(session, event_session); child != nil {
-			append(&child.text, ..transmute([]u8)text)
+			append_subagent_text(child, text)
 		}
+	case "session_message", "session_message_chunk":
+		// Claude ACP reports delegated tasks / child replies as session-directed messages.
+		apply_session_message(session, value, update_kind == "session_message_chunk")
 	case "tool_call", "tool_call_update":
+		if !is_root {
+			// Child tool traffic stays inside the fold, not the parent stream.
+			if child := find_subagent(session, event_session); child != nil {
+				append_subagent_tool_update(child, value, update_kind == "tool_call")
+			}
+			break
+		}
 		id := json_string(value, "params", "update", "toolCallId")
 		item := find_tool(session, id)
 		if item == nil {
@@ -1062,43 +1380,488 @@ handle_update :: proc(session: ^Session, value: json.Value) {
 		}
 	case "available_commands_update":
 		read_choices(session, &session.commands, value, "name", "params", "update", "availableCommands")
-	case "plan":
-		item := tail_item(session, .Plan)
+	case "config_option_update":
+		// Full configOptions array replacement (Claude ACP model list refresh).
+		read_config_option_models(session, value, "params", "update", "configOptions")
+	case "plan", "plan_update":
+		item := plan_item(session)
 		clear(&item.text)
-		if entries, err := json.match(value, "params", "update", "entries"); err == nil {
+		// v1 `plan` uses update.entries; v2 `plan_update` uses update.plan.entries.
+		entries, err := json.match(value, "params", "update", "entries")
+		if err != nil {
+			entries, err = json.match(value, "params", "update", "plan", "entries")
+		}
+		if err == nil {
 			if arr, ok := entries.(json.Array); ok {
+				// id\tstatus\tcontent per line; Plan pane formats icons (and a live spinner) at paint.
 				for entry in arr {
-					mark := "[ ]"
-					switch json_string(entry, "status") {
-					case "completed":
-						mark = "[x]"
-					case "in_progress":
-						mark = "[~]"
-					}
-					line := fmt.tprintf("  %s %s\n", mark, json_string(entry, "content"))
-					append(&item.text, ..transmute([]u8)line)
+					append_plan_entry(
+						item,
+						json_string(entry, "id"),
+						normalize_plan_status(json_string(entry, "status")),
+						json_string(entry, "content"),
+					)
 				}
 			}
 		}
+	case "state_update":
+		if is_root {
+			apply_state_update(session, value)
+		} else if child := find_subagent(session, event_session); child != nil {
+			apply_subagent_state(session, child, json_string(value, "params", "update", "state"))
+		}
+	case "replay_complete":
+		// End of session/resume history replay; Ready follows from state_update idle, but
+		// clear Working if the agent already acked resume without a further state_update.
+		if session.load_id == 0 && session.state == .Working && session.prompt_id == 0 {
+			session.state = .Ready
+			session.changed = true
+		}
 	case "subagent_update":
-		child_id := json_string(value, "params", "update", "sessionId")
-		if len(child_id) == 0 || find_subagent(session, child_id) != nil {
-			return
-		}
-		title := json_string(value, "params", "update", "title")
-		if len(title) == 0 {
-			title = child_id
-		}
-		subagent := Subagent {
-			session_id = strings.clone(child_id, session.allocator),
-			title      = strings.clone(title, session.allocator),
-		}
-		subagent.text.allocator = session.allocator
-		append(&session.subagents, subagent)
+		apply_subagent_update(session, value)
 	case:
 		return
 	}
 	session.changed = true
+}
+
+// v2 foreground snapshot: running/requires_action → Working; idle → Ready (+ optional stop notice).
+@(private)
+apply_state_update :: proc(session: ^Session, value: json.Value) {
+	state := json_string(value, "params", "update", "state")
+	switch state {
+	case "running", "requires_action", "unknown":
+		session.state = .Working
+	case "idle":
+		session.state = .Ready
+		if reason := json_string(value, "params", "update", "stopReason"); len(reason) > 0 && reason != "end_turn" {
+			item := push_item(session, .Notice)
+			append(&item.text, ..transmute([]u8)fmt.tprintf("stopped: %s", reason))
+		}
+		if session.permission.active {
+			clear_permission(session)
+		}
+	}
+}
+
+// First `subagent_update` announces a child; later ones patch title/state without moving ownership.
+@(private)
+apply_subagent_update :: proc(session: ^Session, value: json.Value) {
+	child_id := json_string(value, "params", "update", "sessionId")
+	if len(child_id) == 0 {
+		return
+	}
+	title := json_string(value, "params", "update", "title")
+	state := json_string(value, "params", "update", "state", "state")
+	if child := find_subagent(session, child_id); child != nil {
+		if len(title) > 0 {
+			replace_string(session, &child.title, title)
+		}
+		if len(state) > 0 {
+			apply_subagent_state(session, child, state)
+		}
+		return
+	}
+	if len(title) == 0 {
+		title = child_id
+	}
+	subagent := Subagent {
+		session_id = strings.clone(child_id, session.allocator),
+		title      = strings.clone(title, session.allocator),
+		at_item    = len(session.items),
+		expanded   = state == "running" || state == "requires_action",
+	}
+	subagent.text.allocator = session.allocator
+	if len(state) > 0 {
+		subagent.state = strings.clone(state, session.allocator)
+	}
+	append(&session.subagents, subagent)
+}
+
+@(private)
+apply_subagent_state :: proc(session: ^Session, child: ^Subagent, state: string) {
+	if child == nil || len(state) == 0 {
+		return
+	}
+	replace_string(session, &child.state, state)
+	// Idle ends this bout of work (association stays); collapse so the parent stream stays readable.
+	if state == "idle" {
+		child.expanded = false
+	} else if state == "running" || state == "requires_action" {
+		child.expanded = true
+	}
+}
+
+// Parent/child session-directed messages (Claude Task tool). Chunks append; a content array upsert
+// appends joined text when present (metadata-only upserts are ignored).
+@(private)
+apply_session_message :: proc(session: ^Session, value: json.Value, is_chunk: bool) {
+	text: string
+	if is_chunk {
+		text = json_string(value, "params", "update", "content", "text")
+	} else {
+		content, err := json.match(value, "params", "update", "content")
+		if err != nil {
+			return
+		}
+		arr, ok := content.(json.Array)
+		if !ok {
+			return
+		}
+		text = join_content_block_text(arr, context.temp_allocator)
+	}
+	if len(text) == 0 {
+		return
+	}
+	event_session := json_string(value, "params", "sessionId")
+	if event_session == session.session_id {
+		recipient := json_string(value, "params", "update", "recipientSessionId")
+		item := push_item(session, .Notice)
+		if len(recipient) > 0 {
+			if child := find_subagent(session, recipient); child != nil {
+				append(&item.text, ..transmute([]u8)fmt.tprintf("→ %s: %s", child.title, text))
+				return
+			}
+			append(&item.text, ..transmute([]u8)fmt.tprintf("→ %s: %s", recipient, text))
+			return
+		}
+		append(&item.text, ..transmute([]u8)text)
+		return
+	}
+	if child := find_subagent(session, event_session); child != nil {
+		append_subagent_text(child, text)
+	}
+}
+
+@(private)
+join_content_block_text :: proc(arr: json.Array, allocator := context.temp_allocator) -> string {
+	b: strings.Builder
+	strings.builder_init(&b, allocator)
+	for entry in arr {
+		piece := json_string(entry, "text")
+		if len(piece) == 0 {
+			continue
+		}
+		if strings.builder_len(b) > 0 {
+			strings.write_byte(&b, '\n')
+		}
+		strings.write_string(&b, piece)
+	}
+	return strings.to_string(b)
+}
+
+@(private)
+append_subagent_text :: proc(child: ^Subagent, text: string) {
+	if child == nil || len(text) == 0 {
+		return
+	}
+	if len(child.text) > 0 && child.text[len(child.text) - 1] != '\n' {
+		append(&child.text, '\n')
+	}
+	append(&child.text, ..transmute([]u8)text)
+}
+
+// Compact tool lines inside a child fold (title on create; content text on later updates).
+@(private)
+append_subagent_tool_update :: proc(child: ^Subagent, value: json.Value, is_new: bool) {
+	if child == nil {
+		return
+	}
+	if is_new {
+		title := json_string(value, "params", "update", "title")
+		if len(title) == 0 {
+			title = "tool"
+		}
+		status := json_string(value, "params", "update", "status")
+		line := title
+		if len(status) > 0 {
+			line = fmt.tprintf("%s (%s)", title, status)
+		}
+		if len(child.text) > 0 {
+			append(&child.text, '\n')
+		}
+		append(&child.text, ..transmute([]u8)line)
+	}
+	content, err := json.match(value, "params", "update", "content")
+	if err != nil {
+		return
+	}
+	arr, ok := content.(json.Array)
+	if !ok {
+		return
+	}
+	for entry in arr {
+		piece: string
+		switch json_string(entry, "type") {
+		case "content":
+			piece = json_string(entry, "content", "text")
+		case "":
+			piece = json_string(entry, "text")
+		}
+		if len(piece) == 0 {
+			continue
+		}
+		piece = buffer.normalize_newlines(strings.trim_right_space(piece), context.temp_allocator)
+		if len(piece) == 0 {
+			continue
+		}
+		if len(child.text) > 0 {
+			append(&child.text, '\n')
+		}
+		append(&child.text, ..transmute([]u8)piece)
+	}
+}
+
+// Plan rows are stored as `id\tstatus\tcontent\n` so cursor/update_todos can merge by id.
+@(private)
+Plan_Entry :: struct {
+	id, status, content: string,
+}
+
+@(private)
+plan_item :: proc(session: ^Session) -> ^Item {
+	for &item in session.items {
+		if item.kind == .Plan {
+			return &item
+		}
+	}
+	return push_item(session, .Plan)
+}
+
+@(private)
+normalize_plan_status :: proc(status: string) -> string {
+	switch status {
+	case "in_progress", "completed", "cancelled":
+		return status
+	case "pending", "":
+		return "pending"
+	}
+	return status
+}
+
+@(private)
+append_plan_entry :: proc(item: ^Item, id, status, content: string) {
+	line := fmt.tprintf("%s\t%s\t%s\n", id, status, content)
+	append(&item.text, ..transmute([]u8)line)
+}
+
+@(private)
+parse_plan_line :: proc(line: string) -> Plan_Entry {
+	entry := Plan_Entry {
+		status  = "pending",
+		content = line,
+	}
+	first := strings.index_byte(line, '\t')
+	if first < 0 {
+		return entry
+	}
+	second := strings.index_byte(line[first + 1:], '\t')
+	if second < 0 {
+		// Legacy `status\tcontent` from the first icon patch.
+		entry.status = normalize_plan_status(line[:first])
+		entry.content = line[first + 1:]
+		return entry
+	}
+	second += first + 1
+	entry.id = line[:first]
+	entry.status = normalize_plan_status(line[first + 1:second])
+	entry.content = line[second + 1:]
+	return entry
+}
+
+@(private)
+read_plan_entries :: proc(item: ^Item, allocator := context.temp_allocator) -> [dynamic]Plan_Entry {
+	out := make([dynamic]Plan_Entry, allocator)
+	body := string(item.text[:])
+	start := 0
+	for start <= len(body) {
+		nl := strings.index_byte(body[start:], '\n')
+		line_end := len(body) if nl < 0 else start + nl
+		line := strings.trim_right_space(body[start:line_end])
+		if len(line) > 0 {
+			append(&out, parse_plan_line(line))
+		}
+		if nl < 0 {
+			break
+		}
+		start = line_end + 1
+	}
+	return out
+}
+
+@(private)
+write_plan_entries :: proc(item: ^Item, entries: []Plan_Entry) {
+	clear(&item.text)
+	for entry in entries {
+		append_plan_entry(item, entry.id, entry.status, entry.content)
+	}
+}
+
+@(private)
+todo_id_of :: proc(todo: json.Value) -> string {
+	id := json_string(todo, "id")
+	if len(id) == 0 {
+		id = json_string(todo, "cursorTodoId")
+	}
+	return id
+}
+
+@(private)
+cursor_todos_array :: proc(value: json.Value, keys: ..string) -> (json.Array, bool) {
+	args := match_keys(keys)
+	matched, err := json.match(value, ..args)
+	if err != nil {
+		return nil, false
+	}
+	arr, ok := matched.(json.Array)
+	return arr, ok
+}
+
+@(private)
+handle_cursor_update_todos :: proc(session: ^Session, value: json.Value, id_json: string) {
+	apply_cursor_todos(session, value, "params")
+	if len(id_json) > 0 {
+		respond(session, id_json, cursor_todos_accepted_json(session))
+	}
+}
+
+@(private)
+handle_cursor_update_todos_nested :: proc(session: ^Session, value: json.Value, id_json: string) {
+	// ext_method / ext_notification: todos live under params.params.
+	apply_cursor_todos(session, value, "params", "params")
+	if len(id_json) > 0 {
+		respond(session, id_json, cursor_todos_accepted_json(session))
+	}
+}
+
+@(private)
+apply_cursor_todos :: proc(session: ^Session, value: json.Value, keys: ..string) {
+	todos_keys := make([]string, len(keys) + 1, context.temp_allocator)
+	copy(todos_keys, keys)
+	todos_keys[len(keys)] = "todos"
+	arr, ok := cursor_todos_array(value, ..todos_keys)
+	if !ok {
+		if len(keys) > 0 {
+			// Missing merge/todos still answers so Cursor does not hang.
+			session.changed = true
+		}
+		return
+	}
+	merge_keys := make([]string, len(keys) + 1, context.temp_allocator)
+	copy(merge_keys, keys)
+	merge_keys[len(keys)] = "merge"
+	// Missing merge replaces the whole plan (Cursor / Volt docs).
+	merge := false
+	merge_args := match_keys(merge_keys)
+	if _, err := json.match(value, ..merge_args); err == nil {
+		merge = json_bool(value, ..merge_keys)
+	}
+	item := plan_item(session)
+	entries := read_plan_entries(item)
+	if !merge {
+		clear(&entries)
+	}
+	for todo in arr {
+		id := todo_id_of(todo)
+		status := normalize_plan_status(json_string(todo, "status"))
+		content := json_string(todo, "content")
+		replaced := false
+		if len(id) > 0 {
+			for &entry in entries {
+				if entry.id == id {
+					entry.status = status
+					if len(content) > 0 {
+						entry.content = content
+					}
+					replaced = true
+					break
+				}
+			}
+		}
+		if !replaced {
+			append(&entries, Plan_Entry{id = id, status = status, content = content})
+		}
+	}
+	write_plan_entries(item, entries[:])
+	session.changed = true
+}
+
+@(private)
+apply_cursor_plan_request :: proc(session: ^Session, value: json.Value) {
+	item := plan_item(session)
+	clear(&item.text)
+	if todos, ok := cursor_todos_array(value, "params", "todos"); ok {
+		for todo in todos {
+			append_plan_entry(
+				item,
+				todo_id_of(todo),
+				normalize_plan_status(json_string(todo, "status")),
+				json_string(todo, "content"),
+			)
+		}
+	}
+	if phases, err := json.match(value, "params", "phases"); err == nil {
+		if arr, ok := phases.(json.Array); ok {
+			for phase in arr {
+				name := json_string(phase, "name")
+				phase_todos, has_todos := cursor_todos_array(phase, "todos")
+				if !has_todos {
+					continue
+				}
+				for todo in phase_todos {
+					content := json_string(todo, "content")
+					if len(name) > 0 {
+						content = fmt.tprintf("%s: %s", name, content)
+					}
+					append_plan_entry(
+						item,
+						todo_id_of(todo),
+						normalize_plan_status(json_string(todo, "status")),
+						content,
+					)
+				}
+			}
+		}
+	}
+	// System notice in Output from name / overview / plan markdown.
+	parts: [dynamic]string
+	parts.allocator = context.temp_allocator
+	if name := json_string(value, "params", "name"); len(name) > 0 {
+		append(&parts, name)
+	}
+	if overview := json_string(value, "params", "overview"); len(overview) > 0 {
+		append(&parts, overview)
+	}
+	if plan := json_string(value, "params", "plan"); len(plan) > 0 {
+		append(&parts, plan)
+	}
+	if len(parts) > 0 {
+		notice := push_item(session, .Notice)
+		append(&notice.text, ..transmute([]u8)strings.join(parts[:], "\n\n", context.temp_allocator))
+	}
+	session.changed = true
+}
+
+@(private)
+cursor_todos_accepted_json :: proc(session: ^Session) -> string {
+	item := plan_item(session)
+	entries := read_plan_entries(item)
+	b := strings.builder_make(context.temp_allocator)
+	strings.write_string(&b, `{"outcome":{"outcome":"accepted","todos":[`)
+	for entry, i in entries {
+		if i > 0 {
+			strings.write_byte(&b, ',')
+		}
+		strings.write_string(&b, `{"id":`)
+		jsonrpc.write_quoted(&b, entry.id)
+		strings.write_string(&b, `,"content":`)
+		jsonrpc.write_quoted(&b, entry.content)
+		strings.write_string(&b, `,"status":`)
+		jsonrpc.write_quoted(&b, entry.status)
+		strings.write_byte(&b, '}')
+	}
+	strings.write_string(&b, `]}}`)
+	return strings.to_string(b)
 }
 
 @(private)

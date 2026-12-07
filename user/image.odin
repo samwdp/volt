@@ -17,7 +17,7 @@ image_key_bindings := [?]sdk.Key_Binding {
 	kb("image.zoom-in", .Workspace, .Any, kc('=', MOD_CTRL)),
 	kb("image.zoom-out", .Workspace, .Any, kc('-', MOD_CTRL)),
 	kb("image.zoom-reset", .Workspace, .Any, kc('0', MOD_CTRL)),
-	// Shared with calculator.evaluate; handlers dispatch by Buffer kind.
+	// calculator.evaluate shadows this inside calculator Buffers (Plugin_Buffer scope).
 	kb("image.toggle-mode", .Workspace, .Any, kc('c', MOD_CTRL), kc('c', MOD_CTRL)),
 }
 

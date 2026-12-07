@@ -387,9 +387,13 @@ handle_chord :: proc(e: ^Editor, raw: input.Chord, minor: Minor_Mode) {
 	seq[n] = chord
 	n += 1
 	keys := seq[:n]
+	owner := ""
+	if focused := model.focused_buffer(&e.model); focused != nil {
+		owner = focused.plugin
+	}
 
-	continues := sequence_continues(e.keymap[:], e.vim.mode, minor, keys)
-	exact, exact_found := lookup_sequence(e.keymap[:], e.vim.mode, minor, keys)
+	continues := sequence_continues(e.keymap[:], e.vim.mode, minor, keys, owner)
+	exact, exact_found := lookup_sequence(e.keymap[:], e.vim.mode, minor, keys, owner)
 	if continues {
 		e.vim.pending = seq
 		e.vim.pending_count = n
@@ -403,8 +407,8 @@ handle_chord :: proc(e: ^Editor, raw: input.Chord, minor: Minor_Mode) {
 	clear_pending(e)
 	if !found && had_pending {
 		alone := []input.Chord{chord}
-		alone_continues := sequence_continues(e.keymap[:], e.vim.mode, minor, alone)
-		alone_exact, alone_found := lookup_sequence(e.keymap[:], e.vim.mode, minor, alone)
+		alone_continues := sequence_continues(e.keymap[:], e.vim.mode, minor, alone, owner)
+		alone_exact, alone_found := lookup_sequence(e.keymap[:], e.vim.mode, minor, alone, owner)
 		if alone_continues {
 			e.vim.pending[0] = chord
 			e.vim.pending_count = 1
@@ -980,12 +984,14 @@ apply :: proc(e: ^Editor, b: ^buffer.Buffer, action: Action) {
 		apply_command_action(e, action)
 	case .Autocomplete_Trigger ..= .Db_Tables:
 		apply_overlay_action(e, action)
+	case .Rex_Attach, .Rex_New:
+		apply_command_action(e, action)
 	}
 }
 
 @(private)
 enter_insert :: proc(e: ^Editor, b: ^buffer.Buffer, offset: int) {
-	if terminal_focused(e) {
+	if terminal_focused(e) || rex_terminal_focused(e) {
 		terminal_end_normal(e)
 	}
 	buffer.begin_group(b)

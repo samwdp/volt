@@ -134,6 +134,15 @@ scroll_buffer_view :: proc(e: ^Editor, b: ^model.Buffer, lines: int) -> bool {
 
 // Terminal Normal/Visual: wheel scrolls the history Buffer like any other Buffer.
 terminal_wheel :: proc(e: ^Editor, lines: int) -> bool {
+	if rex := focused_rex_terminal(e); rex != nil {
+		if !rex.grid.normal {
+			return false
+		}
+		if b := rex_session_buffer(e, rex); b != nil {
+			return scroll_buffer_view(e, b, lines)
+		}
+		return false
+	}
 	term := focused_terminal(e)
 	if term == nil || !term.grid.normal {
 		return false

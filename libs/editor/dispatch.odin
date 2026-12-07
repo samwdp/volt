@@ -25,7 +25,7 @@ run_command :: proc(e: ^Editor, name: string) -> bool {
 	}
 	e.last_command = cmd.name
 	for action in cmd.actions {
-		run_action(e, action)
+		run_action(e, action, cmd.package_name)
 	}
 	if name == "workspace.reload-user-library" && e.reload_user_library != nil {
 		_ = e.reload_user_library(e.reload_user_library_ctx)
@@ -84,8 +84,12 @@ log_message :: proc(e: ^Editor, message: string) {
 }
 
 @(private)
-run_action :: proc(e: ^Editor, action: sdk.Action) {
+run_action :: proc(e: ^Editor, action: sdk.Action, package_name: string) {
 	switch action.kind {
+	case .Native:
+		if action.handler != nil {
+			run_native(e, action.handler, package_name)
+		}
 	case .Log_Message:
 		log_message(e, string(action.target))
 	case .Open_Buffer:

@@ -7,6 +7,7 @@ import "core:unicode/utf8"
 import "libs:editor"
 import "libs:model"
 import "libs:shell"
+import "libs:ui"
 
 // ACP buffer paint: Plan and Output panels of chat bubbles, tool calls with their bodies, ACP
 // Subagents, the Input box and a footer. Every section's rectangle is recorded on the Session
@@ -195,7 +196,7 @@ draw_focused_acp :: proc(a: ^App, focused: ^model.Buffer) {
 		header_bg,
 		border,
 		chat_radius,
-		clip_cols(output_title, title_cols),
+		ui.clip_cols(output_title, title_cols),
 		fg,
 		accent if section == .Output else border,
 	)
@@ -226,7 +227,7 @@ draw_focused_acp :: proc(a: ^App, focused: ^model.Buffer) {
 		header_bg,
 		border,
 		input_radius,
-		clip_cols(acp_input_title(&session.client), title_cols),
+		ui.clip_cols(acp_input_title(&session.client), title_cols),
 		fg,
 		accent if section == .Input else border,
 	)
@@ -282,7 +283,7 @@ draw_focused_acp :: proc(a: ^App, focused: ^model.Buffer) {
 		&a.shell,
 		footer_x,
 		footer_y + 4,
-		clip_cols(acp_footer_text(a, session), footer_cols),
+		ui.clip_cols(acp_footer_text(a, session), footer_cols),
 		footer_color,
 	)
 }

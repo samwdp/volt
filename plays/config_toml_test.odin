@@ -19,8 +19,19 @@ play_config_toml_warnings :: proc(t: ^testing.T) {
 	testing.expectf(t, len(shipped.warnings) == 0, "shipped config warnings: %v", shipped.warnings)
 	testing.expect(t, len(shipped.langs) > 10, "langs parsed")
 	testing.expect(t, len(shipped.acp_clients) >= 4, "acp.clients parsed")
-	testing.expect_value(t, shipped.acp_clients[0].id, "agent")
-	testing.expect_value(t, shipped.acp_clients[0].program, "agent")
+	grok_idx := -1
+	for c, i in shipped.acp_clients {
+		if c.id == "grok" {
+			grok_idx = i
+			break
+		}
+	}
+	testing.expect(t, grok_idx >= 0, "grok client in shipped catalog")
+	if grok_idx >= 0 {
+		testing.expect_value(t, shipped.acp_clients[grok_idx].program, "grok")
+		testing.expect_value(t, shipped.acp_clients[grok_idx].protocol_version, 0)
+	}
+	testing.expect_value(t, shipped.acp_clients[0].id, "grok")
 
 	opts := settings.DEFAULT_OPTIONS
 	opts.font = strings.clone("x")
@@ -72,14 +83,21 @@ id = "demo"
 command = "demo-acp"
 args = ["--stdio"]
 logo = "acp/demo.svg"
+protocol_version = 2
+[[acp.clients]]
+id = "auto-agent"
+command = "auto-acp"
+protocol_version = "auto"
 [[acp.clients]]
 id = "skip-me"
 `)
-	testing.expect_value(t, len(acp.acp_clients), 1)
+	testing.expect_value(t, len(acp.acp_clients), 2)
 	testing.expect_value(t, acp.acp_clients[0].id, "demo")
 	testing.expect_value(t, acp.acp_clients[0].program, "demo-acp")
 	testing.expect_value(t, len(acp.acp_clients[0].args), 1)
 	testing.expect_value(t, acp.acp_clients[0].args[0], "--stdio")
+	testing.expect_value(t, acp.acp_clients[0].protocol_version, 2)
+	testing.expect_value(t, acp.acp_clients[1].protocol_version, 0)
 	testing.expect(t, len(acp.warnings) == 1, "skip incomplete client")
 	testing.expectf(t, strings.contains(acp.warnings[0], "needs id and command"), "skip warning: %v", acp.warnings)
 

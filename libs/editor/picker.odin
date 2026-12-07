@@ -75,6 +75,8 @@ Picker_Source :: enum {
 	Git_Refs,
 	// `/` and `?`: lines of the target Buffer matching the query; selecting jumps to the match.
 	Buffer_Search,
+	// Rex terminal blocks in this Workspace's Rex session only.
+	Rex_Blocks,
 }
 
 // Sentinel `index` for the "+ Create New" row in workspace.switch / workspace.new.
@@ -171,6 +173,7 @@ open_picker :: proc(e: ^Editor, source: Picker_Source) -> bool {
 			   b.kind == .Pdf ||
 			   b.kind == .Browser ||
 			   b.kind == .Terminal ||
+			   b.kind == .Rex ||
 			   b.kind == .Acp {
 				append(&e.picker.items, make_buffer_picker_row(e, &b, dirty = false))
 			}
@@ -251,6 +254,8 @@ open_picker :: proc(e: ^Editor, source: Picker_Source) -> bool {
 		fill_keybinding_rows(e)
 	case .Git_Refs:
 		title = git_ref_picker_title(e)
+	case .Rex_Blocks:
+		title = "rex blocks"
 	}
 	fill_command_picker_rows(e, workspace, source)
 
@@ -448,7 +453,7 @@ select_picker_row :: proc(e: ^Editor) -> bool {
 		return len(row.path) > 0 && open_project_workspace(e, row.path)
 	case .Marks, .Projects, .Search, .Close_Buffers, .Delete_Workspaces, .Diagnostics, .Quickfix,
 	     .Icon_Fonts, .Themes, .Acp_Clients, .Acp_Sessions, .Acp_Permission, .Acp_Modes, .Acp_Models, .Acp_Slash,
-	     .Acp_File, .Lsp_Code_Actions, .Lsp_Symbols, .Bookmarks, .Dap_Install:
+	     .Acp_File, .Lsp_Code_Actions, .Lsp_Symbols, .Bookmarks, .Dap_Install, .Rex_Blocks:
 		return select_command_picker_row(e, source, row)
 	case .Grammars:
 		return len(row.path) > 0 && grammar_install(e, row.path)
@@ -720,7 +725,7 @@ picker_buffer_icon :: proc(b: ^model.Buffer) -> string {
 	if b == nil {
 		return SETI_DEFAULT
 	}
-	if b.kind == .Terminal {
+	if b.kind == .Terminal || b.kind == .Rex {
 		return SETI_SHELL
 	}
 	if b.kind == .Acp {
@@ -774,6 +779,8 @@ buffer_kind_picker_label :: proc(kind: model.Buffer_Kind) -> string {
 		return "pdf"
 	case .Terminal:
 		return "terminal"
+	case .Rex:
+		return "rex"
 	case .Acp:
 		return "acp"
 	case .Directory:

@@ -395,8 +395,15 @@ play_acp_subagent_fold_visible_in_output :: proc(t: ^testing.T) {
 		return
 	}
 
+	fold_closed := acp_client.subagent_fold_glyph(false)
 	layout := editor.acp_read_layout(session, .Output)
-	testing.expectf(t, strings.contains(layout.text, "Subagent: Investigator [+]"), "folded header: %q", layout.text)
+	testing.expectf(
+		t,
+		strings.contains(layout.text, "Subagent: Investigator ") &&
+		strings.contains(layout.text, fold_closed),
+		"folded header: %q",
+		layout.text,
+	)
 	testing.expect(t, !strings.contains(layout.text, "Nested fixture reply"), "a folded subagent hides its body")
 
 	play.chord(&p, "]")
@@ -412,8 +419,16 @@ play_acp_subagent_fold_visible_in_output :: proc(t: ^testing.T) {
 	play.chord(&p, "z")
 	play.chord(&p, "a")
 	play.frames(&p, 2)
+	fold_open := acp_client.subagent_fold_glyph(true)
 	layout = editor.acp_read_layout(session, .Output)
-	testing.expectf(t, strings.contains(layout.text, "Subagent: Investigator [-]"), "open header: %q", layout.text)
+	testing.expectf(
+		t,
+		strings.contains(layout.text, "Subagent: Investigator ") &&
+		strings.contains(layout.text, fold_open),
+		"open header: %q",
+		layout.text,
+	)
+	testing.expectf(t, strings.contains(layout.text, "Investigate the failure."), "session_message body: %q", layout.text)
 	testing.expectf(t, strings.contains(layout.text, "Nested fixture reply"), "open body: %q", layout.text)
 	has_body := false
 	for block in layout.blocks {

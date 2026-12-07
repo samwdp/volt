@@ -53,7 +53,14 @@ sync_buffer :: proc(term: ^Terminal, text: ^buffer.Buffer) {
 	if text == nil || !term.open {
 		return
 	}
-	g := &term.grid
+	sync_buffer_from_grid(&term.grid, text)
+}
+
+// Same as sync_buffer for a bare Grid (Rex terminal sessions).
+sync_buffer_from_grid :: proc(g: ^Grid, text: ^buffer.Buffer) {
+	if text == nil || g == nil {
+		return
+	}
 	b := strings.builder_make(context.temp_allocator)
 	if g.normal {
 		n := history_lines(g)
@@ -72,7 +79,6 @@ sync_buffer :: proc(term: ^Terminal, text: ^buffer.Buffer) {
 		}
 	}
 	buffer.load(text, strings.to_string(b))
-	// Park the Buffer cursor on the live PTY cursor (absolute row while Normal).
 	c := cursor(g)
 	c_row := c.row
 	c_col := c.col
@@ -97,7 +103,7 @@ sync_buffer :: proc(term: ^Terminal, text: ^buffer.Buffer) {
 	}
 	offset += col_bytes
 	buffer.set_cursor(text, math.clamp(offset, 0, buffer.length(text)))
-	clear_damage(&term.grid)
+	clear_damage(g)
 }
 
 // Resizes the grid and the ConPTY. Prefer calling when the popup cell size changes.

@@ -217,7 +217,7 @@ hover_close :: proc(e: ^Editor) {
 	e.hover_signature_text = ""
 }
 
-// Diagnostics / calculator / token tabs show at once; LSP + signature merge in via `hover_poll`.
+// Diagnostics / plugin / token tabs show at once; LSP + signature merge in via `hover_poll`.
 @(private)
 hover_request :: proc(e: ^Editor, show_now: bool) -> bool {
 	hover_close(e)

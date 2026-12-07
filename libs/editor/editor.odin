@@ -7,6 +7,7 @@ import "core:path/filepath"
 import "core:strings"
 import "core:unicode/utf8"
 import "clients:lsp_client"
+import "clients:rex_client"
 import "libs:buffer"
 import "libs:command_stream"
 import "libs:host"
@@ -36,6 +37,7 @@ Editor :: struct {
 	keymap:        [dynamic]Binding,
 	commands:      [dynamic]host.Registered_Command,
 	hook_bindings: [dynamic]host.Registered_Hook_Binding,
+	completion_sources: [dynamic]host.Registered_Completion_Source,
 	hook_depth:    int,
 	messages:      [dynamic]string,
 	processes:     process.Process_Registry,
@@ -50,6 +52,8 @@ Editor :: struct {
 	browser:       Browser_State,
 	// Live ConPTY sessions (many Terminal buffers per Workspace).
 	terminals:        [dynamic]pty.Terminal,
+	// Live Rex terminal buffers (one Rex session per Workspace; many blocks).
+	rex_terminals:    [dynamic]Rex_Terminal,
 	// ConPTY program from settings (owned). Empty → platform default in open_terminal.
 	terminal_program: string,
 	terminal_args:    [dynamic]string,
@@ -179,8 +183,6 @@ Editor :: struct {
 	autocomplete:       Autocomplete_State,
 	// Toast stack (LSP load status, grammar misses, …).
 	notifications:      Notification_Center,
-	// Last calculator results (owned): what libs/app draws under the calculator Input.
-	calc_text:          string,
 	// NuGet package list/search rows (dotnet.odin).
 	dotnet:             Dotnet_State,
 	dotnet_prefix:      u8,
@@ -231,6 +233,7 @@ destroy :: proc(e: ^Editor) {
 	delete(e.keymap)
 	delete(e.commands)
 	delete(e.hook_bindings)
+	delete(e.completion_sources)
 	for message in e.messages {
 		delete(message)
 	}
@@ -259,7 +262,6 @@ destroy :: proc(e: ^Editor) {
 	delete(e.lsp_stopped_ids)
 	clear_autocomplete_entries(e)
 	delete(e.autocomplete.entries)
-	delete(e.calc_text, e.model.allocator)
 	dotnet_state_destroy(e)
 	issues_state_destroy(e)
 	db_state_destroy(e)
@@ -294,6 +296,9 @@ destroy :: proc(e: ^Editor) {
 	process.destroy(&e.processes)
 	destroy_all_terminals(e)
 	delete(e.terminals)
+	destroy_all_rex_terminals(e)
+	delete(e.rex_terminals)
+	rex_client.shutdown_writer()
 	delete(e.terminal_program, e.model.allocator)
 	set_terminal_args(e, {})
 	delete(e.terminal_args)
@@ -320,6 +325,9 @@ handle_input_event :: proc(e: ^Editor, event: input.Event) {
 		return
 	}
 	if focused.kind == .Terminal && focused_terminal(e) != nil && terminal_input(e, event) {
+		return
+	}
+	if focused.kind == .Rex && focused_rex_terminal(e) != nil && rex_input(e, event) {
 		return
 	}
 	minor := active_minor_mode(e, focused)
@@ -479,7 +487,7 @@ active_minor_mode :: proc(e: ^Editor, focused: ^model.Buffer) -> Minor_Mode {
 	   model.popup_focused(model.active_workspace(&e.model)) {
 		return .Popup
 	}
-	if focused.kind == .Terminal {
+	if focused.kind == .Terminal || focused.kind == .Rex {
 		return .None
 	}
 	if e.dock.focused {
@@ -684,6 +692,7 @@ poll_streams :: proc(e: ^Editor) {
 	lsp_poll(e)
 	poll_acp(e)
 	poll_terminal(e)
+	poll_rex_terminals(e)
 	poll_command_stream(e)
 	compile_watch_poll(e)
 	search_poll(e)

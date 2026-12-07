@@ -22,6 +22,7 @@ import "libs:settings"
 import "libs:shell"
 import "libs:syntax"
 import "libs:theme"
+import "libs:ui"
 import "libs:webview"
 import "user:sdk"
 import sdl "vendor:sdl3"
@@ -43,6 +44,8 @@ App :: struct {
 	plugins:            host.Registry,
 	settings:           settings.Options,
 	theme:              theme.Theme,
+	// Chrome metrics and colours for `libs/ui`, refreshed at the start of each frame.
+	ui:                 ui.Ctx,
 	// The loaded theme's file, reloaded when it changes.
 	theme_watch:        Theme_Watch,
 	// config/global.toml, reloaded when it changes.
@@ -276,6 +279,7 @@ frame :: proc(a: ^App) -> bool {
 	bg := theme_color(a, "ui.background", shell.DEFAULT_BACKGROUND)
 	opacity := shell.window_surface_opacity(a.settings)
 	shell.begin_frame(&a.shell, bg, opacity)
+	refresh_ui(a)
 	// Pane surface at window.opacity; text drawn later stays fully opaque.
 	width, height := shell.output_size(&a.shell)
 	status_h := line_step(a) + 4
@@ -321,7 +325,7 @@ visible_page_lines :: proc(a: ^App) -> int {
 		return 1
 	}
 	status_h := step + 4
-	return max(int((height - status_h - calculator_panel_height(a) - MARGIN) / step), 1)
+	return max(int((height - status_h - buffer_panel_height(a) - MARGIN) / step), 1)
 }
 
 @(private)
@@ -358,7 +362,7 @@ draw_pane_buffer :: proc(a: ^App, focused: ^model.Buffer) {
 		draw_picker(a, focused)
 		return
 	}
-	if focused.kind == .Terminal {
+	if focused.kind == .Terminal || focused.kind == .Rex {
 		draw_focused_terminal(a, focused)
 		return
 	}
@@ -414,12 +418,18 @@ draw_focused_terminal :: proc(a: ^App, focused: ^model.Buffer) {
 	// Lookup by the Buffer being painted, not focus — unfocused split panes still need the
 	// VT grid. Falling back to the plain Buffer mirror drops ANSI colors (ACP chrome had the
 	// same focus-only bug).
-	term := editor.terminal_for_buffer(&a.editor, focused.id)
-	if term == nil {
+	g: ^pty.Grid
+	if focused.kind == .Rex {
+		if rex := editor.rex_terminal_for_buffer(&a.editor, focused.id); rex != nil {
+			g = &rex.grid
+		}
+	} else if term := editor.terminal_for_buffer(&a.editor, focused.id); term != nil {
+		g = &term.grid
+	}
+	if g == nil {
 		draw_focused_buffer_unwrapped(a, focused)
 		return
 	}
-	g := &term.grid
 	default_fg := theme_color(a, "ui.foreground", shell.DEFAULT_FOREGROUND)
 	default_bg := theme_color(a, "ui.background", shell.DEFAULT_BACKGROUND)
 
@@ -427,11 +437,15 @@ draw_focused_terminal :: proc(a: ^App, focused: ^model.Buffer) {
 	status_h := line_step(a) + 4
 	limit_y := height - status_h
 
-	text_x := MARGIN
+	// Match sync_viewport gutter text_x for Terminal/Rex (GUTTER_LEFT_PAD), not MARGIN.
+	text_x := gutter_layout(a, 0, 1, 1, focused.kind).text_x
 	cw := glyph_w(a)
 	step := line_step(a)
 	rows := pty.rows(g)
-	cols := pty.cols(g)
+	grid_cols := pty.cols(g)
+	width, _ := shell.output_size(&a.shell)
+	view_cols := max(int((width - text_x) / max(cw, 1)), 1)
+	paint_cols := min(grid_cols, view_cols)
 
 	sel_color := theme_color(a, "ui.selection", shell.DEFAULT_PICKER_SEL)
 	flash := yank_flash_color(a, focused, sel_color)
@@ -440,6 +454,15 @@ draw_focused_terminal :: proc(a: ^App, focused: ^model.Buffer) {
 	history_view := g.normal // frozen history Buffer drives scroll_line
 	selecting := this_focused && editor.terminal_navigating(&a.editor)
 	scroll := focused.scroll_line if history_view else 0
+
+	// When the Rex block is wider than the pane (app-owned size), keep the caret in view.
+	origin_col := 0
+	if this_focused && a.editor.vim.mode == .Insert {
+		c := pty.cursor(g)
+		if c.col >= paint_cols {
+			origin_col = c.col - paint_cols + 1
+		}
+	}
 
 	y := MARGIN
 	for row in 0 ..< rows {
@@ -450,16 +473,16 @@ draw_focused_terminal :: proc(a: ^App, focused: ^model.Buffer) {
 		if selecting {
 			if line, _, ok := visible_line_text(&focused.text, abs_row); ok {
 				if sc, ec, sel_ok := editor.selection_display_cols(&a.editor, &focused.text, abs_row, line); sel_ok {
-					draw_selection_highlight(a, text_x, y, sc, ec, sel_color)
+					draw_selection_highlight(a, text_x, y, sc - origin_col, ec - origin_col, sel_color)
 				}
 				if flash.a > 0 {
 					if fs, fe, flash_ok := editor.yank_flash_display_cols(&a.editor, &focused.text, abs_row, line); flash_ok {
-						draw_selection_highlight(a, text_x, y, fs, fe, flash)
+						draw_selection_highlight(a, text_x, y, fs - origin_col, fe - origin_col, flash)
 					}
 				}
 			}
 		}
-		draw_terminal_row(a, g, abs_row, cols, text_x, y, cw, step, default_fg, default_bg)
+		draw_terminal_row(a, g, abs_row, paint_cols, origin_col, text_x, y, cw, step, default_fg, default_bg)
 		y += step
 	}
 
@@ -471,29 +494,28 @@ draw_focused_terminal :: proc(a: ^App, focused: ^model.Buffer) {
 	has_cursor: bool
 	if a.editor.vim.mode == .Insert {
 		c := pty.cursor(g)
-		cursor_line, cursor_col, has_cursor = c.row, c.col, c.visible
+		cursor_line, cursor_col, has_cursor = c.row, c.col - origin_col, c.visible
 	} else if selecting {
 		line, byte_col := buffer.line_col(&focused.text, focused.text.cursor)
 		view_row := line - scroll
 		if view_row >= 0 && view_row < rows {
 			if text, _, ok := visible_line_text(&focused.text, line); ok {
 				cursor_line = view_row
-				cursor_col = byte_col_to_display(text, byte_col)
+				cursor_col = byte_col_to_display(text, byte_col) - origin_col
 				has_cursor = true
 			}
 		}
 	}
-	if has_cursor && cursor_line >= 0 && cursor_line < rows && cols > 0 {
-		col := max(min(cursor_col, cols - 1), 0)
+	if has_cursor && cursor_line >= 0 && cursor_line < rows && paint_cols > 0 {
+		col := max(min(cursor_col, paint_cols - 1), 0)
 		cx := text_x + f32(col) * cw
 		cy := MARGIN + f32(cursor_line) * step
 		abs_row := scroll + cursor_line if history_view else pty.abs_row_for_view(g, cursor_line)
-		cell := pty.cell_at_abs(g, abs_row, col)
+		cell := pty.cell_at_abs(g, abs_row, col + origin_col)
 		ch := cell.ch if cell.ch != 0 else ' '
 		buf, n := utf8.encode_rune(ch)
 		// Insert/Replace → Bar (pty DECSCUSR shape not exposed yet); Normal/Visual → Block.
-		shape := caret_shape(a)
-		draw_caret_shape(a, cx, cy, string(buf[:n]), shape, caret_color(a, shape))
+		draw_caret(a, cx, cy, string(buf[:n]))
 	}
 }
 
@@ -501,10 +523,11 @@ draw_focused_terminal :: proc(a: ^App, focused: ^model.Buffer) {
 // other non-ASCII glyphs are cell-aligned so icon-font advances cannot walk columns.
 @(private)
 // `abs_row` is an absolute history row (scrollback + screen), not a viewport index.
+// `origin_col` is the first grid column to paint (horizontal window into a wider Rex block).
 draw_terminal_row :: proc(
 	a: ^App,
 	g: ^pty.Grid,
-	abs_row, cols: int,
+	abs_row, cols, origin_col: int,
 	text_x, y, cw, step: f32,
 	default_fg, default_bg: shell.Color,
 ) {
@@ -512,7 +535,11 @@ draw_terminal_row :: proc(
 		return
 	}
 	run_col := 0
-	run_fg, run_bg, run_bg_vis := terminal_cell_colors(pty.cell_at_abs(g, abs_row, 0), default_fg, default_bg)
+	run_fg, run_bg, run_bg_vis := terminal_cell_colors(
+		pty.cell_at_abs(g, abs_row, origin_col),
+		default_fg,
+		default_bg,
+	)
 	run_text := strings.builder_make(context.temp_allocator)
 	run_ascii := true
 
@@ -551,7 +578,7 @@ draw_terminal_row :: proc(
 	}
 
 	for col in 0 ..< cols {
-		cell := pty.cell_at_abs(g, abs_row, col)
+		cell := pty.cell_at_abs(g, abs_row, origin_col + col)
 		fg, bg, bg_vis := terminal_cell_colors(cell, default_fg, default_bg)
 		if .Spacer in cell.attr {
 			same :=
@@ -860,8 +887,6 @@ ansi_shell_color :: proc(c: pty.Color, fallback: shell.Color) -> shell.Color {
 draw_focused_buffer_unwrapped :: proc(a: ^App, focused: ^model.Buffer) {
 	cursor_line, cursor_col, has_cursor := pane_cursor(a)
 	fg := theme_color(a, "ui.foreground", shell.DEFAULT_FOREGROUND)
-	current_line := theme_color(a, "ui.current-line", shell.DEFAULT_CURRENT_LINE)
-
 	width, height := shell.output_size(&a.shell)
 	status_h := line_step(a) + 4
 	limit_y := height - status_h
@@ -870,7 +895,7 @@ draw_focused_buffer_unwrapped :: proc(a: ^App, focused: ^model.Buffer) {
 	total_lines := buffer.line_count(&focused.text)
 	gutter := gutter_layout(a, scroll, page, total_lines, focused.kind)
 	text_x := gutter.text_x
-	show_gutter := focused.kind != .Terminal
+	show_gutter := focused.kind != .Terminal && focused.kind != .Rex
 	diags := frame_diagnostics(a, focused)
 	paren := editor.show_paren_match(&a.editor) if a.drawing_focused_pane else {}
 	pretty := editor.markdown_pretty_paint_begin(&a.editor, focused, context.temp_allocator)
@@ -891,7 +916,7 @@ draw_focused_buffer_unwrapped :: proc(a: ^App, focused: ^model.Buffer) {
 			break
 		}
 		if has_cursor && row == cursor_line {
-			shell.fill_rect(&a.shell, 0, y - 1, width, line_step(a) + 2, current_line)
+			ui.row_band(&a.ui, 0, y, width, a.ui.style.current_line)
 			caret_y = y
 		}
 		if show_gutter {
@@ -1052,8 +1077,6 @@ markdown_pretty_image_texture :: proc(
 draw_focused_buffer_wrapped :: proc(a: ^App, focused: ^model.Buffer) {
 	cursor_line, cursor_col, has_cursor := pane_cursor(a)
 	fg := theme_color(a, "ui.foreground", shell.DEFAULT_FOREGROUND)
-	current_line := theme_color(a, "ui.current-line", shell.DEFAULT_CURRENT_LINE)
-
 	width, height := shell.output_size(&a.shell)
 	status_h := line_step(a) + 4
 	limit_y := height - status_h
@@ -1062,7 +1085,7 @@ draw_focused_buffer_wrapped :: proc(a: ^App, focused: ^model.Buffer) {
 	total_lines := buffer.line_count(&focused.text)
 	gutter := gutter_layout(a, scroll, page, total_lines, focused.kind)
 	text_x := gutter.text_x
-	show_gutter := focused.kind != .Terminal
+	show_gutter := focused.kind != .Terminal && focused.kind != .Rex
 	wrap_cols := editor.wrap_columns_for_width(width, glyph_w(a), text_x)
 	diags := frame_diagnostics(a, focused)
 	paren := editor.show_paren_match(&a.editor) if a.drawing_focused_pane else {}
@@ -1092,7 +1115,7 @@ draw_focused_buffer_wrapped :: proc(a: ^App, focused: ^model.Buffer) {
 		}
 		if image, img_ok := editor.markdown_pretty_line_image(pretty, row); img_ok {
 			if has_cursor && row == cursor_line {
-				shell.fill_rect(&a.shell, 0, y - 1, width, line_step(a) + 2, current_line)
+				ui.row_band(&a.ui, 0, y, width, a.ui.style.current_line)
 				cursor_visual = visual_row
 				cursor_display_col = 0
 				cursor_caret_ch = " "
@@ -1130,7 +1153,7 @@ draw_focused_buffer_wrapped :: proc(a: ^App, focused: ^model.Buffer) {
 				break
 			}
 			if has_cursor && row == cursor_line {
-				shell.fill_rect(&a.shell, 0, y - 1, width, line_step(a) + 2, current_line)
+				ui.row_band(&a.ui, 0, y, width, a.ui.style.current_line)
 			}
 			if show_gutter && seg_i == 0 {
 				draw_gutter_row(a, focused, gutter, row, cursor_line, has_cursor, y)
@@ -1273,18 +1296,10 @@ draw_selection_highlight :: proc(
 		return
 	}
 	x := text_x + f32(start_col) * glyph_w(a)
-	w := f32(end_col - start_col) * glyph_w(a)
-	shell.fill_rect(&a.shell, x, y - 1, w, line_step(a) + 2, color)
+	ui.row_band(&a.ui, x, y, f32(end_col - start_col) * glyph_w(a), color)
 }
 
-// Normal/Visual draw a block over the cell (glyph inverted); Insert draws a bar and leaves the
-// glyph alone (Rust: bar is a quarter cell, at least 2px).
-Caret_Shape :: enum {
-	Block,
-	Bar,
-}
-
-caret_shape :: proc(a: ^App) -> Caret_Shape {
+caret_shape :: proc(a: ^App) -> ui.Caret_Shape {
 	if editor.mode(&a.editor) == .Insert {
 		return .Bar
 	}
@@ -1293,7 +1308,7 @@ caret_shape :: proc(a: ^App) -> Caret_Shape {
 
 // `ui.cursor.insert` / `ui.cursor.normal` fall back to `ui.cursor`.
 @(private)
-caret_color :: proc(a: ^App, shape: Caret_Shape) -> shell.Color {
+caret_color :: proc(a: ^App, shape: ui.Caret_Shape) -> shell.Color {
 	base := theme_color(a, "ui.cursor", shell.DEFAULT_CURSOR)
 	if shape == .Bar {
 		return theme_color(a, "ui.cursor.insert", base)
@@ -1302,33 +1317,9 @@ caret_color :: proc(a: ^App, shape: Caret_Shape) -> shell.Color {
 }
 
 @(private)
-caret_bar_width :: proc(a: ^App) -> f32 {
-	return max(f32(int(glyph_w(a)) / 4), 2)
-}
-
-@(private)
 draw_caret :: proc(a: ^App, cx, cy: f32, caret_ch: string) {
 	shape := caret_shape(a)
-	draw_caret_shape(a, cx, cy, caret_ch, shape, caret_color(a, shape))
-}
-
-@(private)
-draw_caret_shape :: proc(a: ^App, cx, cy: f32, caret_ch: string, shape: Caret_Shape, cursor_color: shell.Color) {
-	w := glyph_w(a) if shape == .Block else caret_bar_width(a)
-	shell.fill_rounded_rect(&a.shell, cx, cy, w, line_step(a), a.settings.cursor_roundness, cursor_color)
-	// Never draw control bytes (especially '\n') — SDL shows tofu; empty lines keep a blank block.
-	if shape == .Block && len(caret_ch) > 0 {
-		r, _ := utf8.decode_rune_in_string(caret_ch)
-		if r >= 0x20 && r != 0x7f && r != utf8.RUNE_ERROR {
-			shell.draw_text(
-				&a.shell,
-				cx,
-				cy,
-				caret_ch,
-				theme_color(a, "ui.background", shell.DEFAULT_BACKGROUND),
-			)
-		}
-	}
+	ui.caret(&a.ui, cx, cy, shape, caret_color(a, shape), caret_ch, theme_color(a, "ui.background", shell.DEFAULT_BACKGROUND))
 }
 
 // Visible line `row` via line index + text_slice (temp allocator; no full-buffer copy).
@@ -1457,56 +1448,33 @@ picker_row_point :: proc(a: ^App, index: int) -> (x, y: f32, ok: bool) {
 }
 
 draw_picker :: proc(a: ^App, focused: ^model.Buffer) {
-	width, height := shell.output_size(&a.shell)
-	shell.fill_rect(&a.shell, 0, 0, width, height, theme_color(a, "ui.popup.scrim", shell.DEFAULT_SCRIM))
-
+	c := &a.ui
+	p := c.style.picker
+	fg, muted := p.foreground, p.muted
 	g := picker_list_geom(a)
-	panel_x, panel_y, panel_w, panel_h := g.panel_x, g.panel_y, g.panel_w, g.panel_h
+	panel_x, panel_y, panel_w := g.panel_x, g.panel_y, g.panel_w
 	list_top, list_bottom, list_width := g.list_top, g.list_bottom, g.list_width
 	content_left := g.content_left
 
-	shell.fill_rounded_rect(
-		&a.shell,
-		panel_x,
-		panel_y,
-		panel_w,
-		panel_h,
-		a.settings.corner_radius,
-		shell.overlay_surface_color(
-			theme_color(a, "ui.picker.background", shell.DEFAULT_PICKER_BG),
-			a.settings,
-		),
-	)
-	shell.fill_rect(
-		&a.shell,
-		panel_x + f32(a.settings.corner_radius),
-		panel_y,
-		panel_w - 2 * f32(a.settings.corner_radius),
-		2,
-		theme_color(a, "ui.picker.border", shell.DEFAULT_PICKER_SEL),
-	)
+	ui.scrim(c)
+	ui.panel(c, {panel_x, panel_y, panel_w, g.panel_h}, p)
 
 	title := "picker"
 	if workspace := model.active_workspace(&a.editor.model); workspace != nil && len(workspace.popup.title) > 0 {
 		title = workspace.popup.title
 	}
-	fg := theme_color(a, "ui.foreground", shell.DEFAULT_FOREGROUND)
-	muted := theme_color(a, "ui.picker.muted", fg)
-	draw_plain_line(a, title, panel_x + MARGIN, panel_y + MARGIN, fg)
-
-	query := editor.picker_query(&a.editor)
-	query_line := strings.concatenate({"> ", query}, context.temp_allocator)
-	draw_plain_line(a, query_line, panel_x + MARGIN, panel_y + MARGIN + line_step(a), fg)
+	ui.text(c, panel_x + MARGIN, panel_y + MARGIN, title, fg)
+	query_line := strings.concatenate({"> ", editor.picker_query(&a.editor)}, context.temp_allocator)
+	ui.text(c, panel_x + MARGIN, panel_y + MARGIN + c.style.line_h, query_line, fg)
 
 	editor.refresh_picker_preview(&a.editor)
 
 	rows := editor.picker_rows(&a.editor)
 	selected := editor.picker_selected_index(&a.editor)
-	scroll := editor.picker_scroll(&a.editor)
+	scroll := min(editor.picker_scroll(&a.editor), len(rows))
 	editor.picker_set_page_size(&a.editor, g.page)
 
-	cw := glyph_w(a)
-	subtle := theme_color(a, "ui.picker.border", shell.DEFAULT_PICKER_SEL)
+	cw := c.style.cell_w
 	content_width := panel_w - 2 * MARGIN
 	preview_x: f32
 	preview_w: f32
@@ -1518,61 +1486,32 @@ draw_picker :: proc(a: ^App, focused: ^model.Buffer) {
 		preview_w = content_width - gap - list_width
 		preview_x = content_left + list_width + gap
 		if preview_w > 0 {
-			shell.fill_rect(&a.shell, preview_x - gap * 0.5, list_top, 1, list_bottom - list_top, subtle)
+			ui.vline(c, preview_x - gap * 0.5, list_top, list_bottom - list_top, p.border)
 		} else {
 			show_preview = false
 		}
 	}
 
-	y := list_top
-	for row_i in scroll ..< len(rows) {
-		if y + line_step(a) > list_bottom {
-			break
-		}
-		row := rows[row_i]
+	// The list band spans the list pane; paths are pre-shrunk so they never bleed into preview.
+	list_rect := Rect{content_left - ui.LIST_PAD_X / 2, list_top, list_width + ui.LIST_PAD_X, list_bottom - list_top}
+	label_room := list_width - ui.LIST_PAD_X
+	visible := rows[scroll:]
+	items := make([]ui.List_Row, min(len(visible), g.page), context.temp_allocator)
+	for &item, i in items {
+		row := visible[i]
 		if row.divider {
-			shell.fill_rect(
-				&a.shell,
-				content_left,
-				y + line_step(a) * 0.5,
-				list_width,
-				1,
-				subtle,
-			)
-			y += line_step(a)
+			item.divider = true
 			continue
 		}
-		line := row.label
-		text_x := content_left + 2 * cw
-		if row_i == selected {
-			shell.fill_rect(
-				&a.shell,
-				panel_x + 4,
-				y - 1,
-				list_width + MARGIN,
-				line_step(a) + 2,
-				theme_color(a, "ui.picker.selection", shell.DEFAULT_PICKER_SEL),
-			)
-			draw_plain_line(a, ">", content_left, y, fg)
-		}
-		icon_fg := fg
+		room := label_room
 		if len(row.icon) > 0 {
-			if len(row.path) > 0 {
-				icon_fg = theme_color(a, editor.oil_entry_theme_token(row.path, false), fg)
-			} else if len(row.label) > 0 {
-				icon_fg = theme_color(a, editor.oil_entry_theme_token(row.label, false), fg)
-			}
-			r, _ := utf8.decode_rune_in_string(row.icon)
-			shell.draw_cell_glyph(&a.shell, text_x, y, r, icon_fg)
-			text_x += 2 * cw
+			item.icon, _ = utf8.decode_rune_in_string(row.icon)
+			item.icon_color = theme_color(a, editor.oil_entry_theme_token(row.path if len(row.path) > 0 else row.label, false), fg)
+			room -= ui.LIST_ICON_COLS * cw
 		}
-		// Clip to the list pane so paths do not bleed into preview.
-		label_budget := content_left + list_width - text_x
-		label_cols := max(int(label_budget / max(cw, 1)), 1)
-		line = truncate_picker_label(line, label_cols, context.temp_allocator)
-		draw_plain_line(a, line, text_x, y, fg)
-		y += line_step(a)
+		item.label = ui.truncate_label(row.label, max(ui.cols_in(c, room), 1), context.temp_allocator)
 	}
+	ui.list(c, list_rect, items, selected - scroll, p)
 
 	if show_preview {
 		draw_picker_preview_pane(
@@ -1618,7 +1557,7 @@ draw_picker_preview_pane :: proc(
 				search_from += 1
 			}
 		}
-		visible := clip_cols(line, preview_cols)
+		visible := ui.clip_cols(line, preview_cols)
 		if len(spans) > 0 {
 			draw_spans_line(a, visible, line_start, x, row_y, fg, spans)
 		} else {
@@ -1743,8 +1682,8 @@ gutter_layout :: proc(
 	_ = scroll
 	_ = page
 	_ = total_lines
-	// Terminal VT grid: no line-number gutter. Oil/Directory keeps the normal gutter (Rust).
-	if kind == .Terminal {
+	// Terminal / Rex VT grid: no line-number gutter. Oil/Directory keeps the normal gutter (Rust).
+	if kind == .Terminal || kind == .Rex {
 		return {
 			digits = 0,
 			gutter_x = GUTTER_LEFT_PAD,
@@ -2155,20 +2094,7 @@ segment_text :: proc(a: ^App, segment: sdk.Statusline_Segment) -> string {
 	case .Text:
 		return strings.clone(string(segment.text))
 	case .Mode:
-		if prompt, ok := editor.vim_pending_prompt(&a.editor); ok {
-			return strings.clone(prompt)
-		}
-		if reg, recording := editor.macro_recording(&a.editor); recording {
-			return fmt.aprintf("recording @%c", reg)
-		}
-		switch editor.mode(&a.editor) {
-		case .Normal:
-			return strings.clone("NORMAL")
-		case .Insert:
-			return strings.clone("INSERT")
-		case .Visual:
-			return strings.clone("VISUAL")
-		}
+		return strings.clone(mode_chip_label(a))
 	case .Buffer_Name:
 		if focused != nil {
 			if editor.buffer_modified(focused) {
@@ -2326,6 +2252,16 @@ mode_chip_label :: proc(a: ^App) -> string {
 	if prompt, ok := editor.vim_pending_prompt(&a.editor); ok {
 		return prompt
 	}
+	if reg, recording := editor.macro_recording(&a.editor); recording {
+		return fmt.tprintf("recording @%c", reg)
+	}
+	// Multicursor Mode owns the chip while linked cursors exist (Insert edits stay mirrored).
+	if editor.multicursor_active(&a.editor) {
+		return "MULTICURSOR"
+	}
+	if a.editor.vim.replace_mode && editor.mode(&a.editor) == .Insert {
+		return "REPLACE"
+	}
 	switch editor.mode(&a.editor) {
 	case .Normal:
 		return "NORMAL"
@@ -2340,16 +2276,24 @@ mode_chip_label :: proc(a: ^App) -> string {
 @(private)
 mode_chip_colors :: proc(a: ^App) -> (fg, bg: shell.Color) {
 	fg_token, bg_token: string
-	switch editor.mode(&a.editor) {
-	case .Normal:
-		fg_token = "ui.modeline.mode.normal.foreground"
-		bg_token = "ui.modeline.mode.normal.background"
-	case .Insert:
-		fg_token = "ui.modeline.mode.insert.foreground"
-		bg_token = "ui.modeline.mode.insert.background"
-	case .Visual:
-		fg_token = "ui.modeline.mode.visual.foreground"
-		bg_token = "ui.modeline.mode.visual.background"
+	if editor.multicursor_active(&a.editor) {
+		fg_token = "ui.modeline.mode.multicursor.foreground"
+		bg_token = "ui.modeline.mode.multicursor.background"
+	} else if a.editor.vim.replace_mode && editor.mode(&a.editor) == .Insert {
+		fg_token = "ui.modeline.mode.replace.foreground"
+		bg_token = "ui.modeline.mode.replace.background"
+	} else {
+		switch editor.mode(&a.editor) {
+		case .Normal:
+			fg_token = "ui.modeline.mode.normal.foreground"
+			bg_token = "ui.modeline.mode.normal.background"
+		case .Insert:
+			fg_token = "ui.modeline.mode.insert.foreground"
+			bg_token = "ui.modeline.mode.insert.background"
+		case .Visual:
+			fg_token = "ui.modeline.mode.visual.foreground"
+			bg_token = "ui.modeline.mode.visual.background"
+		}
 	}
 	fg = theme_color(a, fg_token, shell.DEFAULT_BACKGROUND)
 	bg = theme_color(a, bg_token, theme_color(a, "ui.statusline.mode", shell.DEFAULT_CURSOR))

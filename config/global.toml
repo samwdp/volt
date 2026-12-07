@@ -36,13 +36,21 @@ args = []
 
 # ACP agent catalog for acp.pick-client. Edit and save — no rebuild.
 # Omit the section (or leave clients empty) to use the built-in defaults.
-# Fields: id, label, command (or program), args, logo (path under assets/).
+# Fields: id, label, command (or program), args, logo (path under assets/),
+# optional protocol_version = "auto" | 1 | 2 (omit = auto: prefer 2, fall back to 1).
 [[acp.clients]]
-id = "agent"
-label = "Cursor Agent(ACP)"
-command = "agent"
-args = ["acp", "--yolo"]
-logo = "acp/agent.svg"
+id = "grok"
+label = "Grok (ACP)"
+command = "grok"
+args = ["agent", "stdio"]
+logo = "acp/grok.svg"
+
+[[acp.clients]]
+id = "claude"
+label = "Claude (ACP)"
+command = "npx"
+args = ["-y", "@agentclientprotocol/claude-agent-acp"]
+logo = "acp/claude.svg"
 
 [[acp.clients]]
 id = "codex"

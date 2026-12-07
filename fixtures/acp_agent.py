@@ -30,21 +30,36 @@ while True:
         break
     method = message.get("method")
     if method == "initialize":
-        send(
-            {
-                "jsonrpc": "2.0",
-                "id": message["id"],
-                "result": {
-                    "protocolVersion": 1,
-                    "agentCapabilities": {
-                        "loadSession": True,
-                        "sessionCapabilities": {"list": {}},
+        req_ver = int(message.get("params", {}).get("protocolVersion") or 1)
+        if req_ver >= 2:
+            send(
+                {
+                    "jsonrpc": "2.0",
+                    "id": message["id"],
+                    "result": {
+                        "protocolVersion": 2,
+                        "capabilities": {"session": {}},
+                        "authMethods": [],
+                        "info": {"name": "fixture", "title": "Fixture", "version": "2"},
                     },
-                    "authMethods": [],
-                    "agentInfo": {"name": "fixture", "version": "1"},
-                },
-            }
-        )
+                }
+            )
+        else:
+            send(
+                {
+                    "jsonrpc": "2.0",
+                    "id": message["id"],
+                    "result": {
+                        "protocolVersion": 1,
+                        "agentCapabilities": {
+                            "loadSession": True,
+                            "sessionCapabilities": {"list": {}},
+                        },
+                        "authMethods": [],
+                        "agentInfo": {"name": "fixture", "version": "1"},
+                    },
+                }
+            )
     elif method == "session/list":
         cwd = message.get("params", {}).get("cwd")
         send(
@@ -94,6 +109,44 @@ while True:
             }
         )
         send({"jsonrpc": "2.0", "id": message["id"], "result": {}})
+    elif method == "session/resume":
+        loaded = message.get("params", {}).get("sessionId")
+        replay = message.get("params", {}).get("replayFrom") is not None
+        if replay:
+            send(
+                {
+                    "jsonrpc": "2.0",
+                    "method": "session/update",
+                    "params": {
+                        "sessionId": loaded,
+                        "update": {
+                            "sessionUpdate": "agent_message_chunk",
+                            "content": {"type": "text", "text": f"Loaded {loaded}"},
+                        },
+                    },
+                }
+            )
+            send(
+                {
+                    "jsonrpc": "2.0",
+                    "method": "session/update",
+                    "params": {
+                        "sessionId": loaded,
+                        "update": {"sessionUpdate": "replay_complete"},
+                    },
+                }
+            )
+        send(
+            {
+                "jsonrpc": "2.0",
+                "method": "session/update",
+                "params": {
+                    "sessionId": loaded,
+                    "update": {"sessionUpdate": "state_update", "state": "idle"},
+                },
+            }
+        )
+        send({"jsonrpc": "2.0", "id": message["id"], "result": {}})
     elif method == "session/prompt":
         send(
             {
@@ -104,6 +157,20 @@ while True:
                     "update": {
                         "sessionUpdate": "agent_message_chunk",
                         "content": {"type": "text", "text": "fixture reply"},
+                    },
+                },
+            }
+        )
+        send(
+            {
+                "jsonrpc": "2.0",
+                "method": "session/update",
+                "params": {
+                    "sessionId": message.get("params", {}).get("sessionId"),
+                    "update": {
+                        "sessionUpdate": "state_update",
+                        "state": "idle",
+                        "stopReason": "end_turn",
                     },
                 },
             }

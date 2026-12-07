@@ -5,6 +5,7 @@ import "libs:buffer"
 import "libs:editor"
 import "libs:model"
 import "libs:shell"
+import "libs:ui"
 
 // Syntax context drawing (see editor/syntax_context.odin): sticky header + cursor-aware ghost text.
 
@@ -42,7 +43,7 @@ draw_syntax_context :: proc(a: ^App, b: ^model.Buffer) {
 				x := gutter.text_x + f32(byte_col_to_display(line, len(line)) + 1) * gw
 				cols := int((width - x) / max(gw, 1))
 				if cols > 4 {
-					shell.draw_text(&a.shell, x, MARGIN + f32(row) * step, clip_cols(label.text, cols), ghost)
+					shell.draw_text(&a.shell, x, MARGIN + f32(row) * step, ui.clip_cols(label.text, cols), ghost)
 				}
 			}
 		}
@@ -64,7 +65,7 @@ draw_syntax_context :: proc(a: ^App, b: ^model.Buffer) {
 	fg := theme_color_first(a, {"ui.headerline", "ui.foreground"}, shell.DEFAULT_FOREGROUND)
 	shell.fill_rect(&a.shell, 0, 0, width, MARGIN + step, bg)
 	cols := int((width - 2 * MARGIN) / max(gw, 1))
-	shell.draw_text(&a.shell, MARGIN, MARGIN, clip_cols(text, cols), fg)
+	shell.draw_text(&a.shell, MARGIN, MARGIN, ui.clip_cols(text, cols), fg)
 }
 
 // Ghost after the last wrap segment of each closing line (Rust skips non-terminal segments).
@@ -113,7 +114,7 @@ draw_syntax_ghost_wrapped :: proc(
 				x := text_x + f32(last_seg_cols + 1) * gw
 				cols := int((width - x) / max(gw, 1))
 				if cols > 4 {
-					shell.draw_text(&a.shell, x, MARGIN + f32(last_visual) * step, clip_cols(text, cols), color)
+					shell.draw_text(&a.shell, x, MARGIN + f32(last_visual) * step, ui.clip_cols(text, cols), color)
 				}
 			}
 		}

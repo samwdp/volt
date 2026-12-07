@@ -45,7 +45,7 @@ Hover_Anchor :: struct {
 
 // --- Dispatch -------------------------------------------------------------------------------
 
-// Editor actions of the autocomplete, calculator and acp plugin commands added after the vim stubs.
+// Editor actions of the autocomplete and acp plugin commands added after the vim stubs.
 @(private)
 apply_overlay_action :: proc(e: ^Editor, action: Action) {
 	#partial switch action {
@@ -67,12 +67,6 @@ apply_overlay_action :: proc(e: ^Editor, action: Action) {
 		hover_cycle(e, 1)
 	case .Hover_Previous:
 		hover_cycle(e, -1)
-	case .Calculator_Open:
-		calculator_open(e)
-	case .Calculator_Evaluate:
-		calculator_evaluate(e)
-	case .Calculator_Switch_Pane:
-		calculator_switch_pane(e)
 	case .Acp_Disconnect:
 		acp_disconnect(e)
 	case .Acp_Focus_Input:
@@ -171,7 +165,7 @@ autocomplete_scroll :: proc(e: ^Editor) -> int {
 }
 
 // autocomplete.trigger: asks the language server for completions at the cursor; the list opens
-// once the answer arrives (`autocomplete_poll`).
+// once the answer arrives (`autocomplete_poll`). Buffers with a plugin completion source use it only.
 @(private)
 autocomplete_trigger :: proc(e: ^Editor) {
 	focused := model.focused_buffer(&e.model)
@@ -181,7 +175,9 @@ autocomplete_trigger :: proc(e: ^Editor) {
 	autocomplete_close(e)
 	e.autocomplete.anchor = word_start(&focused.text)
 	e.autocomplete.buffer = focused.id
-	_ = autocomplete_request(e, .Invoked, 0)
+	if plugin_completion_source(e, focused) == nil {
+		_ = autocomplete_request(e, .Invoked, 0)
+	}
 	autocomplete_rebuild_entries(e, focused)
 	e.autocomplete.open = len(e.autocomplete.entries) > 0 || e.autocomplete.pending
 	if !e.autocomplete.open {
@@ -220,6 +216,7 @@ autocomplete_request :: proc(e: ^Editor, trigger: lsp_client.Completion_Trigger,
 
 // Applies a fresh completion answer: (re)filters and opens the list when anything matches. Runs
 // from `lsp_poll` right after the session read the answer, before anything draws.
+// Local providers (plugin sources) keep an open list with server == 0; only pending LSP waits need a server.
 autocomplete_poll :: proc(e: ^Editor) {
 	state := &e.autocomplete
 	if !state.pending && !state.open {
@@ -227,7 +224,9 @@ autocomplete_poll :: proc(e: ^Editor) {
 	}
 	server := lsp_server_by_serial(e, state.server)
 	if server == nil {
-		autocomplete_close(e)
+		if state.pending {
+			autocomplete_close(e)
+		}
 		return
 	}
 	if server.session.completions_seq == state.seen_seq {
@@ -250,7 +249,8 @@ autocomplete_poll :: proc(e: ^Editor) {
 autocomplete_after_input :: proc(e: ^Editor) {
 	state := &e.autocomplete
 	focused := model.focused_buffer(&e.model)
-	completable := focused != nil && (focused.kind == .File || focused.kind == .Calculator)
+	plugin_source := plugin_completion_source(e, focused)
+	completable := focused != nil && (focused.kind == .File || plugin_source != nil)
 	if !completable || e.vim.mode != .Insert {
 		if state.open || state.pending {
 			autocomplete_close(e)
@@ -318,10 +318,13 @@ autocomplete_after_input :: proc(e: ^Editor) {
 	if trigger_char || is_word_byte(prev) {
 		e.autocomplete.anchor = word_start(b)
 		e.autocomplete.buffer = focused.id
-		if trigger_char {
-			_ = autocomplete_request(e, .Character, prev)
-		} else {
-			_ = autocomplete_request(e, .Invoked, 0)
+		// Plugin completions are local; never ask a language server.
+		if plugin_source == nil {
+			if trigger_char {
+				_ = autocomplete_request(e, .Character, prev)
+			} else {
+				_ = autocomplete_request(e, .Invoked, 0)
+			}
 		}
 		autocomplete_rebuild_entries(e, focused)
 		e.autocomplete.open = len(e.autocomplete.entries) > 0 || e.autocomplete.pending
@@ -344,6 +347,8 @@ autocomplete_close :: proc(e: ^Editor) {
 	state.pending = false
 	state.docs_focused = false
 	state.buffer = model.NO_BUFFER
+	state.server = 0
+	state.seen_seq = 0
 	state.selected = 0
 	state.scroll = 0
 	clear_autocomplete_entries(e)

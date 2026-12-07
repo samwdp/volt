@@ -88,7 +88,7 @@ switch ($Task) {
     'test' {
         Invoke-Odin test "$Root\libs\buffer" "-out:$Out\buffer_test.exe" @Flags
         Invoke-Odin test "$Root\libs\host" "-out:$Out\host_test.exe" @Flags
-        Invoke-Odin test "$Root\libs\calculator" "-out:$Out\calculator_test.exe" @Flags
+        Invoke-Odin test "$Root\user\calculator" "-out:$Out\calculator_test.exe" @Flags
         Invoke-Odin test "$Root\libs\markdown" "-out:$Out\markdown_test.exe" @Flags
     }
     # SDL video state is process-global, so Plays run on one thread.

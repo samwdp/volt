@@ -84,6 +84,7 @@ acp_key_bindings := [?]sdk.Key_Binding {
 	kb("acp.subagent.next", .Workspace, .Normal, kc(']')),
 	kb("acp.subagent.previous", .Workspace, .Normal, kc('[')),
 	kb("acp.subagent.toggle", .Workspace, .Normal, kc('z'), kc('a')),
+	kb("acp.section.next", .Workspace, .Any, kc(TAB, MOD_CTRL)),
 	kb("acp.send", .Workspace, .Any, kc(ENTER, MOD_CTRL)),
 	kb("acp.send", .Workspace, .Any, kc('c', MOD_CTRL)),
 	kb("acp.pick-session", .Workspace, .Any, kc(' '), kc('a'), kc('p')),

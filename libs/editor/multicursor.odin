@@ -38,6 +38,11 @@ multicursor_needle :: proc(e: ^Editor) -> string {
 	return e.multicursor.needle if multicursor_active(e) else ""
 }
 
+// Byte length of each linked match (needle length, then edits through the primary cursor).
+multicursor_span :: proc(e: ^Editor) -> int {
+	return e.multicursor.span if multicursor_active(e) else 0
+}
+
 // multicursor.add-next-match: seeds Multicursor Mode from the word under the cursor, or else adds
 // a cursor at the next match after the primary one (wrapping around the Buffer).
 multicursor_add_next :: proc(e: ^Editor, b: ^buffer.Buffer) {
@@ -181,13 +186,22 @@ match_at :: proc(b: ^buffer.Buffer, offset: int, needle: string) -> bool {
 }
 
 // Byte range of the identifier word containing `offset`, if the cursor is on one.
+// Sitting just past a word (EOL / after the last character) still counts, like Vim `*`.
 @(private)
 word_at :: proc(b: ^buffer.Buffer, offset: int) -> (start, end: int, found: bool) {
 	n := buffer.length(b)
-	if offset < 0 || offset >= n || !is_word_byte(buffer.byte_at(b, offset)) {
+	if n == 0 {
 		return 0, 0, false
 	}
-	start, end = offset, offset + 1
+	at := offset
+	if at >= n ||
+	   at > 0 && !is_word_byte(buffer.byte_at(b, at)) && is_word_byte(buffer.byte_at(b, at - 1)) {
+		at -= 1
+	}
+	if at < 0 || at >= n || !is_word_byte(buffer.byte_at(b, at)) {
+		return 0, 0, false
+	}
+	start, end = at, at + 1
 	for start > 0 && is_word_byte(buffer.byte_at(b, start - 1)) {
 		start -= 1
 	}
@@ -218,9 +232,6 @@ multicursor_before :: proc(e: ^Editor) {
 	}
 	state.snapshot = buffer.contents(&focused.text, context.temp_allocator)
 	state.snapshot_gen = focused.text.edit_gen
-	if state.span == 0 {
-		state.span = len(state.needle)
-	}
 }
 
 @(private)
@@ -250,13 +261,17 @@ multicursor_after :: proc(e: ^Editor) {
 	inserted := after[prefix:len(after) - suffix]
 	delta := len(inserted) - len(removed)
 
-	primary_start := state.ranges[state.primary]
-	// Typing at the very end of the match (`a`, `A`) still belongs to it.
-	if prefix < primary_start || prefix + len(removed) > primary_start + state.span {
+	match_start := state.ranges[state.primary]
+	match_end := match_start + state.span
+	edit_end := prefix + len(removed)
+	// Overlap the linked match, or append at its end (`a` / `A` / `cw` trailing). Strictly
+	// before or after ends Multicursor Mode. Operators like `caw` / `dw` may extend past the
+	// word and still belong.
+	if edit_end < match_start || prefix > match_end {
 		multicursor_clear(e)
 		return
 	}
-	rel := prefix - primary_start
+	rel := prefix - match_start
 
 	// Mirror at the other matches, highest offset first. Offsets are pre-edit; those after the
 	// primary edit move by `delta` first.
@@ -284,7 +299,7 @@ multicursor_after :: proc(e: ^Editor) {
 			continue
 		}
 		at := starts[i] + rel
-		if starts[i] > primary_start {
+		if starts[i] > match_start {
 			at += delta
 		}
 		if at < 0 || at + len(removed) > buffer.length(b) {
@@ -307,17 +322,34 @@ multicursor_after :: proc(e: ^Editor) {
 	}
 	b.grouping = was_grouping
 	buffer.set_cursor(b, cursor)
-	// New starts: each match moves by `delta` for every applied edit before it.
-	for start, i in starts {
+
+	// Every linked match took the same edit at the same relative offset, so transform the match
+	// in match-relative coordinates once. An edit at or inside the start keeps the start (typing
+	// into an emptied match grows it); one beginning before the start pulls it back to the edit.
+	new_start := min(rel, 0)
+	new_end := state.span + delta
+	if state.span <= rel + len(removed) {
+		new_end = rel + len(inserted)
+	}
+	clear(&state.ranges)
+	primary := 0
+	for i in 0 ..< len(starts) {
+		if !applied[i] {
+			continue
+		}
 		shift := 0
-		for other, j in starts {
-			if applied[j] && other < start {
+		for j in 0 ..< len(starts) {
+			if applied[j] && starts[j] < starts[i] {
 				shift += delta
 			}
 		}
-		state.ranges[i] = start + shift
+		if i == state.primary {
+			primary = len(state.ranges)
+		}
+		append(&state.ranges, starts[i] + shift + new_start)
 	}
-	state.span += delta
+	state.primary = primary
+	state.span = max(new_end - new_start, 0)
 	state.snapshot_gen = b.edit_gen
 }
 

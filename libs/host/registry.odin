@@ -11,6 +11,15 @@ Registry :: struct {
 	hooks:         [dynamic]Registered_Hook,
 	key_bindings:  [dynamic]Registered_Key_Binding,
 	hook_bindings: [dynamic]Registered_Hook_Binding,
+	completion_sources: [dynamic]Registered_Completion_Source,
+}
+
+Registered_Completion_Source :: struct {
+	buffer:       string,
+	label:        string,
+	icon:         string,
+	items:        []sdk.Completion_Item,
+	package_name: string,
 }
 
 Registered_Command :: struct {
@@ -127,6 +136,18 @@ register_package_commands :: proc(registry: ^Registry, p: sdk.Package) -> Regist
 			},
 		)
 	}
+	for source in sdk.package_completion_sources(p) {
+		append(
+			&registry.completion_sources,
+			Registered_Completion_Source {
+				buffer = string(source.buffer),
+				label = string(source.label),
+				icon = string(source.icon),
+				items = sdk.completion_source_items(source),
+				package_name = package_name,
+			},
+		)
+	}
 	return nil
 }
 
@@ -183,6 +204,7 @@ registry_destroy :: proc(registry: ^Registry) {
 	delete(registry.hooks)
 	delete(registry.key_bindings)
 	delete(registry.hook_bindings)
+	delete(registry.completion_sources)
 	registry^ = {}
 }
 

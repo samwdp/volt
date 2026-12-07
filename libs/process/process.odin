@@ -802,12 +802,27 @@ resolve_program :: proc(program: string, allocator := context.allocator) -> (res
 		if found := search_path_program(program, allocator); found != "" {
 			return found, true
 		}
-		// Well-known Cursor Agent shim (GUI apps often miss the user PATH entry).
-		if program == "agent" {
+		// Well-known Grok / legacy agent shims (GUI apps often miss the user PATH entry).
+		if program == "grok" || program == "agent" {
 			if local, found := os.lookup_env("LOCALAPPDATA", context.temp_allocator); found && local != "" {
-				candidate, _ := filepath.join({local, "cursor-agent", "agent.cmd"}, context.temp_allocator)
+				shim := "grok.cmd" if program == "grok" else "agent.cmd"
+				candidate, _ := filepath.join({local, "cursor-agent", shim}, context.temp_allocator)
 				if os.exists(candidate) {
 					return strings.clone(candidate, allocator), true
+				}
+			}
+			if home, found := os.lookup_env("USERPROFILE", context.temp_allocator); found && home != "" {
+				names: []string
+				if program == "grok" {
+					names = {"grok.cmd", "grok.exe", "agent-host.exe"}
+				} else {
+					names = {"agent.cmd", "agent.exe"}
+				}
+				for name in names {
+					candidate, _ := filepath.join({home, ".grok", "bin", name}, context.temp_allocator)
+					if os.exists(candidate) {
+						return strings.clone(candidate, allocator), true
+					}
 				}
 			}
 		}
@@ -830,8 +845,9 @@ when ODIN_OS == .Windows {
 		}
 		exts: [dynamic]string
 		exts.allocator = context.temp_allocator
-		// Prefer exact name first, then each PATHEXT suffix.
-		append(&exts, "")
+		// PATHEXT first (cmd.exe / CreateProcess rules). Bare name last: Node/fnm ship
+		// extensionless `npm`/`npx` bash shims beside `npm.cmd`/`npx.cmd`; picking the
+		// shim makes CreateProcess fail with a useless "not recognized" style error.
 		for part in strings.split(pathext, ";", context.temp_allocator) {
 			e := strings.trim_space(part)
 			if len(e) == 0 {
@@ -842,6 +858,7 @@ when ODIN_OS == .Windows {
 			}
 			append(&exts, strings.to_upper(e, context.temp_allocator))
 		}
+		append(&exts, "")
 		for dir in strings.split(path_env, ";", context.temp_allocator) {
 			d := strings.trim_space(dir)
 			if len(d) == 0 {

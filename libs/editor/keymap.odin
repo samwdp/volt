@@ -302,16 +302,13 @@ Action :: enum {
 	Workspace_Window_Left,
 	Workspace_Window_Right,
 	Workspace_Window_Up,
-	// Overlay and plugin commands (handled in overlays.odin / calculator.odin / acp.odin).
+	// Overlay and plugin commands (handled in overlays.odin / acp.odin).
 	Autocomplete_Trigger,
 	Autocomplete_Next,
 	Autocomplete_Previous,
 	Autocomplete_Accept,
 	Autocomplete_Cancel,
 	Autocomplete_Docs,
-	Calculator_Open,
-	Calculator_Evaluate,
-	Calculator_Switch_Pane,
 	Acp_Disconnect,
 	Acp_Focus_Input,
 	Acp_Subagent_Toggle_Overlay,
@@ -345,6 +342,9 @@ Action :: enum {
 	Db_Open_Query,
 	Db_Execute,
 	Db_Tables,
+	// Rex terminal plugin (workspace-scoped session).
+	Rex_Attach,
+	Rex_New,
 }
 
 Modes :: bit_set[Mode]
@@ -359,6 +359,8 @@ Binding :: struct {
 	keys:    [MAX_CHORD_SEQ]input.Chord,
 	n:       int,
 	command: string,
+	// Declaring package: a `.Plugin_Buffer` binding applies only in Buffers it owns.
+	package_name: string,
 }
 
 // Replaces the keymap with the bindings of the activated Plugin Packages. Empty chord
@@ -370,6 +372,9 @@ install_plugins :: proc(e: ^Editor, registry: ^host.Registry) {
 	}
 	for hb in registry.hook_bindings {
 		append(&e.hook_bindings, hb)
+	}
+	for source in registry.completion_sources {
+		append(&e.completion_sources, source)
 	}
 	for kb in registry.key_bindings {
 		keys, n, ok := chords_from_abi(kb.chords, kb.chord_count)
@@ -384,16 +389,21 @@ install_plugins :: proc(e: ^Editor, registry: ^host.Registry) {
 				keys = keys,
 				n = n,
 				command = kb.command,
+				package_name = kb.package_name,
 			},
 		)
 	}
 }
 
+// Overlay rows and the keymap view User Library memory: drop them before a reload unmaps it.
 @(private)
 clear_plugins :: proc(e: ^Editor) {
+	autocomplete_close(e)
+	hover_close(e)
 	clear(&e.keymap)
 	clear(&e.commands)
 	clear(&e.hook_bindings)
+	clear(&e.completion_sources)
 }
 
 @(private)
@@ -494,12 +504,19 @@ scope_active :: proc(scope: sdk.Keymap_Scope, minor: Minor_Mode) -> bool {
 	case .Hover:
 		// Resolved by `hover_binding` while the overlay is open, never by the minor-mode lookup.
 		return false
+	case .Plugin_Buffer:
+		// Also needs the focused Buffer's owner: see `binding_active`.
+		return scope_active(.Workspace, minor)
 	}
 	return false
 }
 
+// `owner` is the package owning the focused Buffer (empty for editor-owned Buffers).
 @(private)
-binding_active :: proc(binding: Binding, mode: Mode, minor: Minor_Mode) -> bool {
+binding_active :: proc(binding: Binding, mode: Mode, minor: Minor_Mode, owner: string) -> bool {
+	if binding.scope == .Plugin_Buffer && (owner == "" || binding.package_name != owner) {
+		return false
+	}
 	return mode in binding.modes && scope_active(binding.scope, minor)
 }
 
@@ -529,10 +546,21 @@ lookup_sequence :: proc(
 	mode: Mode,
 	minor: Minor_Mode,
 	seq: []input.Chord,
+	owner := "",
 ) -> (
 	string,
 	bool,
 ) {
+	if owner != "" {
+		for binding in keymap {
+			if binding.scope == .Plugin_Buffer &&
+			   binding_active(binding, mode, minor, owner) &&
+			   binding.n == len(seq) &&
+			   sequence_matches(binding, seq) {
+				return binding.command, true
+			}
+		}
+	}
 	if scope, falls_through := fallthrough_scope(minor); falls_through {
 		for binding in keymap {
 			if binding.scope == scope &&
@@ -554,7 +582,7 @@ lookup_sequence :: proc(
 		}
 	}
 	for binding in keymap {
-		if binding_active(binding, mode, minor) &&
+		if binding_active(binding, mode, minor, owner) &&
 		   binding.n == len(seq) &&
 		   sequence_matches(binding, seq) {
 			return binding.command, true
@@ -577,12 +605,12 @@ preferred_scope :: proc(minor: Minor_Mode) -> (sdk.Keymap_Scope, bool) {
 }
 
 // True when some active binding continues past `seq` (longer match still possible).
-sequence_continues :: proc(keymap: []Binding, mode: Mode, minor: Minor_Mode, seq: []input.Chord) -> bool {
+sequence_continues :: proc(keymap: []Binding, mode: Mode, minor: Minor_Mode, seq: []input.Chord, owner := "") -> bool {
 	if len(seq) == 0 {
 		return false
 	}
 	for binding in keymap {
-		if !binding_active(binding, mode, minor) {
+		if !binding_active(binding, mode, minor, owner) {
 			continue
 		}
 		if binding.n > len(seq) && sequence_matches(binding, seq) {

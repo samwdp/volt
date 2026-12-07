@@ -8,6 +8,7 @@ import "libs:buffer"
 import "libs:editor"
 import "libs:model"
 import "libs:play"
+import "libs:ui"
 import "libs:pty"
 import "libs:shell"
 
@@ -106,7 +107,7 @@ play_terminal_vim_insert_only_pty :: proc(t: ^testing.T) {
 	play.assert_terminal_popup(t, &p)
 	play.assert_mode(t, &p, .Insert)
 	// GAP-003: terminal caret follows vim mode (Insert bar, Normal block).
-	testing.expect_value(t, app.caret_shape(p.app), app.Caret_Shape.Bar)
+	testing.expect_value(t, app.caret_shape(p.app), ui.Caret_Shape.Bar)
 
 	testing.expect(t, play.type_text(&p, "echo volt-vim-term"), "insert typing reaches PTY")
 	testing.expect(t, play.chord(&p, "enter"), "enter reaches PTY")
@@ -118,7 +119,7 @@ play_terminal_vim_insert_only_pty :: proc(t: ^testing.T) {
 
 	testing.expect(t, play.chord(&p, "escape"), "escape should enter Normal")
 	play.assert_mode(t, &p, .Normal)
-	testing.expect_value(t, app.caret_shape(p.app), app.Caret_Shape.Block)
+	testing.expect_value(t, app.caret_shape(p.app), ui.Caret_Shape.Block)
 
 	before := ""
 	if focused := editor.focused_buffer(&p.app.editor); focused != nil {
@@ -139,7 +140,7 @@ play_terminal_vim_insert_only_pty :: proc(t: ^testing.T) {
 
 	testing.expect(t, play.chord(&p, "i"), "i should re-enter Insert")
 	play.assert_mode(t, &p, .Insert)
-	testing.expect_value(t, app.caret_shape(p.app), app.Caret_Shape.Bar)
+	testing.expect_value(t, app.caret_shape(p.app), ui.Caret_Shape.Bar)
 }
 
 // Normal mode freezes full history into the Buffer; j/k scroll like any Buffer. Insert snaps back.
@@ -424,7 +425,7 @@ play_picker_buffers_lists_terminal_and_acp :: proc(t: ^testing.T) {
 	testing.expect(t, play.chord(&p, "escape"), "leave terminal Insert so chords reach the keymap")
 	workspace := model.active_workspace(&p.app.editor.model)
 	testing.expect(t, workspace != nil, "active workspace")
-	_ = model.create_buffer(&p.app.editor.model, workspace, "Cursor Agent", .Acp)
+	_ = model.create_buffer(&p.app.editor.model, workspace, "Grok (ACP)", .Acp)
 
 	testing.expect(t, play.run_command(&p, "picker.buffers"), "picker.buffers")
 	play.assert_picker_focus(t, &p, .Buffers)
@@ -434,7 +435,7 @@ play_picker_buffers_lists_terminal_and_acp :: proc(t: ^testing.T) {
 		if strings.contains(row.label, "terminal") || strings.contains(row.label, "Terminal") || strings.contains(row.label, "*terminal*") {
 			found_terminal = true
 		}
-		if strings.has_prefix(row.label, "Cursor Agent") {
+		if strings.has_prefix(row.label, "Grok (ACP)") {
 			found_acp = true
 		}
 	}
@@ -536,7 +537,7 @@ play_buffer_close_closes_terminal_and_acp :: proc(t: ^testing.T) {
 
 	workspace := model.active_workspace(&p.app.editor.model)
 	testing.expect(t, workspace != nil, "workspace")
-	acp_id := model.create_buffer(&p.app.editor.model, workspace, "Cursor Agent", .Acp)
+	acp_id := model.create_buffer(&p.app.editor.model, workspace, "Grok (ACP)", .Acp)
 	testing.expect(t, model.focus_buffer(workspace, acp_id), "focus ACP")
 	testing.expect(t, play.run_command(&p, "buffer.close"), "buffer.close ACP")
 	testing.expect(t, model.find_buffer(workspace, acp_id) == nil, "ACP Buffer removed")

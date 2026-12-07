@@ -20,7 +20,8 @@ Odin is the product tree at repo root (2026-12-03). Historical Rust→Odin pass 
 | P2 | ACP Output rich render | Tool body/diff/spinner; thinner than full markdown/image blit. See `PARITY_GAPS_CURSOR_ACP.md`. |
 | P2 | Terminal DECSCUSR / underline cursor | Insert→Bar only. |
 | P2 | Inactive-pane cursor | Only focused Pane draws cursor. |
-| P2 | Multicursor secondary wash | Outline/bar only; match wash may stay intentional. |
+| P2 | Multicursor secondary wash | Done: match wash on every linked range + MULTICURSOR mode chip. |
+| P2 | `libs/ui` migration (ADR 0015) | Done: picker, autocomplete, hover, toasts, plugin Buffer panel, scrollbar, carets, line/selection bands. Still raw `shell` draws: statusline, workspace/ACP docks, ACP view, popup chrome, gutter, FPS overlay. |
 
 ## Intentional omissions
 
@@ -30,7 +31,18 @@ Odin is the product tree at repo root (2026-12-03). Historical Rust→Odin pass 
 | `git.status-open-popup` | Status stays in Pane (room for sections); Popup holds pickers/streams. |
 | `interactive.*` | ACP + calculator cover it. |
 | ACP footer as navigable section | Status chrome only (user decision 2026-12-02). |
-| ACP `ctrl+s` / `ctrl+tab` overrides | Would shadow save and calculator pane switch. |
+| ACP `ctrl+s` override | Would shadow save. ACP `ctrl+tab` is a plain Workspace binding to `acp.section.next`; calculator's `Plugin_Buffer` binding wins inside its Buffers. |
+
+## Self-contained plugins (SDK ABI 4)
+
+The calculator is the reference self-contained plugin: evaluator (`user/calculator/`), commands, keys and completion items all compile into the User Library; the host has no calculator code. Seams it uses, generic for any package:
+
+| Seam | What |
+| --- | --- |
+| `Action_Kind.Native` + `Host_Api` | Command runs User Library code; host table: log, focused Buffer name, read / write / focus Buffers by name, Buffer panel. `libs/editor/plugin_api.odin`. |
+| Plugin-owned Buffers | `set_buffer_text` creates Scratch Buffers tagged `Buffer.plugin`; only the owner may rewrite them or set `panel_title` / `panel_text`. |
+| `Keymap_Scope.Plugin_Buffer` | Binding applies only while a Buffer the declaring package owns is focused; beats Workspace, else falls through. Replaces the old image/calculator ctrl+c ctrl+c cross-dispatch. |
+| `Completion_Source` | Package items for a named Buffer: exclusive autocomplete (no LSP) + hover docs (`Autocomplete_Provider.Plugin`, `Hover_Provider_Id.Plugin`). |
 
 ## Cursor / ACP detail
 

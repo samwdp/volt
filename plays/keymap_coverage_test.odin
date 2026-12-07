@@ -51,6 +51,10 @@ play_every_key_binding_resolves :: proc(t: ^testing.T) {
 					if _, known := editor.action_from_name(string(action.target)); !known {
 						fmt.sbprintf(&problems, "%s: unknown editor action %s\n", b.command, string(action.target))
 					}
+				case .Native:
+					if action.handler == nil {
+						fmt.sbprintf(&problems, "%s: native action without a handler\n", b.command)
+					}
 				case .Emit_Hook:
 					handled := false
 					for hb in e.hook_bindings {

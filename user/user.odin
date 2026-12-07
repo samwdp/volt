@@ -23,7 +23,7 @@ volt_user_chrome :: proc "c" () -> ^sdk.Chrome {
 }
 
 @(private)
-packages: [31]sdk.Package
+packages: [32]sdk.Package
 
 @(private)
 core_actions := [?]sdk.Action{{kind = .Log_Message, target = "Volt User Library loaded"}}
@@ -87,4 +87,5 @@ build_packages :: proc "contextless" () {
 	packages[28] = build_issues_package()
 	packages[29] = build_db_package()
 	packages[30] = build_ui_package()
+	packages[31] = build_rex_package()
 }

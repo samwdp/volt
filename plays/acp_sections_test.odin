@@ -9,6 +9,7 @@ import "clients:acp_client"
 import "libs:app"
 import "libs:editor"
 import "libs:play"
+import "libs:ui"
 
 // ctrl+tab walks the ACP Buffer's sections, Output is read-only with its own cursor, and a Visual
 // selection there yanks the text the user sees through the normal register / clipboard path.
@@ -77,9 +78,9 @@ play_acp_sections_navigate_select_and_yank :: proc(t: ^testing.T) {
 	play.keys(&p, "i")
 	testing.expect_value(t, editor.acp_section(session), editor.Acp_Section.Input)
 	play.assert_mode(t, &p, .Insert)
-	testing.expect_value(t, app.caret_shape(p.app), app.Caret_Shape.Bar)
+	testing.expect_value(t, app.caret_shape(p.app), ui.Caret_Shape.Bar)
 	play.chord(&p, "escape")
-	testing.expect_value(t, app.caret_shape(p.app), app.Caret_Shape.Block)
+	testing.expect_value(t, app.caret_shape(p.app), ui.Caret_Shape.Block)
 }
 
 // ctrl+j / ctrl+k keep moving Panes inside an ACP Buffer; section steps use ctrl+n / ctrl+p.

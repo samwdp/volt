@@ -3,10 +3,10 @@ package editor
 import "clients:lsp_client"
 import "core:strings"
 import "libs:buffer"
-import "libs:calculator"
+import "libs:host"
 import "libs:model"
 
-// Multi-provider autocomplete (Rust backends parity): LSP, snippets, buffer words, calculator.
+// Multi-provider autocomplete (Rust backends parity): LSP, snippets, buffer words, plugin sources.
 // Database provider omitted until Odin has a DB service. `source` or-group: first non-empty wins;
 // snippets always merge.
 
@@ -14,7 +14,8 @@ Autocomplete_Provider :: enum u8 {
 	Lsp,
 	Snippets,
 	Buffer,
-	Calculator,
+	// A User Library package's `Completion_Source` for the focused Buffer.
+	Plugin,
 }
 
 Autocomplete_Entry :: struct {
@@ -24,10 +25,10 @@ Autocomplete_Entry :: struct {
 	detail:        string,
 	documentation: string,
 	kind:          int, // LSP CompletionItemKind; 0 = none
-	kind_label:    string, // static literal
-	item_icon:     string, // static Codicon / NFM glyph
+	kind_label:    string, // static literal or User Library memory
+	item_icon:     string, // static Codicon / NFM glyph or User Library memory
 	provider:      Autocomplete_Provider,
-	provider_label: string, // static
+	provider_label: string, // static or User Library memory
 	has_edit:      bool,
 	edit_start:    int,
 	edit_end:      int,
@@ -60,7 +61,6 @@ ICON_PARAMETER :: "\uea92"
 ICON_RULER :: "\uea96"
 ICON_ENUM_MEMBER :: "\ueb5e"
 ICON_REFERENCES :: "\ueb36"
-ICON_CALC :: "\uea51"
 ICON_INFO :: "\uea74"
 ICON_ALERT :: "\uea6c"
 ICON_SIGNATURE :: "\uf12b"
@@ -98,6 +98,7 @@ append_entry :: proc(e: ^Editor, entry: Autocomplete_Entry) {
 }
 
 // Rebuilds visible entries from every provider for the current prefix (Rust merge order).
+// Buffers with a plugin source never take LSP: stale OLS completions must not steal the source or-group.
 @(private)
 autocomplete_rebuild_entries :: proc(e: ^Editor, focused: ^model.Buffer) {
 	clear_autocomplete_entries(e)
@@ -110,22 +111,23 @@ autocomplete_rebuild_entries :: proc(e: ^Editor, focused: ^model.Buffer) {
 	snip_prefix := autocomplete_snippet_prefix(focused)
 	source_filled := false
 
-	// 1. LSP (source or-group). While a request is in flight, reserve the group so buffer
-	// words do not steal the list before the server answers.
-	n_lsp := collect_lsp_entries(e, word_prefix)
-	if n_lsp > 0 || e.autocomplete.pending {
-		source_filled = true
-	}
-	// 2. Snippets (always — no or_group)
-	collect_snippet_entries(e, focused, snip_prefix)
-	// 3. Calculator (source, calculator buffers only)
-	if !source_filled && focused.kind == .Calculator {
-		n := collect_calculator_entries(e, word_prefix)
+	if source := plugin_completion_source(e, focused); source != nil {
+		// The plugin owns the source or-group.
+		n := collect_plugin_entries(e, source, word_prefix)
 		if n > 0 {
 			source_filled = true
 		}
+	} else {
+		// LSP (source or-group). While a request is in flight, reserve the group so buffer
+		// words do not steal the list before the server answers.
+		n_lsp := collect_lsp_entries(e, word_prefix)
+		if n_lsp > 0 || e.autocomplete.pending {
+			source_filled = true
+		}
 	}
-	// 4. Buffer words (source) — only when LSP is idle and empty
+	// Snippets (always — no or_group)
+	collect_snippet_entries(e, focused, snip_prefix)
+	// Buffer words (source) — only when the primary source provider is empty
 	if !source_filled {
 		collect_buffer_entries(e, focused, word_prefix)
 	}
@@ -265,26 +267,29 @@ collect_snippet_entries :: proc(e: ^Editor, focused: ^model.Buffer, prefix: stri
 }
 
 @(private)
-collect_calculator_entries :: proc(e: ^Editor, prefix: string) -> int {
+collect_plugin_entries :: proc(e: ^Editor, source: ^host.Registered_Completion_Source, prefix: string) -> int {
 	before := len(e.autocomplete.entries)
-	for sym in calculator.SYMBOLS {
-		if len(prefix) > 0 &&
-		   !strings.has_prefix(sym.replacement, prefix) &&
-		   !strings.has_prefix(sym.label, prefix) {
+	for item in source.items {
+		label, insert := string(item.label), string(item.insert_text)
+		// Already typed the full insert token — do not reopen on accept.
+		if len(prefix) > 0 && insert == prefix {
+			continue
+		}
+		if len(prefix) > 0 && !strings.has_prefix(insert, prefix) && !strings.has_prefix(label, prefix) {
 			continue
 		}
 		append_entry(
 			e,
 			Autocomplete_Entry {
-				label = sym.label,
-				insert_text = sym.replacement,
-				filter_text = sym.replacement,
-				detail = sym.detail,
-				documentation = sym.documentation,
-				kind_label = "Function",
-				item_icon = ICON_CALC,
-				provider = .Calculator,
-				provider_label = "Calculator",
+				label = label,
+				insert_text = insert,
+				filter_text = insert,
+				detail = string(item.detail),
+				documentation = string(item.documentation),
+				kind_label = string(item.kind),
+				item_icon = source.icon,
+				provider = .Plugin,
+				provider_label = source.label,
 				score = 80,
 			},
 		)

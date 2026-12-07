@@ -1,6 +1,8 @@
 package plays
 
+import "core:strings"
 import "core:testing"
+import "libs:app"
 import "libs:editor"
 import "libs:play"
 
@@ -40,11 +42,27 @@ play_multicursor_gn_seeds_then_adds_next_exact_match :: proc(t: ^testing.T) {
 	play.assert_multicursor(t, &p, 1)
 	play.assert_multicursor_needle(t, &p, "Volt")
 	play.assert_mode(t, &p, .Normal)
+	left, _ := app.statusline_text(p.app, context.temp_allocator)
+	testing.expectf(t, strings.has_prefix(left, "MULTICURSOR"), "mode chip: %q", left)
 
 	// The second adds the next exact match; the new cursor is the primary one.
 	play.keys(&p, "gn")
 	play.assert_multicursor(t, &p, 2)
 	play.assert_cursor(t, &p, 0, 22)
+}
+
+@(test)
+play_multicursor_seeds_from_end_of_word :: proc(t: ^testing.T) {
+	p, ok := play.open()
+	testing.expect(t, ok, "Play should open through the User Library")
+	defer play.close(&p)
+
+	seed(&p, "alpha beta alpha")
+	play.keys(&p, "$")
+	// Cursor sits past the last character; Multicursor Mode still seeds on that word.
+	play.keys(&p, "gn")
+	play.assert_multicursor(t, &p, 1)
+	play.assert_multicursor_needle(t, &p, "alpha")
 }
 
 @(test)

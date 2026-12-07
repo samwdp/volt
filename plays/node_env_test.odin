@@ -57,6 +57,48 @@ play_node_env_enrich_surfaces_npm_via_fnm :: proc(t: ^testing.T) {
 	testing.expect(t, found, "fnm installed but enrich still cannot resolve npm from GUI-like PATH")
 }
 
+// PATH lookup must prefer npx.cmd over the extensionless bash shim Node/fnm ship beside it.
+@(test)
+play_resolve_program_prefers_npx_cmd_over_bare_shim :: proc(t: ^testing.T) {
+	when ODIN_OS != .Windows {
+		return
+	}
+	temp, temp_err := os.temp_directory(context.temp_allocator)
+	testing.expect(t, temp_err == nil, "temp root")
+	if temp_err != nil {
+		return
+	}
+	dir, _ := filepath.join({temp, "volt-npx-resolve-play"}, context.temp_allocator)
+	_ = os.remove_all(dir)
+	testing.expect(t, os.make_directory(dir) == nil || os.make_directory(dir) == .Exist, "temp dir")
+	defer os.remove_all(dir)
+
+	bare, _ := filepath.join({dir, "npx"}, context.temp_allocator)
+	cmd, _ := filepath.join({dir, "npx.cmd"}, context.temp_allocator)
+	testing.expect(t, os.write_entire_file(bare, transmute([]u8)string("#!/usr/bin/env bash\n")) == nil)
+	testing.expect(t, os.write_entire_file(cmd, transmute([]u8)string("@ECHO OFF\n")) == nil)
+
+	old_path, had_path := os.lookup_env("PATH", context.allocator)
+	defer {
+		if had_path {
+			_ = os.set_env("PATH", old_path)
+		} else {
+			_ = os.unset_env("PATH")
+		}
+		delete(old_path)
+	}
+	_ = os.set_env("PATH", dir)
+
+	resolved, ok := process.resolve_program("npx", context.temp_allocator)
+	testing.expect(t, ok, "npx should resolve")
+	testing.expectf(
+		t,
+		strings.has_suffix(strings.to_lower(resolved, context.temp_allocator), ".cmd"),
+		"expected npx.cmd, got %q",
+		resolved,
+	)
+}
+
 @(test)
 play_node_env_parse_cmd_environment :: proc(t: ^testing.T) {
 	// Cover the SET parser through a public enrich path that no-ops without managers:

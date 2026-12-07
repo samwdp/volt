@@ -39,12 +39,20 @@ apply_acp_clients_runtime :: proc(a: ^App) {
 	}
 	clients := make([]editor.Acp_Client, len(a.settings.acp_clients), context.temp_allocator)
 	for c, i in a.settings.acp_clients {
+		pref := editor.Acp_Protocol_Preference.Auto
+		switch c.protocol_version {
+		case 1:
+			pref = .V1
+		case 2:
+			pref = .V2
+		}
 		clients[i] = {
 			id = c.id,
 			label = c.label,
 			program = c.program,
 			args = c.args[:],
 			logo = c.logo,
+			protocol_version = pref,
 		}
 	}
 	editor.set_acp_clients(&a.editor, clients)

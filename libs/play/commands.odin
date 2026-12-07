@@ -85,6 +85,7 @@ use_fixture_acp_client :: proc(p: ^Play) -> bool {
 			label   = "Fixture ACP",
 			program = "powershell.exe",
 			args    = {"-NoProfile", "-ExecutionPolicy", "Bypass", "-File", script},
+			protocol_version = .Auto,
 		}
 		editor.set_acp_clients(&p.app.editor, {client})
 		return true
@@ -98,13 +99,15 @@ use_fixture_acp_client :: proc(p: ^Play) -> bool {
 			label   = "Fixture ACP",
 			program = "python3",
 			args    = {script},
+			protocol_version = .Auto,
 		}
 		editor.set_acp_clients(&p.app.editor, {client})
 		return true
 	}
 }
 
-// Asserts the command is registered and runs an editor action (not a stub log message).
+// Asserts the command is registered and runs an editor action or User Library code (not a stub
+// log message).
 assert_command_real :: proc(t: ^testing.T, p: ^Play, name: string, loc := #caller_location) {
 	cmd, found := host.find_command(&p.app.plugins, name)
 	testing.expectf(t, found, "command %q should be registered", name, loc = loc)
@@ -115,8 +118,8 @@ assert_command_real :: proc(t: ^testing.T, p: ^Play, name: string, loc := #calle
 	for action in cmd.actions {
 		testing.expectf(
 			t,
-			action.kind == sdk.Action_Kind.Editor_Action,
-			"command %q should run an Editor_Action, got %v",
+			action.kind == sdk.Action_Kind.Editor_Action || (action.kind == .Native && action.handler != nil),
+			"command %q should run an Editor_Action or Native handler, got %v",
 			name,
 			action.kind,
 			loc = loc,

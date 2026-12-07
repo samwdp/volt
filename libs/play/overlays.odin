@@ -8,7 +8,7 @@ import "libs:buffer"
 import "libs:editor"
 import "libs:model"
 
-// Play helpers for the autocomplete overlay, the hover panel and the calculator.
+// Play helpers for the autocomplete overlay, the hover panel and the calculator plugin.
 
 // Pumps frames until the autocomplete overlay is open, or `timeout` elapses.
 wait_for_autocomplete :: proc(p: ^Play, timeout: time.Duration) -> bool {
@@ -70,18 +70,36 @@ assert_focus_kind :: proc(t: ^testing.T, p: ^Play, kind: model.Buffer_Kind, loc 
 	}
 }
 
-// Asserts the calculator Output Buffer text.
+CALCULATOR_INPUT :: "*calculator*"
+CALCULATOR_OUTPUT :: "*calculator output*"
+
+// The Buffer named `name` that package `plugin` owns in the active Workspace, or nil.
+plugin_buffer :: proc(p: ^Play, plugin, name: string) -> ^model.Buffer {
+	workspace := model.active_workspace(&p.app.editor.model)
+	if workspace == nil {
+		return nil
+	}
+	for &b in workspace.buffers {
+		if b.plugin == plugin && b.name == name {
+			return &b
+		}
+	}
+	return nil
+}
+
+// Asserts the calculator Output Buffer text and the panel under the Input.
 assert_calculator_output :: proc(t: ^testing.T, p: ^Play, expected: string, loc := #caller_location) {
-	output := editor.calculator_output(&p.app.editor)
+	output := plugin_buffer(p, "calculator", CALCULATOR_OUTPUT)
 	testing.expect(t, output != nil, "calculator Output Buffer should exist", loc = loc)
 	if output == nil {
 		return
 	}
 	actual := buffer.contents(&output.text, context.temp_allocator)
 	testing.expectf(t, actual == expected, "calculator output: expected %q, got %q", expected, actual, loc = loc)
+	input := plugin_buffer(p, "calculator", CALCULATOR_INPUT)
 	testing.expectf(
 		t,
-		editor.calculator_text(&p.app.editor) == expected,
+		input != nil && input.panel_text == expected,
 		"calculator panel text should match the Output Buffer",
 		loc = loc,
 	)
@@ -89,17 +107,12 @@ assert_calculator_output :: proc(t: ^testing.T, p: ^Play, expected: string, loc 
 
 // Replaces the calculator Input text and runs one frame.
 set_calculator_input :: proc(p: ^Play, text: string) -> bool {
-	workspace := model.active_workspace(&p.app.editor.model)
-	if workspace == nil {
+	input := plugin_buffer(p, "calculator", CALCULATOR_INPUT)
+	if input == nil {
 		return false
 	}
-	for &b in workspace.buffers {
-		if b.kind == .Calculator {
-			buffer.load(&b.text, text)
-			return app.frame(p.app)
-		}
-	}
-	return false
+	buffer.load(&input.text, text)
+	return app.frame(p.app)
 }
 
 // True when the focused Buffer's text ends with `suffix`.

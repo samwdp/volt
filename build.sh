@@ -115,7 +115,7 @@ case "$Task" in
   test)
     "$Odin_bin" test "$Root/libs/buffer" "-out:$Out/buffer_test" "${Flags[@]}"
     "$Odin_bin" test "$Root/libs/host" "-out:$Out/host_test" "${Flags[@]}"
-    "$Odin_bin" test "$Root/libs/calculator" "-out:$Out/calculator_test" "${Flags[@]}"
+    "$Odin_bin" test "$Root/user/calculator" "-out:$Out/calculator_test" "${Flags[@]}"
     "$Odin_bin" test "$Root/libs/markdown" "-out:$Out/markdown_test" "${Flags[@]}"
     ;;
   play)

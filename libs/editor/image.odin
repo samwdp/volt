@@ -83,7 +83,7 @@ image_zoom_reset :: proc(e: ^Editor) -> bool {
 	return true
 }
 
-// SVG rendered ↔ source. On a calculator Buffer, runs evaluate (shared Ctrl+c Ctrl+c chord).
+// SVG rendered ↔ source.
 image_toggle_mode :: proc(e: ^Editor) -> bool {
 	b := model.focused_buffer(&e.model)
 	if b != nil && b.kind == .Image && b.image_format == .Svg {
@@ -96,9 +96,6 @@ image_toggle_mode :: proc(e: ^Editor) -> bool {
 			b.line_wrap = false
 		}
 		return true
-	}
-	if b != nil && (b.kind == .Calculator || b.kind == .Calculator_Output) {
-		calculator_evaluate(e)
 	}
 	return false
 }

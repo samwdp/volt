@@ -6,7 +6,7 @@ package sdk
 import "core:c"
 
 // Bumped on any breaking change to the host/User Library boundary; the host hard-errors on mismatch.
-ABI_VERSION :: u32(3)
+ABI_VERSION :: u32(4)
 
 // Longest chord sequence a key binding may declare (`space g s`, `g g`, …).
 KEY_BINDING_MAX_CHORDS :: 8
@@ -39,12 +39,66 @@ Action_Kind :: enum u32 {
 	Emit_Hook,
 	// Runs the editor action named `target` (snake_case, e.g. `move_left`) on the focused Buffer.
 	Editor_Action,
+	// Runs `handler`: User Library code that drives the editor through the Host_Api.
+	Native,
 }
 
 Action :: struct {
-	kind:   Action_Kind,
-	target: cstring,
-	detail: cstring,
+	kind:    Action_Kind,
+	target:  cstring,
+	detail:  cstring,
+	// Only read for `.Native` actions.
+	handler: Native_Handler,
+}
+
+// Text that may hold any bytes (Buffer contents): pointer + length, not NUL-terminated.
+Text :: struct {
+	data: [^]u8,
+	len:  c.size_t,
+}
+
+Native_Handler :: #type proc "c" (api: ^Host_Api)
+
+// Editor services for Native actions. Buffers are looked up by name in the active Workspace.
+// Text the host returns views host memory that stays valid until the handler returns; text
+// passed to the host is copied. "Owned" Buffers are those the calling package created.
+Host_Api :: struct {
+	ctx:              rawptr,
+	// Writes a diagnostic message.
+	log:              proc "c" (ctx: rawptr, message: Text),
+	// Name of the focused Buffer; empty when none.
+	focused_buffer:   proc "c" (ctx: rawptr) -> Text,
+	// Writes the contents of the Buffer named `name` to `text`. False when there is none.
+	buffer_text:      proc "c" (ctx: rawptr, name: Text, text: ^Text) -> bool,
+	// Replaces the contents of an owned Buffer, creating it (unfocused) when absent. False when
+	// `name` belongs to a Buffer the package does not own.
+	set_buffer_text:  proc "c" (ctx: rawptr, name, text: Text) -> bool,
+	// Shows the Buffer named `name` in the active Pane, leaving Insert/Visual for Normal. False
+	// when there is none.
+	focus_buffer:     proc "c" (ctx: rawptr, name: Text) -> bool,
+	// Sets the panel drawn under an owned Buffer while it is focused; empty `text` hides it.
+	set_buffer_panel: proc "c" (ctx: rawptr, name, title, text: Text) -> bool,
+}
+
+// One autocomplete (and hover) entry a package offers inside one of its Buffers.
+Completion_Item :: struct {
+	label:         cstring,
+	insert_text:   cstring,
+	detail:        cstring,
+	documentation: cstring,
+	// Shown beside the label ("Function", "Constant"); nil for none.
+	kind:          cstring,
+}
+
+// Autocomplete items for the Buffer named `buffer`. While it is focused they replace language
+// server items, and hover shows the item whose `insert_text` is under the cursor.
+Completion_Source :: struct {
+	buffer:     cstring,
+	// Provider label and glyph shown in the overlays.
+	label:      cstring,
+	icon:       cstring,
+	items:      [^]Completion_Item,
+	item_count: c.size_t,
 }
 
 Command :: struct {
@@ -72,6 +126,8 @@ Keymap_Scope :: enum u32 {
 	Hover,
 	// Active while an oil listing (Directory Buffer) is focused; other chords fall through.
 	Oil,
+	// Active while a Buffer owned by the binding's package is focused; other chords fall through.
+	Plugin_Buffer,
 }
 
 Vim_Mode :: enum u32 {
@@ -116,6 +172,8 @@ Package :: struct {
 	hook_declaration_count: c.size_t,
 	hook_bindings:          [^]Hook_Binding,
 	hook_binding_count:     c.size_t,
+	completion_sources:      [^]Completion_Source,
+	completion_source_count: c.size_t,
 }
 
 Statusline_Kind :: enum u32 {
@@ -186,6 +244,7 @@ make_package :: proc "contextless" (
 	key_bindings: []Key_Binding = nil,
 	hook_declarations: []Hook_Declaration = nil,
 	hook_bindings: []Hook_Binding = nil,
+	completion_sources: []Completion_Source = nil,
 ) -> Package {
 	return {
 		name = name,
@@ -199,7 +258,24 @@ make_package :: proc "contextless" (
 		hook_declaration_count = c.size_t(len(hook_declarations)),
 		hook_bindings = raw_data(hook_bindings),
 		hook_binding_count = c.size_t(len(hook_bindings)),
+		completion_sources = raw_data(completion_sources),
+		completion_source_count = c.size_t(len(completion_sources)),
 	}
+}
+
+completion_source :: proc "contextless" (buffer, label, icon: cstring, items: []Completion_Item) -> Completion_Source {
+	return {buffer, label, icon, raw_data(items), c.size_t(len(items))}
+}
+
+text_of :: proc "contextless" (s: string) -> Text {
+	return {raw_data(s), c.size_t(len(s))}
+}
+
+text_string :: proc "contextless" (t: Text) -> string {
+	if t.len == 0 {
+		return ""
+	}
+	return string(t.data[:t.len])
 }
 
 // Reading helpers: view ABI lists as Odin slices.
@@ -222,4 +298,12 @@ package_hook_bindings :: proc "contextless" (p: Package) -> []Hook_Binding {
 
 command_actions :: proc "contextless" (cmd: Command) -> []Action {
 	return cmd.actions[:cmd.action_count]
+}
+
+package_completion_sources :: proc "contextless" (p: Package) -> []Completion_Source {
+	return p.completion_sources[:p.completion_source_count]
+}
+
+completion_source_items :: proc "contextless" (s: Completion_Source) -> []Completion_Item {
+	return s.items[:s.item_count]
 }

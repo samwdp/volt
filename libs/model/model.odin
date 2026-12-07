@@ -17,6 +17,8 @@ Buffer_Kind :: enum {
 	Command_Stream,
 	Picker,
 	Terminal,
+	// A Rex-server terminal block streamed into Volt (requires Rex installed).
+	Rex,
 	// An oil listing of the directory at path: one entry per line, directories end in /.
 	Directory,
 	Git_Status,
@@ -24,10 +26,6 @@ Buffer_Kind :: enum {
 	Acp,
 	// The read-only help text shown in the Popup by the help command.
 	Help,
-	// Calculator Input section: expressions evaluated into the Calculator_Output Buffer.
-	Calculator,
-	// Calculator Output section: results written by `calculator.evaluate`.
-	Calculator_Output,
 	// A web page: its header (URL, title) is text; the page itself is a WebView over the Pane.
 	Browser,
 	// Raster or SVG image: painted centered in the Pane (SVG source mode is plain text).
@@ -117,6 +115,11 @@ Buffer :: struct {
 	// Pdf Buffer: 1-based page cursor for future preview (stubs bump this today).
 	pdf_page:         int,
 	pdf_page_count:   int,
+	// Package that created this Buffer through the Plugin SDK Host_Api (owned); empty otherwise.
+	plugin:           string,
+	// Panel the owning package shows under this Buffer while focused (owned); hidden when empty.
+	panel_title:      string,
+	panel_text:       string,
 }
 
 // Row order of an oil listing; directories always come first.
@@ -173,6 +176,8 @@ Workspace :: struct {
 	is_default:  bool,
 	// Normalized project root of a Project Workspace; empty for the Default Workspace.
 	root:        string,
+	// Rex session id for this Workspace (one named session per Workspace). Empty until bound.
+	rex_session_id: string,
 	buffers:     [dynamic]Buffer,
 	panes:       [dynamic]Pane,
 	active_pane: int,
@@ -238,6 +243,9 @@ destroy_buffer :: proc(m: ^EditorModel, b: ^Buffer) {
 	delete(b.git_head, m.allocator)
 	delete(b.paren_depths)
 	delete(b.listing, m.allocator)
+	delete(b.plugin, m.allocator)
+	delete(b.panel_title, m.allocator)
+	delete(b.panel_text, m.allocator)
 }
 
 // Removes Buffer `id` from `w` and frees it. Panes showing it switch to `fallback`; a Popup showing
@@ -272,6 +280,7 @@ destroy_workspace :: proc(m: ^EditorModel, workspace: ^Workspace) {
 	delete(workspace.panes)
 	delete(workspace.name, m.allocator)
 	delete(workspace.root, m.allocator)
+	delete(workspace.rex_session_id, m.allocator)
 	if len(workspace.popup.title) > 0 {
 		delete(workspace.popup.title, m.allocator)
 	}
@@ -449,7 +458,7 @@ popup_remove_buffer :: proc(w: ^Workspace, id: Buffer_Id) {
 
 popup_kind_for_buffer :: proc(kind: Buffer_Kind) -> Popup_Kind {
 	#partial switch kind {
-	case .Terminal:
+	case .Terminal, .Rex:
 		return .Terminal
 	case .Help:
 		return .Help
