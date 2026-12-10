@@ -7,6 +7,15 @@
 #include <string.h>
 #include <webkit2/webkit2.h>
 
+/* GTK 3 (pulled in by WebKitGTK 4.1). Initialise once; GTK 3 has no gtk_is_initialized(). */
+static void ensure_gtk(void) {
+	static int initialized = 0;
+	if (!initialized) {
+		gtk_init(NULL, NULL);
+		initialized = 1;
+	}
+}
+
 typedef struct Page {
 	int workspace;
 	int buffer;
@@ -63,9 +72,7 @@ static void on_load_changed(WebKitWebView *view, WebKitLoadEvent event, gpointer
 
 Volt_Webview *volt_webview_create(void *native_parent, const char *user_data_dir) {
 	(void)user_data_dir;
-	if (!gtk_is_initialized()) {
-		gtk_init();
-	}
+	ensure_gtk();
 	Volt_Webview *host = calloc(1, sizeof(Volt_Webview));
 	if (!host) return NULL;
 	host->native_parent = native_parent;
@@ -79,7 +86,7 @@ void volt_webview_destroy(Volt_Webview *host) {
 	if (!host) return;
 	for (guint i = 0; i < host->pages->len; i++) {
 		Page *p = g_ptr_array_index(host->pages, i);
-		if (p->window) gtk_window_destroy(GTK_WINDOW(p->window));
+		if (p->window) gtk_widget_destroy(p->window);
 		free(p->url);
 		free(p);
 	}
@@ -111,11 +118,11 @@ void volt_webview_sync(
 		page = calloc(1, sizeof(Page));
 		page->workspace = workspace;
 		page->buffer = buffer;
-		page->window = gtk_window_new();
+		page->window = gtk_window_new(GTK_WINDOW_TOPLEVEL);
 		page->view = WEBKIT_WEB_VIEW(webkit_web_view_new());
 		g_object_set_data(G_OBJECT(page->view), "volt-host", host);
 		g_signal_connect(page->view, "load-changed", G_CALLBACK(on_load_changed), page);
-		gtk_window_set_child(GTK_WINDOW(page->window), GTK_WIDGET(page->view));
+		gtk_container_add(GTK_CONTAINER(page->window), GTK_WIDGET(page->view));
 		g_ptr_array_add(host->pages, page);
 	}
 	page->visible = visible;

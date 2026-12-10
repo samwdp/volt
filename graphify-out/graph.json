@@ -159,7 +159,7 @@
       "label": "build_volt_webview()",
       "file_type": "code",
       "source_file": "build.sh",
-      "source_location": "L68",
+      "source_location": "L69",
       "metadata": {
         "language": "bash",
         "kind": "bash_function"
@@ -174,7 +174,7 @@
       "label": "copy_runtime_tree()",
       "file_type": "code",
       "source_file": "build.sh",
-      "source_location": "L89",
+      "source_location": "L90",
       "metadata": {
         "language": "bash",
         "kind": "bash_function"
@@ -189,7 +189,7 @@
       "label": "build_volt_exe()",
       "file_type": "code",
       "source_file": "build.sh",
-      "source_location": "L99",
+      "source_location": "L100",
       "metadata": {
         "language": "bash",
         "kind": "bash_function"
@@ -204,7 +204,7 @@
       "label": "build_all()",
       "file_type": "code",
       "source_file": "build.sh",
-      "source_location": "L103",
+      "source_location": "L104",
       "metadata": {
         "language": "bash",
         "kind": "bash_function"
@@ -5565,8 +5565,8 @@
       "source_location": "L246",
       "_origin": "ast",
       "id": "vendor_tree_sitter_src_parser_ts_parser_compare_versions",
-      "community": 11,
-      "community_name": "ts_parser__recover",
+      "community": 3,
+      "community_name": "parser.c",
       "norm_label": "ts_parser__compare_versions()"
     },
     {
@@ -5576,8 +5576,8 @@
       "source_location": "",
       "_origin": "ast",
       "id": "errorcomparison",
-      "community": 11,
-      "community_name": "ts_parser__recover",
+      "community": 3,
+      "community_name": "parser.c",
       "norm_label": "errorcomparison"
     },
     {
@@ -5587,8 +5587,8 @@
       "source_location": "",
       "_origin": "ast",
       "id": "errorstatus",
-      "community": 11,
-      "community_name": "ts_parser__recover",
+      "community": 3,
+      "community_name": "parser.c",
       "norm_label": "errorstatus"
     },
     {
@@ -5763,8 +5763,8 @@
       "source_location": "L740",
       "_origin": "ast",
       "id": "vendor_tree_sitter_src_parser_ts_parser_has_included_range_difference",
-      "community": 26,
-      "community_name": "ts_parser__reuse_node",
+      "community": 3,
+      "community_name": "parser.c",
       "norm_label": "ts_parser__has_included_range_difference()"
     },
     {
@@ -5851,8 +5851,8 @@
       "source_location": "L1054",
       "_origin": "ast",
       "id": "vendor_tree_sitter_src_parser_ts_parser_accept",
-      "community": 2,
-      "community_name": "ts_parser__advance",
+      "community": 11,
+      "community_name": "ts_parser__recover",
       "norm_label": "ts_parser__accept()"
     },
     {
@@ -5895,8 +5895,8 @@
       "source_location": "L1225",
       "_origin": "ast",
       "id": "vendor_tree_sitter_src_parser_ts_parser_recover_to_state",
-      "community": 2,
-      "community_name": "ts_parser__advance",
+      "community": 11,
+      "community_name": "ts_parser__recover",
       "norm_label": "ts_parser__recover_to_state()"
     },
     {
@@ -5972,8 +5972,8 @@
       "source_location": "L1972",
       "_origin": "ast",
       "id": "vendor_tree_sitter_src_parser_ts_parser_has_outstanding_parse",
-      "community": 11,
-      "community_name": "ts_parser__recover",
+      "community": 3,
+      "community_name": "parser.c",
       "norm_label": "ts_parser_has_outstanding_parse()"
     },
     {
@@ -7908,8 +7908,8 @@
       "source_location": "L18",
       "_origin": "ast",
       "id": "vendor_tree_sitter_src_reusable_node_reusable_node_clear",
-      "community": 3,
-      "community_name": "parser.c",
+      "community": 26,
+      "community_name": "ts_parser__reuse_node",
       "norm_label": "reusable_node_clear()"
     },
     {
@@ -7930,8 +7930,8 @@
       "source_location": "",
       "_origin": "ast",
       "id": "vendor_tree_sitter_src_reusable_node_h_subtree",
-      "community": 3,
-      "community_name": "parser.c",
+      "community": 26,
+      "community_name": "ts_parser__reuse_node",
       "norm_label": "subtree"
     },
     {
@@ -7996,8 +7996,8 @@
       "source_location": "L81",
       "_origin": "ast",
       "id": "vendor_tree_sitter_src_reusable_node_reusable_node_reset",
-      "community": 3,
-      "community_name": "parser.c",
+      "community": 26,
+      "community_name": "ts_parser__reuse_node",
       "norm_label": "reusable_node_reset()"
     },
     {
@@ -8183,8 +8183,8 @@
       "source_location": "",
       "_origin": "ast",
       "id": "vendor_tree_sitter_src_stack_c_stackversion",
-      "community": 0,
-      "community_name": "stack.c",
+      "community": 11,
+      "community_name": "ts_parser__recover",
       "norm_label": "stackversion"
     },
     {
@@ -8194,8 +8194,8 @@
       "source_location": "",
       "_origin": "ast",
       "id": "stack",
-      "community": 0,
-      "community_name": "stack.c",
+      "community": 11,
+      "community_name": "ts_parser__recover",
       "norm_label": "stack"
     },
     {
@@ -8227,8 +8227,8 @@
       "source_location": "L324",
       "_origin": "ast",
       "id": "vendor_tree_sitter_src_stack_stack_iter",
-      "community": 0,
-      "community_name": "stack.c",
+      "community": 11,
+      "community_name": "ts_parser__recover",
       "norm_label": "stack__iter()"
     },
     {
@@ -8238,8 +8238,8 @@
       "source_location": "",
       "_origin": "ast",
       "id": "stackslicearray",
-      "community": 0,
-      "community_name": "stack.c",
+      "community": 11,
+      "community_name": "ts_parser__recover",
       "norm_label": "stackslicearray"
     },
     {
@@ -8249,8 +8249,8 @@
       "source_location": "",
       "_origin": "ast",
       "id": "stackcallback",
-      "community": 0,
-      "community_name": "stack.c",
+      "community": 11,
+      "community_name": "ts_parser__recover",
       "norm_label": "stackcallback"
     },
     {
@@ -8425,8 +8425,8 @@
       "source_location": "L534",
       "_origin": "ast",
       "id": "vendor_tree_sitter_src_stack_ts_stack_pop_count",
-      "community": 0,
-      "community_name": "stack.c",
+      "community": 11,
+      "community_name": "ts_parser__recover",
       "norm_label": "ts_stack_pop_count()"
     },
     {
@@ -8447,8 +8447,8 @@
       "source_location": "L552",
       "_origin": "ast",
       "id": "vendor_tree_sitter_src_stack_ts_stack_pop_pending",
-      "community": 0,
-      "community_name": "stack.c",
+      "community": 11,
+      "community_name": "ts_parser__recover",
       "norm_label": "ts_stack_pop_pending()"
     },
     {
@@ -8469,8 +8469,8 @@
       "source_location": "L575",
       "_origin": "ast",
       "id": "vendor_tree_sitter_src_stack_ts_stack_pop_error",
-      "community": 0,
-      "community_name": "stack.c",
+      "community": 11,
+      "community_name": "ts_parser__recover",
       "norm_label": "ts_stack_pop_error()"
     },
     {
@@ -8491,8 +8491,8 @@
       "source_location": "L597",
       "_origin": "ast",
       "id": "vendor_tree_sitter_src_stack_ts_stack_pop_all",
-      "community": 0,
-      "community_name": "stack.c",
+      "community": 11,
+      "community_name": "ts_parser__recover",
       "norm_label": "ts_stack_pop_all()"
     },
     {
@@ -8513,8 +8513,8 @@
       "source_location": "L624",
       "_origin": "ast",
       "id": "vendor_tree_sitter_src_stack_ts_stack_record_summary",
-      "community": 0,
-      "community_name": "stack.c",
+      "community": 11,
+      "community_name": "ts_parser__recover",
       "norm_label": "ts_stack_record_summary()"
     },
     {
@@ -8524,8 +8524,8 @@
       "source_location": "L639",
       "_origin": "ast",
       "id": "vendor_tree_sitter_src_stack_ts_stack_get_summary",
-      "community": 0,
-      "community_name": "stack.c",
+      "community": 11,
+      "community_name": "ts_parser__recover",
       "norm_label": "ts_stack_get_summary()"
     },
     {
@@ -8535,8 +8535,8 @@
       "source_location": "",
       "_origin": "ast",
       "id": "stacksummary",
-      "community": 0,
-      "community_name": "stack.c",
+      "community": 11,
+      "community_name": "ts_parser__recover",
       "norm_label": "stacksummary"
     },
     {
@@ -8557,8 +8557,8 @@
       "source_location": "L647",
       "_origin": "ast",
       "id": "vendor_tree_sitter_src_stack_ts_stack_has_advanced_since_error",
-      "community": 3,
-      "community_name": "parser.c",
+      "community": 11,
+      "community_name": "ts_parser__recover",
       "norm_label": "ts_stack_has_advanced_since_error()"
     },
     {
@@ -8579,8 +8579,8 @@
       "source_location": "L676",
       "_origin": "ast",
       "id": "vendor_tree_sitter_src_stack_ts_stack_renumber_version",
-      "community": 0,
-      "community_name": "stack.c",
+      "community": 11,
+      "community_name": "ts_parser__recover",
       "norm_label": "ts_stack_renumber_version()"
     },
     {
@@ -8590,8 +8590,8 @@
       "source_location": "L691",
       "_origin": "ast",
       "id": "vendor_tree_sitter_src_stack_ts_stack_swap_versions",
-      "community": 0,
-      "community_name": "stack.c",
+      "community": 11,
+      "community_name": "ts_parser__recover",
       "norm_label": "ts_stack_swap_versions()"
     },
     {
@@ -8634,8 +8634,8 @@
       "source_location": "L734",
       "_origin": "ast",
       "id": "vendor_tree_sitter_src_stack_ts_stack_halt",
-      "community": 2,
-      "community_name": "ts_parser__advance",
+      "community": 11,
+      "community_name": "ts_parser__recover",
       "norm_label": "ts_stack_halt()"
     },
     {
@@ -8667,8 +8667,8 @@
       "source_location": "L749",
       "_origin": "ast",
       "id": "vendor_tree_sitter_src_stack_ts_stack_is_halted",
-      "community": 0,
-      "community_name": "stack.c",
+      "community": 11,
+      "community_name": "ts_parser__recover",
       "norm_label": "ts_stack_is_halted()"
     },
     {
@@ -8689,8 +8689,8 @@
       "source_location": "L757",
       "_origin": "ast",
       "id": "vendor_tree_sitter_src_stack_ts_stack_resume",
-      "community": 0,
-      "community_name": "stack.c",
+      "community": 11,
+      "community_name": "ts_parser__recover",
       "norm_label": "ts_stack_resume()"
     },
     {
@@ -8700,8 +8700,8 @@
       "source_location": "L766",
       "_origin": "ast",
       "id": "vendor_tree_sitter_src_stack_ts_stack_clear",
-      "community": 3,
-      "community_name": "parser.c",
+      "community": 0,
+      "community_name": "stack.c",
       "norm_label": "ts_stack_clear()"
     },
     {
@@ -9118,8 +9118,8 @@
       "source_location": "L492",
       "_origin": "ast",
       "id": "vendor_tree_sitter_src_subtree_ts_subtree_new_node",
-      "community": 2,
-      "community_name": "ts_parser__advance",
+      "community": 11,
+      "community_name": "ts_parser__recover",
       "norm_label": "ts_subtree_new_node()"
     },
     {
@@ -9129,8 +9129,8 @@
       "source_location": "L535",
       "_origin": "ast",
       "id": "vendor_tree_sitter_src_subtree_ts_subtree_new_error_node",
-      "community": 2,
-      "community_name": "ts_parser__advance",
+      "community": 11,
+      "community_name": "ts_parser__recover",
       "norm_label": "ts_subtree_new_error_node()"
     },
     {
@@ -9437,8 +9437,8 @@
       "source_location": "L248",
       "_origin": "ast",
       "id": "vendor_tree_sitter_src_subtree_ts_subtree_alloc_size",
-      "community": 2,
-      "community_name": "ts_parser__advance",
+      "community": 11,
+      "community_name": "ts_parser__recover",
       "norm_label": "ts_subtree_alloc_size()"
     },
     {
@@ -19050,7 +19050,7 @@
       "relation": "defines",
       "confidence": "EXTRACTED",
       "source_file": "build.sh",
-      "source_location": "L68",
+      "source_location": "L69",
       "weight": 1.0,
       "_origin": "ast",
       "source": "build_sh_build",
@@ -19083,7 +19083,7 @@
       "relation": "defines",
       "confidence": "EXTRACTED",
       "source_file": "build.sh",
-      "source_location": "L103",
+      "source_location": "L104",
       "weight": 1.0,
       "_origin": "ast",
       "source": "build_sh_build",
@@ -19116,7 +19116,7 @@
       "relation": "defines",
       "confidence": "EXTRACTED",
       "source_file": "build.sh",
-      "source_location": "L99",
+      "source_location": "L100",
       "weight": 1.0,
       "_origin": "ast",
       "source": "build_sh_build",
@@ -19127,7 +19127,7 @@
       "relation": "defines",
       "confidence": "EXTRACTED",
       "source_file": "build.sh",
-      "source_location": "L89",
+      "source_location": "L90",
       "weight": 1.0,
       "_origin": "ast",
       "source": "build_sh_build",
@@ -19150,7 +19150,7 @@
       "relation": "calls",
       "confidence": "EXTRACTED",
       "source_file": "build.sh",
-      "source_location": "L112",
+      "source_location": "L113",
       "weight": 1.0,
       "context": "call",
       "_origin": "ast",
@@ -19162,24 +19162,12 @@
       "relation": "calls",
       "confidence": "EXTRACTED",
       "source_file": "build.sh",
-      "source_location": "L122",
-      "weight": 1.0,
-      "context": "call",
-      "_origin": "ast",
-      "source": "build_sh__entry",
-      "target": "build_sh_build_build_tree_sitter",
-      "confidence_score": 1.0
-    },
-    {
-      "relation": "calls",
-      "confidence": "EXTRACTED",
-      "source_file": "build.sh",
       "source_location": "L123",
       "weight": 1.0,
       "context": "call",
       "_origin": "ast",
       "source": "build_sh__entry",
-      "target": "build_sh_build_build_user_libraries",
+      "target": "build_sh_build_build_tree_sitter",
       "confidence_score": 1.0
     },
     {
@@ -19191,18 +19179,6 @@
       "context": "call",
       "_origin": "ast",
       "source": "build_sh__entry",
-      "target": "build_sh_build_copy_runtime_tree",
-      "confidence_score": 1.0
-    },
-    {
-      "relation": "calls",
-      "confidence": "EXTRACTED",
-      "source_file": "build.sh",
-      "source_location": "L107",
-      "weight": 1.0,
-      "context": "call",
-      "_origin": "ast",
-      "source": "build_sh_build_build_all",
       "target": "build_sh_build_build_user_libraries",
       "confidence_score": 1.0
     },
@@ -19210,24 +19186,12 @@
       "relation": "calls",
       "confidence": "EXTRACTED",
       "source_file": "build.sh",
-      "source_location": "L104",
+      "source_location": "L125",
       "weight": 1.0,
       "context": "call",
       "_origin": "ast",
-      "source": "build_sh_build_build_all",
-      "target": "build_sh_build_build_tree_sitter",
-      "confidence_score": 1.0
-    },
-    {
-      "relation": "calls",
-      "confidence": "EXTRACTED",
-      "source_file": "build.sh",
-      "source_location": "L105",
-      "weight": 1.0,
-      "context": "call",
-      "_origin": "ast",
-      "source": "build_sh_build_build_all",
-      "target": "build_build_volt_webview",
+      "source": "build_sh__entry",
+      "target": "build_sh_build_copy_runtime_tree",
       "confidence_score": 1.0
     },
     {
@@ -19239,7 +19203,19 @@
       "context": "call",
       "_origin": "ast",
       "source": "build_sh_build_build_all",
-      "target": "build_sh_build_copy_runtime_tree",
+      "target": "build_sh_build_build_user_libraries",
+      "confidence_score": 1.0
+    },
+    {
+      "relation": "calls",
+      "confidence": "EXTRACTED",
+      "source_file": "build.sh",
+      "source_location": "L105",
+      "weight": 1.0,
+      "context": "call",
+      "_origin": "ast",
+      "source": "build_sh_build_build_all",
+      "target": "build_sh_build_build_tree_sitter",
       "confidence_score": 1.0
     },
     {
@@ -19247,6 +19223,30 @@
       "confidence": "EXTRACTED",
       "source_file": "build.sh",
       "source_location": "L106",
+      "weight": 1.0,
+      "context": "call",
+      "_origin": "ast",
+      "source": "build_sh_build_build_all",
+      "target": "build_build_volt_webview",
+      "confidence_score": 1.0
+    },
+    {
+      "relation": "calls",
+      "confidence": "EXTRACTED",
+      "source_file": "build.sh",
+      "source_location": "L109",
+      "weight": 1.0,
+      "context": "call",
+      "_origin": "ast",
+      "source": "build_sh_build_build_all",
+      "target": "build_sh_build_copy_runtime_tree",
+      "confidence_score": 1.0
+    },
+    {
+      "relation": "calls",
+      "confidence": "EXTRACTED",
+      "source_file": "build.sh",
+      "source_location": "L107",
       "weight": 1.0,
       "context": "call",
       "_origin": "ast",
@@ -63089,5 +63089,5 @@
     }
   ],
   "hyperedges": [],
-  "built_at_commit": "8db77bd8ebc2db9531cf820b469c76267a9b98f7"
+  "built_at_commit": "8cb91726ef62efd97c0515fcf706b3f1eaa575d9"
 }

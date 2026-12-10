@@ -57,34 +57,45 @@ jobs:
         if: runner.os == 'macOS'
         run: brew install sdl3 sdl3_ttf sdl3_image
 
-      - name: Install Odin (pinned)
+      - name: Install Odin (pinned, Unix)
+        if: runner.os != 'Windows'
         shell: bash
         run: |
           set -euo pipefail
           url="https://github.com/odin-lang/Odin/releases/download/${ODIN_RELEASE}/${{ matrix.odin_asset }}"
           echo "Downloading $url"
           mkdir -p "$HOME/odin"
-          curl -fsSL "$url" -o odin-archive
-          if [[ "${{ matrix.odin_asset }}" == *.zip ]]; then
-            unzip -q odin-archive -d "$HOME/odin"
-          else
-            tar -xzf odin-archive -C "$HOME/odin"
-          fi
+          curl -fsSL "$url" -o odin-archive.tar.gz
+          tar -xzf odin-archive.tar.gz -C "$HOME/odin"
 
-          odin_bin="$(find "$HOME/odin" -maxdepth 3 -type f \( -name 'odin' -o -name 'odin.exe' \) | head -1)"
+          odin_bin="$(find "$HOME/odin" -maxdepth 3 -type f -name odin | head -1)"
           if [[ -z "$odin_bin" ]]; then
             echo "Failed to locate odin binary in $HOME/odin" >&2
             exit 1
           fi
-          odin_dir="$(dirname "$odin_bin")"
-          if [[ "${{ runner.os }}" == "Windows" ]]; then
-            echo "ODIN=$(cygpath -w "$odin_bin")" >> "$GITHUB_ENV"
-            echo "$(cygpath -w "$odin_dir")" >> "$GITHUB_PATH"
-          else
-            echo "ODIN=$odin_bin" >> "$GITHUB_ENV"
-            echo "$odin_dir" >> "$GITHUB_PATH"
-          fi
+          chmod +x "$odin_bin"
+          echo "ODIN=$odin_bin" >> "$GITHUB_ENV"
+          echo "$(dirname "$odin_bin")" >> "$GITHUB_PATH"
           "$odin_bin" version
+
+      - name: Install Odin (pinned, Windows)
+        if: runner.os == 'Windows'
+        shell: pwsh
+        run: |
+          $ErrorActionPreference = 'Stop'
+          $url = "https://github.com/odin-lang/Odin/releases/download/$env:ODIN_RELEASE/${{ matrix.odin_asset }}"
+          Write-Output "Downloading $url"
+          $dest = Join-Path $HOME 'odin'
+          New-Item -ItemType Directory -Force -Path $dest | Out-Null
+          $zip = Join-Path $PWD 'odin-archive.zip'
+          Invoke-WebRequest -Uri $url -OutFile $zip
+          Expand-Archive -Path $zip -DestinationPath $dest -Force
+
+          $odin = Get-ChildItem -Path $dest -Recurse -Filter 'odin.exe' -File | Select-Object -First 1
+          if (-not $odin) { throw "Failed to locate odin.exe in $dest" }
+          "ODIN=$($odin.FullName)" | Out-File -FilePath $env:GITHUB_ENV -Append -Encoding utf8
+          $odin.DirectoryName | Out-File -FilePath $env:GITHUB_PATH -Append -Encoding utf8
+          & $odin.FullName version
 
       - name: Build (Unix)
         if: runner.os != 'Windows'
