@@ -31,6 +31,7 @@ Odin is the product tree at repo root (2026-12-03). Historical Rust→Odin pass 
 | `git.status-open-popup` | Status stays in Pane (room for sections); Popup holds pickers/streams. |
 | `interactive.*` | ACP + calculator cover it. |
 | ACP footer as navigable section | Status chrome only (user decision 2026-12-02). |
+| Markdown table 1-wide columns | Rust padded body cells to 1 but delimiters to 3, misaligning narrow columns; Odin pads every column to at least 3 (`libs/markdown/table.odin`). |
 | ACP `ctrl+s` override | Would shadow save. ACP `ctrl+tab` is a plain Workspace binding to `acp.section.next`; calculator's `Plugin_Buffer` binding wins inside its Buffers. |
 
 ## Self-contained plugins (SDK ABI 4)

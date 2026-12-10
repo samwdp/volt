@@ -71,7 +71,24 @@ scroll_line :: proc(e: ^Editor) -> int {
 
 // Highest first-visible line that still fills the page (0 when the Buffer fits).
 max_scroll_line :: proc(e: ^Editor, b: ^model.Buffer) -> int {
-	return max(buffer.line_count(&b.text) - page_lines(e), 0)
+	lines := buffer.line_count(&b.text)
+	page := page_lines(e)
+	if !b.line_wrap || lines == 0 {
+		return max(lines - page, 0)
+	}
+	cols := wrap_cols(e)
+	rows := 0
+	top := lines
+	for i := lines - 1; i >= 0; i -= 1 {
+		line_text := buffer_line_text(&b.text, i, context.temp_allocator)
+		r := row_count_for_line(line_text, cols, context.temp_allocator)
+		if rows + r > page {
+			break
+		}
+		rows += r
+		top = i
+	}
+	return min(top, lines - 1)
 }
 
 // Scrolls `b` so its cursor sits at least `scrolloff` lines from the top and bottom edges.

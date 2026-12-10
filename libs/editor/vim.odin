@@ -279,6 +279,7 @@ handle_text :: proc(e: ^Editor, b: ^buffer.Buffer, text: string) {
 	}
 	// A closer typed at the start of a line moves it to its block's level (indent.odin).
 	reindent_electric_closer(e, b, text)
+	markdown_table_after_text(e, b, text)
 }
 
 // KEY_DOWN for Space/letters is followed by TEXT_INPUT; swallow that echo so it cannot
@@ -366,6 +367,12 @@ handle_chord :: proc(e: ^Editor, raw: input.Chord, minor: Minor_Mode) {
 		if command, ok := hover_binding(e, chord); ok {
 			run_command(e, command)
 			return
+		}
+		// Normal-mode Tab inside a Markdown table hops cells ahead of `pane.focus-next`.
+		if chord.key == input.KEY_TAB && chord.mods == {} && e.vim.mode == .Normal && !e.picker.open {
+			if focused := model.focused_buffer(&e.model); focused != nil && markdown_table_apply(e, &focused.text, .Normal_Tab) {
+				return
+			}
 		}
 	}
 	// Picker owns Escape even when a Global vim binding also claims it.
@@ -834,6 +841,7 @@ apply :: proc(e: ^Editor, b: ^buffer.Buffer, action: Action) {
 	case .Insert_Backspace:
 		if b.cursor > insert_edit_floor(e) {
 			buffer.delete_range(b, buffer.prev_char(b, b.cursor), b.cursor)
+			markdown_table_apply(e, b, .Format)
 		}
 	case .Insert_Delete:
 		// Forward delete (the Delete key in Insert and Replace). It joins the next line when the
@@ -843,11 +851,14 @@ apply :: proc(e: ^Editor, b: ^buffer.Buffer, action: Action) {
 		// (multicursor_after), and the ACP prompt is guarded by insert_edit_floor.
 		if b.cursor >= insert_edit_floor(e) && b.cursor < buffer.length(b) {
 			buffer.delete_range(b, b.cursor, buffer.next_char(b, b.cursor))
+			markdown_table_apply(e, b, .Format)
 		}
 	case .Insert_Newline:
-		insert_newline_indented(e, b)
+		if !markdown_table_apply(e, b, .Insert_Row) {
+			insert_newline_indented(e, b)
+		}
 	case .Insert_Tab:
-		if !accept_inline_ghost(e) {
+		if !accept_inline_ghost(e) && !markdown_table_apply(e, b, .Insert_Tab) {
 			insert_indent_unit(e, b)
 		}
 	case .Save:

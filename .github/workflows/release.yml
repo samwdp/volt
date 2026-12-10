@@ -2,115 +2,157 @@ name: release
 
 on:
   push:
+    branches:
+      - master
     tags:
       - "v*"
+  workflow_dispatch:
 
 permissions:
   contents: write
 
+concurrency:
+  group: release-${{ github.ref }}
+  cancel-in-progress: false
+
 jobs:
   build:
-    name: Build release (${{ matrix.os }})
+    name: Build (${{ matrix.label }})
     strategy:
       fail-fast: false
       matrix:
-        os:
-          - ubuntu-latest
-          - windows-latest
-          - macos-latest
+        include:
+          - os: windows-latest
+            label: windows-x64
+            artifact: volt-windows-x64.zip
+          - os: macos-latest
+            label: macos-arm64
+            artifact: volt-macos-arm64.zip
+          - os: ubuntu-latest
+            label: linux-x64
+            artifact: volt-linux-x64.zip
     runs-on: ${{ matrix.os }}
     steps:
       - name: Checkout
         uses: actions/checkout@v4
 
-      - name: Install Linux system dependencies
+      - name: Install Linux dependencies
         if: runner.os == 'Linux'
         run: |
           sudo apt-get update
-          sudo apt-get install -y build-essential pkg-config \
+          sudo apt-get install -y build-essential pkg-config zip \
             libsdl3-dev libsdl3-ttf-dev libsdl3-image-dev \
             libgtk-3-dev libwebkit2gtk-4.1-dev \
             libx11-dev libxext-dev libxrandr-dev libxcursor-dev libxi-dev \
             libgl1-mesa-dev libasound2-dev
 
+      - name: Install macOS dependencies
+        if: runner.os == 'macOS'
+        run: brew install sdl3 sdl3_ttf sdl3_image
+
       - name: Install Odin
         shell: bash
+        env:
+          GH_TOKEN: ${{ github.token }}
         run: |
           set -euo pipefail
-          curl -fsSL https://github.com/odin-lang/Odin/releases/latest/download/odin-${{ runner.os == 'Windows' && 'windows-amd64' || runner.os == 'macOS' && 'macos-amd64' || 'ubuntu-amd64' }}.zip -o odin.zip || true
-          if [[ ! -f odin.zip ]] || [[ ! -s odin.zip ]]; then
-            git clone --depth 1 https://github.com/odin-lang/Odin.git "$HOME/odin-src"
-            (cd "$HOME/odin-src" && ./build_odin.sh)
-            echo "ODIN=$HOME/odin-src/odin" >> "$GITHUB_ENV"
-            echo "$HOME/odin-src" >> "$GITHUB_PATH"
+          case "${{ runner.os }}-${{ runner.arch }}" in
+            Windows-X64)  pattern="odin-windows-amd64-.*\.zip$" ;;
+            macOS-ARM64)  pattern="odin-macos-arm64-.*\.tar\.gz$" ;;
+            macOS-X64)    pattern="odin-macos-amd64-.*\.tar\.gz$" ;;
+            Linux-X64)    pattern="odin-linux-amd64-.*\.tar\.gz$" ;;
+            *)            echo "Unsupported runner: ${{ runner.os }}-${{ runner.arch }}" >&2; exit 1 ;;
+          esac
+
+          asset_url="$(curl -fsSL -H "Authorization: Bearer $GH_TOKEN" \
+            https://api.github.com/repos/odin-lang/Odin/releases/latest \
+            | python3 -c "import json, re, sys; assets = json.load(sys.stdin)['assets']; print(next(a['browser_download_url'] for a in assets if re.search(sys.argv[1], a['name'])))" "$pattern")"
+
+          echo "Downloading $asset_url"
+          mkdir -p "$HOME/odin"
+          if [[ "$asset_url" == *.zip ]]; then
+            curl -fsSL "$asset_url" -o odin-archive.zip
+            unzip -q odin-archive.zip -d "$HOME/odin"
           else
-            mkdir -p "$HOME/odin"
-            unzip -q odin.zip -d "$HOME/odin"
-            echo "ODIN=$(find "$HOME/odin" -type f -name odin -o -name odin.exe | head -1)" >> "$GITHUB_ENV"
-            echo "$HOME/odin" >> "$GITHUB_PATH"
+            curl -fsSL "$asset_url" -o odin-archive.tar.gz
+            tar -xzf odin-archive.tar.gz -C "$HOME/odin"
           fi
 
-      - name: Build release (Unix)
+          odin_bin="$(find "$HOME/odin" -maxdepth 3 -type f \( -name 'odin' -o -name 'odin.exe' \) | head -1)"
+          if [[ -z "$odin_bin" ]]; then
+            echo "Failed to locate odin binary in $HOME/odin" >&2
+            exit 1
+          fi
+          odin_dir="$(dirname "$odin_bin")"
+          if [[ "${{ runner.os }}" == "Windows" ]]; then
+            odin_bin_native="$(cygpath -w "$odin_bin")"
+            odin_dir_native="$(cygpath -w "$odin_dir")"
+            echo "ODIN=$odin_bin_native" >> "$GITHUB_ENV"
+            echo "$odin_dir_native" >> "$GITHUB_PATH"
+          else
+            echo "ODIN=$odin_bin" >> "$GITHUB_ENV"
+            echo "$odin_dir" >> "$GITHUB_PATH"
+          fi
+          "$odin_bin" version
+
+      - name: Build (Unix)
         if: runner.os != 'Windows'
         run: |
           chmod +x ./build.sh ./user/build.sh
           ./build.sh build
 
-      - name: Build release (Windows)
+      - name: Build (Windows)
         if: runner.os == 'Windows'
         shell: pwsh
         run: ./build.ps1 build
 
-      - name: Stage release artifact
+      - name: Package zip (Unix)
+        if: runner.os != 'Windows'
+        run: |
+          set -euo pipefail
+          stage="$PWD/release-assets/bundle"
+          mkdir -p "$stage"
+          cp -f build/volt "$stage/volt"
+          chmod +x "$stage/volt"
+          for f in build/*.so build/*.dylib; do
+            [[ -f "$f" ]] || continue
+            base="$(basename "$f")"
+            [[ "$base" == user_wrong_abi.* ]] && continue
+            cp -f "$f" "$stage/$base"
+          done
+          for dir in config themes assets grammars snippets user; do
+            if [[ -d "build/$dir" ]]; then
+              cp -R "build/$dir" "$stage/$dir"
+            fi
+          done
+          zip_out="$PWD/release-assets/${{ matrix.artifact }}"
+          (cd "$stage" && zip -r "$zip_out" .)
+
+      - name: Package zip (Windows)
+        if: runner.os == 'Windows'
         shell: pwsh
         run: |
-          $releaseAssets = Join-Path $PWD "release-assets"
-          New-Item -ItemType Directory -Force -Path $releaseAssets | Out-Null
-          $ext = if ($env:RUNNER_OS -eq 'Windows') { '.exe' } else { '' }
-          $bundleName = "volt-$($env:RUNNER_OS.ToLower())-$($env:RUNNER_ARCH.ToLower()).zip"
-          $bundleRoot = Join-Path $releaseAssets "bundle-root"
-          $sourceRoot = Join-Path $PWD "build"
-          $sourceBinary = Join-Path $sourceRoot "volt$ext"
-          $userLib = if ($env:RUNNER_OS -eq 'Windows') {
-            Join-Path $sourceRoot "user.dll"
-          } elseif ($env:RUNNER_OS -eq 'macOS') {
-            Join-Path $sourceRoot "libuser.dylib"
-          } else {
-            Join-Path $sourceRoot "libuser.so"
+          $stage = Join-Path $PWD "release-assets\bundle"
+          New-Item -ItemType Directory -Force -Path $stage | Out-Null
+          Copy-Item "build\volt.exe" (Join-Path $stage "volt.exe") -Force
+          Get-ChildItem "build" -File -Filter '*.dll' | Where-Object { $_.Name -notlike 'user_wrong_abi.*' } | ForEach-Object {
+            Copy-Item $_.FullName (Join-Path $stage $_.Name) -Force
           }
-          $bundlePath = Join-Path $releaseAssets $bundleName
-
-          New-Item -ItemType Directory -Force -Path $bundleRoot | Out-Null
-          foreach ($name in @('assets','user','config','themes','snippets')) {
-            $src = Join-Path $sourceRoot $name
+          foreach ($dir in @('config', 'themes', 'assets', 'grammars', 'snippets', 'user')) {
+            $src = Join-Path "build" $dir
             if (Test-Path $src) {
-              Copy-Item -Path $src -Destination (Join-Path $bundleRoot $name) -Recurse
+              Copy-Item $src (Join-Path $stage $dir) -Recurse -Force
             }
           }
-          Copy-Item -Path $sourceBinary -Destination (Join-Path $bundleRoot "volt$ext")
-          if (Test-Path $userLib) {
-            Copy-Item -Path $userLib -Destination (Join-Path $bundleRoot (Split-Path $userLib -Leaf))
-          }
-          Get-ChildItem $sourceRoot -File -Filter '*.dll' -ErrorAction SilentlyContinue | ForEach-Object {
-            Copy-Item $_.FullName (Join-Path $bundleRoot $_.Name) -Force
-          }
-          Get-ChildItem $sourceRoot -File -Filter '*.so' -ErrorAction SilentlyContinue | ForEach-Object {
-            Copy-Item $_.FullName (Join-Path $bundleRoot $_.Name) -Force
-          }
-          Get-ChildItem $sourceRoot -File -Filter '*.dylib' -ErrorAction SilentlyContinue | ForEach-Object {
-            Copy-Item $_.FullName (Join-Path $bundleRoot $_.Name) -Force
-          }
+          $zipPath = Join-Path $PWD "release-assets\${{ matrix.artifact }}"
+          if (Test-Path $zipPath) { Remove-Item $zipPath -Force }
+          Compress-Archive -Path (Join-Path $stage '*') -DestinationPath $zipPath
 
-          if (Test-Path $bundlePath) {
-            Remove-Item -Path $bundlePath -Force
-          }
-          Compress-Archive -Path (Join-Path $bundleRoot '*') -DestinationPath $bundlePath
-
-      - name: Upload release artifact
+      - name: Upload artifact
         uses: actions/upload-artifact@v4
         with:
-          name: ${{ matrix.os }}-release
-          path: release-assets/*.zip
+          name: ${{ matrix.label }}
+          path: release-assets/${{ matrix.artifact }}
           if-no-files-found: error
 
   release:
@@ -118,14 +160,36 @@ jobs:
     needs: build
     runs-on: ubuntu-latest
     steps:
+      - name: Checkout
+        if: "!startsWith(github.ref, 'refs/tags/')"
+        uses: actions/checkout@v4
+
       - name: Download artifacts
         uses: actions/download-artifact@v4
         with:
           path: release-assets
           merge-multiple: true
 
-      - name: Create GitHub Release
+      - name: Update nightly tag
+        if: "!startsWith(github.ref, 'refs/tags/')"
+        run: |
+          git tag -f nightly "${{ github.sha }}"
+          git push -f origin nightly
+
+      - name: Publish tagged release
+        if: startsWith(github.ref, 'refs/tags/')
         uses: softprops/action-gh-release@v2
         with:
           files: release-assets/*.zip
           generate_release_notes: true
+
+      - name: Publish nightly release
+        if: "!startsWith(github.ref, 'refs/tags/')"
+        uses: softprops/action-gh-release@v2
+        with:
+          tag_name: nightly
+          name: "Nightly (${{ github.sha }})"
+          body: "Automated build from `master` at commit ${{ github.sha }}."
+          prerelease: true
+          make_latest: false
+          files: release-assets/*.zip

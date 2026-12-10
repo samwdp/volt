@@ -144,8 +144,14 @@ build_picker_preview :: proc(e: ^Editor, row: Picker_Row) -> (text, language: st
 	case .Undo_Tree:
 		return undo_tree_preview(e, row), "", 0
 	case .Acp_Permission:
-		if len(row.label) > 0 {
-			return strings.clone(row.label, e.model.allocator), "", 0
+		for &session in e.acp_sessions {
+			if session.client.process_id != e.acp_permission_session || !session.client.permission.active {
+				continue
+			}
+			title := session.client.permission.title
+			if len(title) > 0 {
+				return strings.clone(title, e.model.allocator), "", 0
+			}
 		}
 	}
 	if len(row.path) > 0 {

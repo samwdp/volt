@@ -434,8 +434,9 @@ fill_acp_permission_rows :: proc(e: ^Editor) {
 		if session.client.process_id != e.acp_permission_session || !session.client.permission.active {
 			continue
 		}
+		// Options stay short (Allow / Yes / No…); tool title / command lives in the preview split.
 		for option, i in session.client.permission.options {
-			label := picker_own_printf(e, "%s — %s", session.client.permission.title, option.name)
+			label := picker_own_printf(e, "%s", option.name)
 			append(&e.picker.items, Picker_Row{label = label, index = i})
 		}
 	}

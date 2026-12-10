@@ -299,3 +299,54 @@ play_viewport_half_page_scroll_centres_cursor_line :: proc(t: ^testing.T) {
 	play.assert_scroll_line(t, &p, 4 * half - centre)
 	play.chord(&p, "escape")
 }
+
+@(test)
+play_viewport_wrapped_eof_keeps_cursor_visible :: proc(t: ^testing.T) {
+	p, ok := play.open()
+	testing.expect(t, ok)
+	if !ok {
+		return
+	}
+	defer play.close(&p)
+
+	// Build a file where wrapped lines near the bottom add 4 extra visual rows.
+	page := play.page_lines(&p)
+	cols := editor.wrap_cols(&p.app.editor)
+	total := page + 20
+	long_2x := strings.repeat("a", cols + 10)
+	defer delete(long_2x)
+	long_3x := strings.repeat("b", cols * 2 + 10)
+	defer delete(long_3x)
+
+	sb := strings.builder_make()
+	defer strings.builder_destroy(&sb)
+	for i in 0 ..< total {
+		if i > 0 {
+			strings.write_byte(&sb, '\n')
+		}
+		switch i {
+		case total - 15, total - 13:
+			strings.write_string(&sb, long_2x)
+		case total - 8:
+			strings.write_string(&sb, long_3x)
+		case:
+			strings.write_string(&sb, "short")
+		}
+	}
+	text := strings.to_string(sb)
+	path, wrote := play.write_fixture("viewport_wrapped_eof.txt", text)
+	testing.expect(t, wrote)
+	if !wrote {
+		return
+	}
+	defer delete(path)
+	testing.expect(t, play.open_file(&p, path))
+	focused := editor.focused_buffer(&p.app.editor)
+	testing.expect(t, focused != nil && focused.line_wrap)
+
+	play.keys(&p, "G")
+	play.assert_cursor(t, &p, total - 1, 0)
+	// Logical max scroll would be total - page; with +4 wrapped visual rows, scroll must advance by 4
+	// so the last line and cursor remain inside the visible page.
+	testing.expect_value(t, play.scroll_line(&p), total - page + 4)
+}

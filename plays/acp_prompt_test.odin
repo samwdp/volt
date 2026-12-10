@@ -56,6 +56,17 @@ play_acp_prompt_permission_and_file_read :: proc(t: ^testing.T) {
 		time.sleep(10 * time.Millisecond)
 	}
 	testing.expect(t, opened, "permission request should open a picker")
+	if opened {
+		app.frame(p.app)
+		rows := editor.picker_rows(&p.app.editor)
+		testing.expect(t, len(rows) >= 1, "permission picker should list options")
+		if len(rows) >= 1 {
+			testing.expectf(t, rows[0].label == "Allow", "option label should be the choice name, got %q", rows[0].label)
+			testing.expectf(t, !strings.contains(rows[0].label, "Edit file"), "option label must not repeat the tool title: %q", rows[0].label)
+		}
+		preview := editor.picker_preview_text(&p.app.editor)
+		testing.expectf(t, preview == "Edit file", "preview split should show the tool title, got %q", preview)
+	}
 	// While the picker is up, typing in the ACP input is unaffected by streamed text.
 	play.chord(&p, "enter")
 
@@ -65,7 +76,7 @@ play_acp_prompt_permission_and_file_read :: proc(t: ^testing.T) {
 	text := buffer.contents(&target.text, context.temp_allocator)
 	testing.expectf(t, strings.contains(text, "## You\n"), "prompt echoed: %q", text)
 	testing.expectf(t, strings.contains(text, "read: on disk edited"), "read saw the unsaved Buffer: %q", text)
-	testing.expectf(t, strings.contains(text, "• Edit file [completed]"), "tool call rendered: %q", text)
+	testing.expectf(t, strings.contains(text, "Edit file [completed]"), "tool call rendered: %q", text)
 	testing.expectf(t, strings.contains(text, "──── ready ·"), "turn ended: %q", text)
 	// The input region is empty again after sending.
 	testing.expectf(t, strings.has_suffix(text, "ctrl+enter sends ────\n"), "input cleared: %q", text)
