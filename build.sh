@@ -62,7 +62,8 @@ build_tree_sitter() {
     return 0
   fi
   local cc="${CC:-cc}"
-  "$cc" -O2 -shared -fPIC -std=c11 "-I$ts/include" "-I$ts/src" "$ts/src/lib.c" -o "$dll"
+  # -std=c11 hides POSIX/glibc extensions (fdopen, le16toh) that tree-sitter needs.
+  "$cc" -O2 -shared -fPIC -std=c11 -D_DEFAULT_SOURCE "-I$ts/include" "-I$ts/src" "$ts/src/lib.c" -o "$dll"
 }
 
 build_volt_webview() {

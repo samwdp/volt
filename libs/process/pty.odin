@@ -207,7 +207,7 @@ launch_pty_windows :: proc(r: ^Process_Registry, spec: Process_Launch, cols, row
 	id = register(
 		r,
 		spec,
-		Owned_Process{process = pi.hProcess, job = job, stdin = in_w, stdout = out_r, pty = pc, running = true},
+		Owned_Process{native = {process = pi.hProcess, job = job, stdin = in_w, stdout = out_r, pty = pc}, running = true},
 	)
 	return id, true
 }

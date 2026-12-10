@@ -6,7 +6,6 @@ import "core:path/filepath"
 import "core:strings"
 import "libs:buffer"
 import "libs:model"
-import win "core:sys/windows"
 
 // True when `path` should open as a Pdf Buffer.
 is_pdf_path :: proc(path: string) -> bool {
@@ -90,26 +89,9 @@ pdf_previous_page :: proc(e: ^Editor) -> bool {
 
 // OS default handler for an absolute path (Explorer / xdg-open / open). Shared with oil.
 open_path_external :: proc(e: ^Editor, path: string) -> bool {
-	when ODIN_OS == .Windows {
-		native, _ := strings.replace_all(path, "/", "\\", context.temp_allocator)
-		result := win.ShellExecuteW(
-			nil,
-			win.utf8_to_wstring("open"),
-			win.utf8_to_wstring(native),
-			nil,
-			nil,
-			win.SW_SHOWNORMAL,
-		)
-		if uintptr(rawptr(result)) <= 32 {
-			log_message(e, fmt.tprintf("cannot open %s externally", native))
-			return false
-		}
-		return true
-	} else {
-		if !oil_open_external_unix(path) {
-			log_message(e, fmt.tprintf("cannot open %s externally", path))
-			return false
-		}
-		return true
+	if !open_external_platform(path) {
+		log_message(e, fmt.tprintf("cannot open %s externally", path))
+		return false
 	}
+	return true
 }

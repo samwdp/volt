@@ -15,6 +15,10 @@ concurrency:
   group: release-${{ github.ref }}
   cancel-in-progress: false
 
+env:
+  # Pinned to TOOLCHAIN.md (`dev-2026-11-nightly:9a69916`). Bump both together.
+  ODIN_RELEASE: dev-2026-11
+
 jobs:
   build:
     name: Build (${{ matrix.label }})
@@ -25,12 +29,15 @@ jobs:
           - os: windows-latest
             label: windows-x64
             artifact: volt-windows-x64.zip
+            odin_asset: odin-windows-amd64-dev-2026-11.zip
           - os: macos-latest
             label: macos-arm64
             artifact: volt-macos-arm64.zip
+            odin_asset: odin-macos-arm64-dev-2026-11.tar.gz
           - os: ubuntu-latest
             label: linux-x64
             artifact: volt-linux-x64.zip
+            odin_asset: odin-linux-amd64-dev-2026-11.tar.gz
     runs-on: ${{ matrix.os }}
     steps:
       - name: Checkout
@@ -50,32 +57,18 @@ jobs:
         if: runner.os == 'macOS'
         run: brew install sdl3 sdl3_ttf sdl3_image
 
-      - name: Install Odin
+      - name: Install Odin (pinned)
         shell: bash
-        env:
-          GH_TOKEN: ${{ github.token }}
         run: |
           set -euo pipefail
-          case "${{ runner.os }}-${{ runner.arch }}" in
-            Windows-X64)  pattern="odin-windows-amd64-.*\.zip$" ;;
-            macOS-ARM64)  pattern="odin-macos-arm64-.*\.tar\.gz$" ;;
-            macOS-X64)    pattern="odin-macos-amd64-.*\.tar\.gz$" ;;
-            Linux-X64)    pattern="odin-linux-amd64-.*\.tar\.gz$" ;;
-            *)            echo "Unsupported runner: ${{ runner.os }}-${{ runner.arch }}" >&2; exit 1 ;;
-          esac
-
-          asset_url="$(curl -fsSL -H "Authorization: Bearer $GH_TOKEN" \
-            https://api.github.com/repos/odin-lang/Odin/releases/latest \
-            | python3 -c "import json, re, sys; assets = json.load(sys.stdin)['assets']; print(next(a['browser_download_url'] for a in assets if re.search(sys.argv[1], a['name'])))" "$pattern")"
-
-          echo "Downloading $asset_url"
+          url="https://github.com/odin-lang/Odin/releases/download/${ODIN_RELEASE}/${{ matrix.odin_asset }}"
+          echo "Downloading $url"
           mkdir -p "$HOME/odin"
-          if [[ "$asset_url" == *.zip ]]; then
-            curl -fsSL "$asset_url" -o odin-archive.zip
-            unzip -q odin-archive.zip -d "$HOME/odin"
+          curl -fsSL "$url" -o odin-archive
+          if [[ "${{ matrix.odin_asset }}" == *.zip ]]; then
+            unzip -q odin-archive -d "$HOME/odin"
           else
-            curl -fsSL "$asset_url" -o odin-archive.tar.gz
-            tar -xzf odin-archive.tar.gz -C "$HOME/odin"
+            tar -xzf odin-archive -C "$HOME/odin"
           fi
 
           odin_bin="$(find "$HOME/odin" -maxdepth 3 -type f \( -name 'odin' -o -name 'odin.exe' \) | head -1)"
@@ -85,10 +78,8 @@ jobs:
           fi
           odin_dir="$(dirname "$odin_bin")"
           if [[ "${{ runner.os }}" == "Windows" ]]; then
-            odin_bin_native="$(cygpath -w "$odin_bin")"
-            odin_dir_native="$(cygpath -w "$odin_dir")"
-            echo "ODIN=$odin_bin_native" >> "$GITHUB_ENV"
-            echo "$odin_dir_native" >> "$GITHUB_PATH"
+            echo "ODIN=$(cygpath -w "$odin_bin")" >> "$GITHUB_ENV"
+            echo "$(cygpath -w "$odin_dir")" >> "$GITHUB_PATH"
           else
             echo "ODIN=$odin_bin" >> "$GITHUB_ENV"
             echo "$odin_dir" >> "$GITHUB_PATH"
@@ -161,7 +152,7 @@ jobs:
     runs-on: ubuntu-latest
     steps:
       - name: Checkout
-        if: "!startsWith(github.ref, 'refs/tags/')"
+        if: github.ref == 'refs/heads/master'
         uses: actions/checkout@v4
 
       - name: Download artifacts
@@ -171,7 +162,7 @@ jobs:
           merge-multiple: true
 
       - name: Update nightly tag
-        if: "!startsWith(github.ref, 'refs/tags/')"
+        if: github.ref == 'refs/heads/master'
         run: |
           git tag -f nightly "${{ github.sha }}"
           git push -f origin nightly
@@ -184,7 +175,7 @@ jobs:
           generate_release_notes: true
 
       - name: Publish nightly release
-        if: "!startsWith(github.ref, 'refs/tags/')"
+        if: github.ref == 'refs/heads/master'
         uses: softprops/action-gh-release@v2
         with:
           tag_name: nightly

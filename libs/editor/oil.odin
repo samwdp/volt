@@ -4,7 +4,6 @@ import "core:fmt"
 import "core:os"
 import "core:slice"
 import "core:strings"
-import win "core:sys/windows"
 import "libs:buffer"
 import "libs:model"
 
@@ -238,20 +237,6 @@ oil_show_help :: proc(e: ^Editor) -> bool {
 
 // Moves `path` (a file or directory) to the system trash.
 oil_trash :: proc(path: string) -> bool {
-	when ODIN_OS == .Windows {
-		native, _ := strings.replace_all(path, "/", "\\", context.temp_allocator)
-		// pFrom is a list of paths, each NUL-terminated, ending with an extra NUL.
-		from := win.utf8_to_utf16(native, context.temp_allocator)
-		list := make([]u16, len(from) + 2, context.temp_allocator)
-		copy(list, from)
-		op := win.SHFILEOPSTRUCTW {
-			wFunc  = win.FO_DELETE,
-			pFrom  = cstring16(raw_data(list)),
-			fFlags = win.FOF_ALLOWUNDO | win.FOF_NOCONFIRMATION | win.FOF_SILENT | win.FOF_NOERRORUI,
-		}
-		return win.SHFileOperationW(&op) == 0 && !op.fAnyOperationsAborted
-	} else {
-		return oil_trash_unix(path)
-	}
+	return oil_trash_platform(path)
 }
 

@@ -1,4 +1,8 @@
-#+build !windows
+#+build darwin, linux
+// POSIX platform core for the Process Registry, shared by the macOS and Linux layers:
+// fork/exec with a process group, pipes, pseudo terminals, and waitpid.
+// Implements the `platform_*` contract used by process.odin (see its header).
+// Per-OS constants live in platform_darwin.odin and platform_linux.odin.
 package process
 
 import "core:c"
@@ -22,19 +26,181 @@ Winsize :: struct {
 	ws_ypixel: u16,
 }
 
-when ODIN_OS == .Darwin {
-	TIOCSWINSZ :: c.ulong(0x80087467)
-	TIOCSCTTY  :: c.ulong(0x20007461)
-} else {
-	// Linux and other ELF Unix.
-	TIOCSWINSZ :: c.ulong(0x5414)
-	TIOCSCTTY  :: c.ulong(0x540E)
-}
-
 INVALID_FD :: posix.FD(-1)
 
+// POSIX handles of an Owned Process. Pipe-backed processes use stdin/stdout/stderr; a terminal
+// uses one pty master for stdin and stdout and has no stderr.
+Owned_Process_Native :: struct {
+	pid:    int,
+	pgid:   int,
+	stdin:  posix.FD,
+	stdout: posix.FD,
+	stderr: posix.FD,
+	// Master side of a pseudo terminal; INVALID_FD for pipe-backed processes.
+	pty:    posix.FD,
+}
+
+Stdin_Handle :: posix.FD
+Stream_Handle :: posix.FD
+
+platform_handle_valid :: proc(handle: Stdin_Handle) -> bool {
+	return handle >= 0
+}
+
+platform_launch :: proc(r: ^Process_Registry, spec: Process_Launch) -> (id: Owned_Process_Id, ok: bool) {
+	return launch_unix(r, spec)
+}
+
+platform_launch_terminal :: proc(
+	r: ^Process_Registry,
+	spec: Process_Launch,
+	cols, rows: int,
+) -> (
+	id: Owned_Process_Id,
+	ok: bool,
+) {
+	return launch_pty_unix(r, spec, cols, rows)
+}
+
+platform_resize_terminal :: proc(r: ^Process_Registry, id: Owned_Process_Id, cols, rows: int) -> bool {
+	entry := find(r, id)
+	if entry == nil || entry.pty < 0 {
+		return false
+	}
+	return apply_winsize(entry.pty, cols, rows)
+}
+
+platform_resolve_program :: proc(program: string, allocator := context.allocator) -> (resolved: string, ok: bool) {
+	if len(program) == 0 {
+		return "", false
+	}
+	if strings.contains(program, "/") {
+		if os.exists(program) {
+			return strings.clone(program, allocator), true
+		}
+		return "", false
+	}
+	if found := search_path_program(program, allocator); found != "" {
+		return found, true
+	}
+	return "", false
+}
+
+// Named for node_env.odin, which asks the platform layer for a program on PATH.
+search_path_program :: proc(program: string, allocator := context.allocator) -> string {
+	path_env, ok := os.lookup_env("PATH", context.temp_allocator)
+	if !ok || path_env == "" {
+		return ""
+	}
+	for dir in strings.split(path_env, ":", context.temp_allocator) {
+		d := strings.trim_space(dir)
+		if len(d) == 0 {
+			continue
+		}
+		candidate, _ := filepath.join({d, program}, context.temp_allocator)
+		if os.exists(candidate) {
+			return strings.clone(candidate, allocator)
+		}
+	}
+	return ""
+}
+
+platform_observe_exit :: proc(entry: ^Owned_Process) {
+	if entry.exited || entry.pid <= 0 {
+		return
+	}
+	status: c.int
+	w := posix.waitpid(posix.pid_t(entry.pid), &status, {.NOHANG})
+	if w <= 0 {
+		return
+	}
+	if posix.WIFEXITED(status) {
+		entry.exit_code = int(posix.WEXITSTATUS(status))
+	} else if posix.WIFSIGNALED(status) {
+		entry.exit_code = 128 + int(posix.WTERMSIG(status))
+	} else {
+		entry.exit_code = -1
+	}
+	entry.exited = true
+	entry.running = false
+	entry.pid = 0
+}
+
+// Terminates the process group (SIGTERM, then SIGKILL) without closing pipes yet.
+platform_kill_tree :: proc(entry: ^Owned_Process) {
+	if entry.pgid > 0 {
+		_ = posix.kill(posix.pid_t(-entry.pgid), .SIGTERM)
+		time.sleep(50 * time.Millisecond)
+		_ = posix.kill(posix.pid_t(-entry.pgid), .SIGKILL)
+	} else if entry.pid > 0 {
+		_ = posix.kill(posix.pid_t(entry.pid), .SIGTERM)
+		time.sleep(50 * time.Millisecond)
+		_ = posix.kill(posix.pid_t(entry.pid), .SIGKILL)
+	}
+}
+
+platform_release :: proc(entry: ^Owned_Process) {
+	platform_kill_tree(entry)
+	if entry.pid > 0 {
+		status: c.int
+		_ = posix.waitpid(posix.pid_t(entry.pid), &status, {})
+		entry.pid = 0
+	}
+	platform_close_pipes(entry)
+}
+
+platform_close_pipes :: proc(entry: ^Owned_Process) {
+	if entry.pty >= 0 {
+		// stdin/stdout alias the master; close once.
+		close_fd(entry.pty)
+		entry.pty = INVALID_FD
+		entry.stdin = INVALID_FD
+		entry.stdout = INVALID_FD
+		entry.stderr = INVALID_FD
+		return
+	}
+	close_fd(entry.stdin)
+	close_fd(entry.stdout)
+	close_fd(entry.stderr)
+	entry.stdin = INVALID_FD
+	entry.stdout = INVALID_FD
+	entry.stderr = INVALID_FD
+}
+
+// Reads whatever is buffered on a non-blocking fd.
+platform_read_available :: proc(fd: Stream_Handle, dst: ^[dynamic]u8) {
+	if fd < 0 {
+		return
+	}
+	buf: [512]u8
+	for {
+		n := posix.read(fd, raw_data(buf[:]), len(buf))
+		if n <= 0 {
+			return
+		}
+		append(dst, ..buf[:int(n)])
+	}
+}
+
+// Writes all of `data` to an fd. Runs on the stdin writer thread only.
+platform_write_blocking :: proc(fd: Stdin_Handle, data: []u8) {
+	if fd < 0 || len(data) == 0 {
+		return
+	}
+	offset := 0
+	for offset < len(data) {
+		remaining := len(data) - offset
+		n := posix.write(fd, raw_data(data[offset:]), uint(remaining))
+		if n <= 0 {
+			return
+		}
+		offset += int(n)
+	}
+}
+
+@(private)
 launch_unix :: proc(r: ^Process_Registry, spec: Process_Launch) -> (id: Owned_Process_Id, ok: bool) {
-	resolved, resolved_ok := resolve_program(spec.program, context.temp_allocator)
+	resolved, resolved_ok := platform_resolve_program(spec.program, context.temp_allocator)
 	if !resolved_ok {
 		return 0, false
 	}
@@ -107,18 +273,21 @@ launch_unix :: proc(r: ^Process_Registry, spec: Process_Launch) -> (id: Owned_Pr
 		r,
 		spec,
 		Owned_Process {
-			pid = int(pid),
-			pgid = int(pid),
-			stdin = stdin_w,
-			stdout = stdout_r,
-			stderr = stderr_r,
-			pty = INVALID_FD,
+			native = {
+				pid = int(pid),
+				pgid = int(pid),
+				stdin = stdin_w,
+				stdout = stdout_r,
+				stderr = stderr_r,
+				pty = INVALID_FD,
+			},
 			running = true,
 		},
 	)
 	return id, true
 }
 
+@(private)
 launch_pty_unix :: proc(
 	r: ^Process_Registry,
 	spec: Process_Launch,
@@ -127,7 +296,7 @@ launch_pty_unix :: proc(
 	id: Owned_Process_Id,
 	ok: bool,
 ) {
-	resolved, resolved_ok := resolve_program(spec.program, context.temp_allocator)
+	resolved, resolved_ok := platform_resolve_program(spec.program, context.temp_allocator)
 	if !resolved_ok {
 		return 0, false
 	}
@@ -195,24 +364,18 @@ launch_pty_unix :: proc(
 		r,
 		spec,
 		Owned_Process {
-			pid = int(pid),
-			pgid = int(pid),
-			stdin = master,
-			stdout = master,
-			stderr = INVALID_FD,
-			pty = master,
+			native = {
+				pid = int(pid),
+				pgid = int(pid),
+				stdin = master,
+				stdout = master,
+				stderr = INVALID_FD,
+				pty = master,
+			},
 			running = true,
 		},
 	)
 	return id, true
-}
-
-resize_pty_unix :: proc(r: ^Process_Registry, id: Owned_Process_Id, cols, rows: int) -> bool {
-	entry := find(r, id)
-	if entry == nil || entry.pty < 0 {
-		return false
-	}
-	return apply_winsize(entry.pty, cols, rows)
 }
 
 apply_winsize :: proc(fd: posix.FD, cols, rows: int) -> bool {
@@ -280,127 +443,4 @@ make_argv :: proc(program: string, args: []string, allocator := context.allocato
 	}
 	out[1 + len(args)] = nil
 	return out
-}
-
-read_fd_nonblock :: proc(fd: posix.FD, dst: ^[dynamic]u8) {
-	if fd < 0 {
-		return
-	}
-	buf: [512]u8
-	for {
-		n := posix.read(fd, raw_data(buf[:]), len(buf))
-		if n <= 0 {
-			return
-		}
-		append(dst, ..buf[:int(n)])
-	}
-}
-
-write_fd_blocking :: proc(fd: posix.FD, data: []u8) {
-	if fd < 0 || len(data) == 0 {
-		return
-	}
-	offset := 0
-	for offset < len(data) {
-		n := posix.write(fd, raw_data(data[offset:]), len(data) - offset)
-		if n <= 0 {
-			return
-		}
-		offset += int(n)
-	}
-}
-
-observe_exit_unix :: proc(entry: ^Owned_Process) {
-	if entry.exited || entry.pid <= 0 {
-		return
-	}
-	status: c.int
-	w := posix.waitpid(posix.pid_t(entry.pid), &status, {.NOHANG})
-	if w <= 0 {
-		return
-	}
-	if posix.WIFEXITED(status) {
-		entry.exit_code = int(posix.WEXITSTATUS(status))
-	} else if posix.WIFSIGNALED(status) {
-		entry.exit_code = 128 + int(posix.WTERMSIG(status))
-	} else {
-		entry.exit_code = -1
-	}
-	entry.exited = true
-	entry.running = false
-	entry.pid = 0
-}
-
-release_unix :: proc(entry: ^Owned_Process) {
-	kill_process_tree_unix(entry)
-	if entry.pid > 0 {
-		status: c.int
-		_ = posix.waitpid(posix.pid_t(entry.pid), &status, {})
-		entry.pid = 0
-	}
-	close_pipes_unix(entry)
-}
-
-kill_process_tree_unix :: proc(entry: ^Owned_Process) {
-	if entry.pgid > 0 {
-		_ = posix.kill(posix.pid_t(-entry.pgid), .SIGTERM)
-		time.sleep(50 * time.Millisecond)
-		_ = posix.kill(posix.pid_t(-entry.pgid), .SIGKILL)
-	} else if entry.pid > 0 {
-		_ = posix.kill(posix.pid_t(entry.pid), .SIGTERM)
-		time.sleep(50 * time.Millisecond)
-		_ = posix.kill(posix.pid_t(entry.pid), .SIGKILL)
-	}
-}
-
-close_pipes_unix :: proc(entry: ^Owned_Process) {
-	if entry.pty >= 0 {
-		// stdin/stdout alias the master; close once.
-		close_fd(entry.pty)
-		entry.pty = INVALID_FD
-		entry.stdin = INVALID_FD
-		entry.stdout = INVALID_FD
-		entry.stderr = INVALID_FD
-		return
-	}
-	close_fd(entry.stdin)
-	close_fd(entry.stdout)
-	close_fd(entry.stderr)
-	entry.stdin = INVALID_FD
-	entry.stdout = INVALID_FD
-	entry.stderr = INVALID_FD
-}
-
-resolve_program_unix :: proc(program: string, allocator := context.allocator) -> (resolved: string, ok: bool) {
-	if len(program) == 0 {
-		return "", false
-	}
-	if strings.contains(program, "/") {
-		if os.exists(program) {
-			return strings.clone(program, allocator), true
-		}
-		return "", false
-	}
-	if found := search_path_program_unix(program, allocator); found != "" {
-		return found, true
-	}
-	return "", false
-}
-
-search_path_program_unix :: proc(program: string, allocator := context.allocator) -> string {
-	path_env, ok := os.lookup_env("PATH", context.temp_allocator)
-	if !ok || path_env == "" {
-		return ""
-	}
-	for dir in strings.split(path_env, ":", context.temp_allocator) {
-		d := strings.trim_space(dir)
-		if len(d) == 0 {
-			continue
-		}
-		candidate, _ := filepath.join({d, program}, context.temp_allocator)
-		if os.exists(candidate) {
-			return strings.clone(candidate, allocator)
-		}
-	}
-	return ""
 }

@@ -61,7 +61,7 @@ oil_trash_unix :: proc(path: string) -> bool {
 	}
 	from_c := strings.clone_to_cstring(path, context.temp_allocator)
 	to_c := strings.clone_to_cstring(dest, context.temp_allocator)
-	if posix.rename(from_c, to_c) != .OK {
+	if posix.rename(from_c, to_c) != 0 {
 		return false
 	}
 	if info_dir != "" {
@@ -110,4 +110,14 @@ time_iso_basic :: proc() -> string {
 	y, mo, d := time.date(t)
 	h, mi, s := time.clock(t)
 	return fmt.tprintf("%04d%02d%02dT%02d%02d%02d", y, int(mo), d, h, mi, s)
+}
+
+// Unix platform layer for Oil and Pdf external actions. oil_windows.odin provides the same procs.
+
+oil_trash_platform :: proc(path: string) -> bool {
+	return oil_trash_unix(path)
+}
+
+open_external_platform :: proc(path: string) -> bool {
+	return oil_open_external_unix(path)
 }
