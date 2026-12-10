@@ -1,7 +1,7 @@
 # Graph Report - master  (2026-12-10)
 
 ## Corpus Check
-- 189 files · ~166,672 words
+- 189 files · ~166,568 words
 - Verdict: corpus is large enough that graph structure adds value.
 
 ## Summary
@@ -10,7 +10,7 @@
 - Token cost: 0 input · 0 output
 
 ## Graph Freshness
-- Built from commit: `8db77bd8`
+- Built from commit: `8cb91726`
 - Run `git rev-parse HEAD` and compare to check if the graph is stale.
 - Run `graphify update .` after code changes (no API cost).
 
@@ -164,20 +164,20 @@
 ## Communities (159 total, 17 thin omitted)
 
 ### Community 0 - "stack.c"
-Cohesion: 0.12
-Nodes (48): forceinline, Stack, StackCallback, StackHead, StackIterator, StackLink, StackNode, StackNodeArray (+40 more)
+Cohesion: 0.13
+Nodes (33): forceinline, StackHead, StackIterator, StackLink, StackNode, StackNodeArray, Subtree, SubtreeArray (+25 more)
 
 ### Community 1 - "ts_query__analyze_patterns"
 Cohesion: 0.14
 Nodes (27): AnalysisState, AnalysisStateEntry, AnalysisStateSet, AnalysisSubgraphArray, LookaheadIterator, QueryAnalysis, StatePredecessorMap, ts_language_lookaheads() (+19 more)
 
 ### Community 2 - "ts_parser__advance"
-Cohesion: 0.15
-Nodes (31): MutableSubtreeArray, ts_language_next_state(), ReusableNode, Subtree, SubtreeArray, ts_parser__accept(), ts_parser__advance(), ts_parser__balance_subtree() (+23 more)
+Cohesion: 0.17
+Nodes (25): MutableSubtreeArray, ts_language_next_state(), ReusableNode, Subtree, SubtreeArray, ts_parser__advance(), ts_parser__balance_subtree(), ts_parser__breakdown_lookahead() (+17 more)
 
 ### Community 3 - "parser.c"
 Cohesion: 0.13
-Nodes (39): TSLogger, payload, TSParser, TSInputEncoding, TSLexerMode, TSParseAction, ts_parser__call_keyword_lex_fn(), ts_parser__call_main_lex_fn() (+31 more)
+Nodes (39): ErrorComparison, ErrorStatus, TSLogger, payload, TSParser, TSInputEncoding, TSLexerMode, TSParseAction (+31 more)
 
 ### Community 4 - "TSLanguage"
 Cohesion: 0.17
@@ -208,8 +208,8 @@ Cohesion: 0.08
 Nodes (23): checker_args, collections, completion_exclude_attributes, enable_checker_only_saved, enable_completion_matching, enable_completions, enable_diagnostics, enable_document_highlights (+15 more)
 
 ### Community 11 - "ts_parser__recover"
-Cohesion: 0.20
-Nodes (25): ErrorComparison, ErrorStatus, StackVersion, TSSymbol, ts_parser__better_version_exists(), ts_parser__compare_versions(), ts_parser__condense_stack(), ts_parser__do_all_potential_reductions() (+17 more)
+Cohesion: 0.15
+Nodes (44): Stack, StackCallback, StackSliceArray, StackSummary, StackVersion, TSSymbol, ts_parser__accept(), ts_parser__better_version_exists() (+36 more)
 
 ### Community 12 - "language.h"
 Cohesion: 0.24
@@ -268,8 +268,8 @@ Cohesion: 0.33
 Nodes (5): Build and run, Language server (OLS) and formatting, Layout, Odin toolchain (pinned), Tree-sitter grammars
 
 ### Community 26 - "ts_parser__reuse_node"
-Cohesion: 0.29
-Nodes (14): TableEntry, TSStateId, ts_parser__can_reuse_first_leaf(), ts_parser__get_cached_token(), ts_parser__has_included_range_difference(), ts_parser__reuse_node(), ReusableNode, reusable_node_advance() (+6 more)
+Cohesion: 0.27
+Nodes (16): TableEntry, TSStateId, ts_parser__can_reuse_first_leaf(), ts_parser__get_cached_token(), ts_parser__reuse_node(), ReusableNode, Subtree, reusable_node_advance() (+8 more)
 
 ### Community 27 - "search/index.ts"
 Cohesion: 0.20
@@ -575,7 +575,7 @@ Nodes (4): After cutover, Decision record, Odin cutover completed; Rust product 
 ## Suggested Questions
 _Questions this graph is uniquely positioned to answer:_
 
-- **Why does `TSLanguage` connect `TSLanguage` to `ts_query__analyze_patterns`, `ts_parser__advance`, `parser.c`, `subtree.h`, `TSNode`, `wasm_store.c`, `language.h`, `TSLanguageMetadata`, `api.h`, `subtree.c`, `ts_tree_new`, `ts_language_symbol_metadata`, `query.c`, `ts_tree_cursor_current_status`?**
+- **Why does `TSLanguage` connect `TSLanguage` to `ts_query__analyze_patterns`, `ts_parser__advance`, `parser.c`, `subtree.h`, `TSNode`, `wasm_store.c`, `ts_parser__recover`, `language.h`, `TSLanguageMetadata`, `api.h`, `subtree.c`, `ts_tree_new`, `ts_language_symbol_metadata`, `query.c`, `ts_tree_cursor_current_status`?**
   _High betweenness centrality (0.017) - this node is a cross-community bridge._
 - **Why does `TSNode` connect `TSNode` to `subtree.h`, `api.h`, `query.c`?**
   _High betweenness centrality (0.013) - this node is a cross-community bridge._
@@ -586,6 +586,6 @@ _Questions this graph is uniquely positioned to answer:_
 - **What connects `*.vue`, `__dirname`, `DOCS_ROOT` to the rest of the system?**
   _590 weakly-connected nodes found - possible documentation gaps or missing edges._
 - **Should `stack.c` be split into smaller, more focused modules?**
-  _Cohesion score 0.11734693877551021 - nodes in this community are weakly interconnected._
+  _Cohesion score 0.1319073083778966 - nodes in this community are weakly interconnected._
 - **Should `ts_query__analyze_patterns` be split into smaller, more focused modules?**
   _Cohesion score 0.13675213675213677 - nodes in this community are weakly interconnected._
