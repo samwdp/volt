@@ -86,7 +86,7 @@ void volt_webview_destroy(Volt_Webview *host) {
 	if (!host) return;
 	for (guint i = 0; i < host->pages->len; i++) {
 		Page *p = g_ptr_array_index(host->pages, i);
-		if (p->window) gtk_widget_destroy(GTK_WINDOW(p->window));
+		if (p->window) gtk_widget_destroy(p->window);
 		free(p->url);
 		free(p);
 	}
