@@ -32,6 +32,22 @@ apply_command_action :: proc(e: ^Editor, action: Action) {
 		browser_request(e, .Focus_Page, "browser.focus")
 	case .Browser_Bookmark_Add:
 		browser_bookmark_add(e)
+	case .Browser_Focus_Input:
+		browser_focus_input(e)
+	case .Browser_Dock_Toggle:
+		browser_dock_toggle(e)
+	case .Browser_Dock_Focus:
+		browser_dock_focus(e)
+	case .Browser_Dock_Leave:
+		browser_dock_leave(e)
+	case .Browser_Dock_Next:
+		browser_dock_cycle(e, true)
+	case .Browser_Dock_Previous:
+		browser_dock_cycle(e, false)
+	case .Browser_Dock_Open:
+		browser_dock_open_active(e)
+	case .Browser_Dock_Close:
+		browser_dock_close_active(e)
 	case .Browser_Open_Buffer:
 		browser_open_buffer(e)
 	case .Browser_Url:

@@ -219,3 +219,84 @@ play_browser_webview2_live :: proc(t: ^testing.T) {
 	play.frames(&p, 2)
 	testing.expect(t, len(editor.browser_pages(&p.app.editor)) == 0, "page dropped with its Buffer")
 }
+
+@(test)
+play_browser_dock_and_url_input :: proc(t: ^testing.T) {
+	p, ok := play.open()
+	testing.expect(t, ok, "Play should open through the User Library")
+	if !ok {
+		return
+	}
+	defer play.close(&p)
+
+	// Open two Browser Buffers.
+	testing.expect(t, play.run_command(&p, "browser.open"), "browser.open 1")
+	play.type_text(&p, "example.com")
+	play.chord(&p, "enter")
+	play.frames(&p, 1)
+	play.assert_focus_buffer_named(t, &p, "*browser: https://example.com*")
+
+	// Inline URL input section: `i` focuses URL bar, Ctrl+u clears, type new URL, Enter navigates.
+	play.keys(&p, "i")
+	play.frames(&p, 1)
+	testing.expect(t, editor.browser_input_focused(&p.app.editor), "i focuses inline URL input")
+	testing.expect(t, editor.mode(&p.app.editor) == .Insert, "URL input enters Insert mode")
+	play.chord(&p, "ctrl+u")
+	play.type_text(&p, "odin-lang.org")
+	play.chord(&p, "enter")
+	play.frames(&p, 1)
+	testing.expect(t, !editor.browser_input_focused(&p.app.editor), "Enter exits URL input")
+	testing.expect(t, editor.mode(&p.app.editor) == .Normal, "Enter returns to Normal mode")
+	play.assert_focus_buffer_named(t, &p, "*browser: https://odin-lang.org*")
+
+	// Esc cancels inline URL input without changing the URL.
+	testing.expect(t, play.run_command(&p, "browser.focus-input"), "browser.focus-input")
+	play.chord(&p, "ctrl+u")
+	play.type_text(&p, "ignored.example")
+	play.chord(&p, "escape")
+	play.frames(&p, 1)
+	testing.expect(t, !editor.browser_input_focused(&p.app.editor), "Esc exits URL input")
+	play.assert_focus_buffer_named(t, &p, "*browser: https://odin-lang.org*")
+
+	// Open a second Browser Buffer so the dock has 2 buffers + built-in bookmarks.
+	testing.expect(t, play.run_command(&p, "browser.open"), "browser.open 2")
+	play.type_text(&p, "example.org")
+	play.chord(&p, "enter")
+	play.frames(&p, 1)
+	play.assert_focus_buffer_named(t, &p, "*browser: https://example.org*")
+
+	// Toggle Browser Dock open and verify asset icons (`browser/buffer.svg`, `browser/tab.svg`, `browser/bookmark.svg`).
+	testing.expect(t, play.run_command(&p, "browser.dock"), "browser.dock opens dock")
+	play.frames(&p, 1)
+	testing.expect(t, editor.browser_dock_open(&p.app.editor), "dock is open")
+	testing.expect(t, editor.browser_dock_focused(&p.app.editor), "dock is focused")
+	entries := editor.browser_dock_entries(&p.app.editor, context.temp_allocator)
+	testing.expect(t, len(entries) >= 3, "dock lists 2 buffers + bookmarks")
+	if len(entries) >= 3 {
+		testing.expect(t, entries[0].icon == "browser/buffer.svg", "unfocused browser buffer uses buffer.svg")
+		testing.expect(t, entries[1].icon == "browser/tab.svg", "focused browser buffer uses tab.svg")
+		testing.expect(t, entries[2].icon == "browser/bookmark.svg", "bookmark uses bookmark.svg")
+	}
+
+	// `j` moves selection, `enter` switches to first buffer and leaves dock focus.
+	play.keys(&p, "j")
+	testing.expect(t, editor.browser_dock_active(&p.app.editor) == 1, "j moves to entry 1")
+	play.keys(&p, "k")
+	testing.expect(t, editor.browser_dock_active(&p.app.editor) == 0, "k moves back to entry 0")
+	play.chord(&p, "enter")
+	play.frames(&p, 1)
+	testing.expect(t, !editor.browser_dock_focused(&p.app.editor), "Enter leaves dock focus")
+	play.assert_focus_buffer_named(t, &p, "*browser: https://odin-lang.org*")
+
+	// Re-focus dock and close selected Browser Buffer with Ctrl+d.
+	testing.expect(t, play.run_command(&p, "browser.dock.focus"), "browser.dock.focus")
+	play.chord(&p, "ctrl+d")
+	play.frames(&p, 1)
+	testing.expect(t, len(editor.browser_pages(&p.app.editor)) == 1, "Ctrl+d closes selected browser buffer")
+
+	// Esc leaves dock focus; browser.dock toggles it closed.
+	play.chord(&p, "escape")
+	testing.expect(t, !editor.browser_dock_focused(&p.app.editor), "Esc leaves dock focus")
+	testing.expect(t, play.run_command(&p, "browser.dock"), "browser.dock closes dock")
+	testing.expect(t, !editor.browser_dock_open(&p.app.editor), "dock is closed")
+}

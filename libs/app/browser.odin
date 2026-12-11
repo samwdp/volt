@@ -2,11 +2,101 @@ package app
 
 import "core:os"
 import "core:path/filepath"
+import "core:strings"
 import "libs:editor"
 import "libs:model"
 import "libs:settings"
 import "libs:shell"
+import "libs:ui"
 import "libs:webview"
+
+// Header click on a Browser Buffer: focus the URL input and take keyboard focus off the WebView
+// (a child window keeps the keys otherwise, so the input would never see them).
+browser_click_header :: proc(a: ^App) {
+	editor.browser_focus_input(&a.editor)
+	if a.browser != nil {
+		webview.focus_parent(a.browser)
+	}
+}
+
+// URL input section drawn over the Browser Buffer's header rows (after its text, which it covers).
+// Styled like Volt's ACP Input panel: rounded border ring (accent when editing), `URL` label,
+// editable text with caret, and page title on the row below. The total height matches
+// `browser_page_rect`, so the WebView sits directly below the section.
+@(private)
+draw_browser_header :: proc(a: ^App, b: ^model.Buffer) {
+	text, title, editing, loading, ok := editor.browser_header(&a.editor, b)
+	if !ok {
+		return
+	}
+	width, _ := shell.output_size(&a.shell)
+	step := line_step(a)
+	cw := glyph_w(a)
+	fg := theme_color(a, "ui.foreground", shell.DEFAULT_FOREGROUND)
+	bg := theme_color(a, "ui.background", shell.DEFAULT_BACKGROUND)
+	muted := theme_color_first(a, {"ui.modeline.muted", "ui.foreground"}, dim_color(fg, bg))
+	border := theme_color_first(a, {"ui.border", "ui.picker.border"}, dim_color(fg, bg))
+	field_bg := theme_color_first(a, {"ui.browser-input.background", "ui.picker.background", "ui.background"}, bg)
+	accent := theme_color_first(a, {"ui.browser-input.accent", "ui.cursor"}, shell.DEFAULT_CURSOR)
+	radius := max(a.settings.corner_radius, 4)
+
+	header_h := browser_header_height(a)
+	shell.fill_rect(&a.shell, 0, 0, width, header_h, bg)
+
+	// Rounded bordered input box spanning two rows (label row + editable URL row).
+	box_x := MARGIN
+	box_y := MARGIN / 2
+	box_w := max(width - 2 * MARGIN, 1)
+	box_h := step * 2 + 8
+	ring := accent if editing else border
+	shell.fill_rounded_rect(&a.shell, box_x, box_y, box_w, box_h, radius, ring)
+	shell.fill_rounded_rect(&a.shell, box_x + 1, box_y + 1, max(box_w - 2, 1), max(box_h - 2, 1), max(radius - 1, 0), field_bg)
+	if editing {
+		shell.fill_rect(&a.shell, box_x + 1, box_y + 2, 3, max(box_h - 4, 1), accent)
+	}
+
+	// Row 1 inside box: label + page title / key hint.
+	inner_x := box_x + cw
+	inner_w := max(box_w - 2 * cw, 1)
+	max_cols := max(int(inner_w / max(cw, 1)), 4)
+	label := "URL · Enter to go · Esc to cancel" if editing else "URL · click or i to edit"
+	if !editing && len(title) > 0 {
+		prefix := "(loading) " if loading else ""
+		label = strings.concatenate({"URL · ", prefix, title, " · click or i to edit"}, context.temp_allocator)
+	} else if !editing && loading {
+		label = "URL · (loading) · click or i to edit"
+	}
+	shell.draw_text(&a.shell, inner_x, box_y + 3, ui.clip_cols(label, max_cols), accent if editing else muted)
+	shell.fill_rect(&a.shell, box_x + 4, box_y + step + 3, max(box_w - 8, 0), 1, border)
+
+	// Row 2 inside box: editable URL text + caret when focused.
+	url_y := box_y + step + 5
+	full := text
+	if editing {
+		full = strings.concatenate({"> ", text}, context.temp_allocator)
+	}
+	shown := full
+	if n := strings.rune_count(full); n > max_cols {
+		skip := n - max_cols
+		for _, i in full {
+			if skip == 0 {
+				shown = full[i:]
+				break
+			}
+			skip -= 1
+		}
+	}
+	shell.draw_text(&a.shell, inner_x, url_y, shown, fg)
+	if editing {
+		caret_x := inner_x + f32(strings.rune_count(shown)) * cw
+		shell.fill_rect(&a.shell, caret_x, url_y, 2, step, accent)
+	}
+}
+
+@(private)
+browser_header_height :: proc(a: ^App) -> f32 {
+	return MARGIN + f32(editor.BROWSER_HEADER_ROWS) * line_step(a) + 12
+}
 
 // Browser Buffers: each frame the WebView host is reconciled with the editor's Pages (ADR 0014).
 // A page shows over the part of its Pane below the Buffer's header rows, in the active Workspace
@@ -106,7 +196,7 @@ browser_apply_events :: proc(a: ^App) {
 // Where the page of the Browser Buffer shown in Pane rectangle `r` goes: everything below the
 // header rows.
 browser_page_rect :: proc(a: ^App, r: Rect) -> webview.Rect {
-	top := r.y + MARGIN + f32(editor.BROWSER_HEADER_ROWS) * line_step(a) + MARGIN / 2
+	top := r.y + browser_header_height(a)
 	return {i32(r.x), i32(top), i32(r.w), max(i32(r.y + r.h - top), 0)}
 }
 

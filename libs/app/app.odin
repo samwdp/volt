@@ -379,6 +379,9 @@ draw_pane_buffer :: proc(a: ^App, focused: ^model.Buffer) {
 	} else {
 		draw_focused_buffer_unwrapped(a, focused)
 	}
+	if focused.kind == .Browser {
+		draw_browser_header(a, focused)
+	}
 	draw_syntax_context(a, focused)
 	draw_scrollbar(a, focused)
 }

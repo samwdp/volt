@@ -330,6 +330,9 @@ handle_input_event :: proc(e: ^Editor, event: input.Event) {
 	if focused.kind == .Rex && focused_rex_terminal(e) != nil && rex_input(e, event) {
 		return
 	}
+	if focused.kind == .Browser && browser_input(e, event) {
+		return
+	}
 	minor := active_minor_mode(e, focused)
 	before_len, before_cursor := buffer.length(&focused.text), focused.text.cursor
 	before_id, before_gen := focused.id, focused.text.edit_gen
@@ -495,6 +498,9 @@ active_minor_mode :: proc(e: ^Editor, focused: ^model.Buffer) -> Minor_Mode {
 	}
 	if e.acp_dock.focused {
 		return .Acp_Dock
+	}
+	if e.browser.dock.focused {
+		return .Browser_Dock
 	}
 	if snippet_mode_valid(e, focused) {
 		return .Snippet

@@ -83,7 +83,7 @@ mouse_down :: proc(a: ^App, m: input.Mouse) {
 		}
 		return
 	}
-	ws_dock, acp_dock, area := layout_docks(a)
+	ws_dock, acp_dock, browser_dock, area := layout_docks(a)
 	panes_area, popup_area, show_popup := split_for_popup(a, area)
 	if ws_dock.w > 0 && rect_has(ws_dock, m.x, m.y) {
 		if workspace := model.active_workspace(&e.model); workspace != nil && workspace.popup.open {
@@ -106,6 +106,17 @@ mouse_down :: proc(a: ^App, m: input.Mouse) {
 			if editor.acp_activate(e, card) {
 				editor.acp_dock_focus(e)
 			}
+		}
+		return
+	}
+	if browser_dock.w > 0 && rect_has(browser_dock, m.x, m.y) {
+		if workspace := model.active_workspace(&e.model); workspace != nil && workspace.popup.open {
+			workspace.popup.focused = false
+		}
+		step := line_step(a)
+		first := browser_dock.y + MARGIN + step * 1.5
+		if m.y >= first {
+			editor.browser_dock_activate(e, int((m.y - first) / step))
 		}
 		return
 	}
@@ -166,10 +177,10 @@ mouse_down :: proc(a: ^App, m: input.Mouse) {
 		return
 	}
 	if b != nil && b.kind == .Browser {
-		// Header rows (URL/title): open the URL prompt. Page body: focus the WebView.
+		// Header rows (URL/title): focus the inline URL input. Page body: focus the WebView.
 		page := browser_page_rect(a, r)
 		if m.y < f32(page.y) {
-			editor.browser_prompt_url(e, true)
+			browser_click_header(a)
 		} else {
 			editor.browser_focus_page(e)
 		}
@@ -299,7 +310,7 @@ mouse_drag_to :: proc(a: ^App, x, y: f32) {
 		a.mouse.dragging = false
 		return
 	}
-	_, _, area := layout_docks(a)
+	_, _, _, area := layout_docks(a)
 	panes_area, popup_area, show_popup := split_for_popup(a, area)
 	r: Rect
 	if a.mouse.pane < 0 {
@@ -346,7 +357,7 @@ mouse_drag_autoscroll :: proc(a: ^App) {
 		a.mouse.dragging = false
 		return
 	}
-	_, _, area := layout_docks(a)
+	_, _, _, area := layout_docks(a)
 	panes_area, popup_area, show_popup := split_for_popup(a, area)
 	r: Rect
 	if a.mouse.pane < 0 {
@@ -425,7 +436,7 @@ mouse_wheel :: proc(a: ^App, m: input.Mouse) {
 		editor.picker_move(e, lines)
 		return
 	}
-	_, _, area := layout_docks(a)
+	_, _, _, area := layout_docks(a)
 	panes_area, popup_area, show_popup := split_for_popup(a, area)
 	// Wheel over the docked popup scrolls that Buffer; panes only live above it.
 	if show_popup && rect_has(popup_area, m.x, m.y) {
@@ -579,7 +590,7 @@ line_offset_for_display :: proc(b: ^buffer.Buffer, row, from, to, col: int) -> i
 
 // Window point at the middle of ACP Dock card `index` (Plays aim clicks with it).
 acp_dock_card_point :: proc(a: ^App, index: int) -> (x, y: f32) {
-	_, dock, _ := layout_docks(a)
+	_, dock, _, _ := layout_docks(a)
 	step := line_step(a)
 	return dock.x + dock.w * 0.5, acp_dock_card_top(dock, step, index) + acp_dock_card_h(step) * 0.5
 }
@@ -594,7 +605,7 @@ acp_pane_point :: proc(a: ^App, lx, ly: f32) -> (x, y: f32) {
 // Window point at the middle of the text cell `col` on visual row `row` of Pane `pane` (Plays
 // aim clicks with it).
 cell_point :: proc(a: ^App, pane, row, col: int) -> (x, y: f32) {
-	_, _, area := layout_docks(a)
+	_, _, _, area := layout_docks(a)
 	panes_area, _, _ := split_for_popup(a, area)
 	active := editor.pane_active_index(&a.editor)
 	r := pane_rect(

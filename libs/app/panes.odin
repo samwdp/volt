@@ -30,27 +30,41 @@ status_height :: proc(a: ^App) -> f32 {
 	return line_step(a) + 4
 }
 
-// Workspace dock (left), ACP dock (right), and the mid column left for Panes (+ docked popup).
+// Workspace dock (left), ACP dock + Browser dock (right), and the mid column left for Panes (+ docked popup).
 @(private)
 dock_and_panes :: proc(a: ^App) -> (dock, panes: Rect) {
-	ws, _, mid := layout_docks(a)
+	ws, _, _, mid := layout_docks(a)
 	return ws, mid
 }
 
 @(private)
-layout_docks :: proc(a: ^App) -> (workspace_dock, acp_dock, panes: Rect) {
+layout_docks :: proc(a: ^App) -> (workspace_dock, acp_dock, browser_dock, panes: Rect) {
 	area := content_rect(a)
 	left_w: f32 = 0
-	right_w: f32 = 0
+	acp_w: f32 = 0
+	browser_w: f32 = 0
+	dock_w := min(f32(DOCK_COLS) * glyph_w(a) + 2 * MARGIN, area.w / 3)
 	if editor.dock_open(&a.editor) {
-		left_w = min(f32(DOCK_COLS) * glyph_w(a) + 2 * MARGIN, area.w / 3)
+		left_w = dock_w
 	}
 	if editor.acp_dock_open(&a.editor) {
-		right_w = min(f32(DOCK_COLS) * glyph_w(a) + 2 * MARGIN, area.w / 3)
+		acp_w = dock_w
+	}
+	if editor.browser_dock_open(&a.editor) {
+		browser_w = dock_w
 	}
 	workspace_dock = {area.x, area.y, left_w, area.h}
-	acp_dock = {area.x + area.w - right_w, area.y, right_w, area.h}
-	panes = {area.x + left_w + (PANE_GAP if left_w > 0 else 0), area.y, area.w - left_w - right_w - (PANE_GAP if left_w > 0 else 0) - (PANE_GAP if right_w > 0 else 0), area.h}
+	right_x := area.x + area.w
+	acp_dock = {right_x - acp_w, area.y, acp_w, area.h}
+	if acp_w > 0 {
+		right_x -= acp_w + PANE_GAP
+	}
+	browser_dock = {right_x - browser_w, area.y, browser_w, area.h}
+	if browser_w > 0 {
+		right_x -= browser_w + PANE_GAP
+	}
+	panes_x := area.x + left_w + (PANE_GAP if left_w > 0 else 0)
+	panes = {panes_x, area.y, max(right_x - panes_x, 0), area.h}
 	return
 }
 
@@ -233,7 +247,7 @@ draw_workspace :: proc(a: ^App) {
 		draw_notifications(a)
 		return
 	}
-	ws_dock, acp_dock, area := layout_docks(a)
+	ws_dock, acp_dock, browser_dock, area := layout_docks(a)
 	panes_area, popup_area, show_popup := split_for_popup(a, area)
 	popup_focus := show_popup && editor.popup_focused(&a.editor)
 	pane_bottom := panes_area.y + panes_area.h if show_popup else f32(-1)
@@ -242,6 +256,9 @@ draw_workspace :: proc(a: ^App) {
 	}
 	if acp_dock.w > 0 {
 		draw_acp_dock(a, acp_dock)
+	}
+	if browser_dock.w > 0 {
+		draw_browser_dock(a, browser_dock)
 	}
 	workspace := editor.active_workspace(&a.editor)
 	if workspace == nil {
@@ -307,6 +324,9 @@ draw_workspace :: proc(a: ^App) {
 	}
 	if acp_dock.w > 0 {
 		shell.fill_rect(&a.shell, acp_dock.x - PANE_GAP, acp_dock.y, PANE_GAP, acp_dock.h, separator)
+	}
+	if browser_dock.w > 0 {
+		shell.fill_rect(&a.shell, browser_dock.x - PANE_GAP, browser_dock.y, PANE_GAP, browser_dock.h, separator)
 	}
 	for i in 1 ..< count {
 		r := pane_rect(panes_area, i, count, workspace.split, active, golden)
@@ -460,6 +480,61 @@ acp_dock_card_at :: proc(r: Rect, step: f32, count: int, x, y: f32) -> (index: i
 		return 0, false
 	}
 	return i, true
+}
+
+// Browser Dock (right): open Browser Buffers (`browser/buffer.svg` / `browser/tab.svg`) and
+// Bookmarks (`browser/bookmark.svg`) from `assets/browser/`.
+@(private)
+draw_browser_dock :: proc(a: ^App, r: Rect) {
+	bg := theme_color_first(
+		a,
+		{"ui.browser-dock.background", "ui.workspace-dock.background", "ui.dock.background"},
+		theme_color(a, "ui.background", shell.DEFAULT_BACKGROUND),
+	)
+	fg := theme_color_first(
+		a,
+		{"ui.browser-dock.foreground", "ui.workspace-dock.foreground"},
+		theme_color(a, "ui.foreground", shell.DEFAULT_FOREGROUND),
+	)
+	muted := theme_color_first(a, {"ui.browser-dock.muted", "ui.workspace-dock.muted"}, dim_color(fg, bg))
+	selection := theme_color_first(
+		a,
+		{"ui.browser-dock.selection", "ui.workspace-dock.selection", "ui.selection"},
+		shell.DEFAULT_PICKER_SEL,
+	)
+	accent := theme_color_first(
+		a,
+		{"ui.browser-dock.accent", "ui.workspace-dock.accent", "ui.cursor"},
+		shell.DEFAULT_CURSOR,
+	)
+	shell.fill_rect(&a.shell, r.x, r.y, r.w, r.h, bg)
+	if editor.browser_dock_focused(&a.editor) {
+		shell.fill_rect(&a.shell, r.x, r.y, 2, r.h, accent)
+	}
+	step := line_step(a)
+	shell.draw_text(&a.shell, r.x + MARGIN, r.y + MARGIN, "Browser", muted)
+	entries := editor.browser_dock_entries(&a.editor, context.temp_allocator)
+	active := editor.browser_dock_active(&a.editor)
+	icon_size := step * 0.85
+	text_x := r.x + MARGIN + icon_size + 6
+	cols := max(int((r.x + r.w - MARGIN - text_x) / max(glyph_w(a), 1)), 4)
+	y := r.y + MARGIN + step * 1.5
+	for entry, i in entries {
+		if y + step > r.y + r.h {
+			shell.draw_text(&a.shell, r.x + MARGIN, r.y + r.h - step, fmt.tprintf("+%d more", len(entries) - i), muted)
+			break
+		}
+		if i == active {
+			shell.fill_rounded_rect(&a.shell, r.x + 4, y - 2, r.w - 8, step, 4, selection)
+			shell.fill_rect(&a.shell, r.x + 4, y - 2, 3, step, accent)
+		}
+		tint := fg if i == active else muted
+		if len(entry.icon) > 0 {
+			shell.draw_asset_icon(&a.shell, entry.icon, r.x + MARGIN + 2, y + (step - icon_size) * 0.5 - 2, icon_size, tint)
+		}
+		shell.draw_text(&a.shell, text_x, y, ui.clip_cols(entry.label, cols), tint)
+		y += step
+	}
 }
 
 // Multicursor Mode: translucent wash over every linked match (including the seed). Drawn after

@@ -116,6 +116,8 @@ Keymap_Scope :: enum u32 {
 	Workspace_Dock,
 	// Active while the ACP Dock is focused.
 	Acp_Dock,
+	// Active while the Browser Dock is focused.
+	Browser_Dock,
 	// Active while Snippet Mode is (Insert only); other chords fall through to Workspace bindings.
 	Snippet,
 	// Active while linked multicursors exist; other chords fall through to Workspace bindings.

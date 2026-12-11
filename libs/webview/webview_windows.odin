@@ -164,6 +164,7 @@ Create_Environment_Internal_Proc :: proc "system" (
 Handler_Kind :: enum {
 	Environment_Created,
 	Controller_Created,
+	Extension_Added,
 	Source_Changed,
 	Title_Changed,
 	Navigation_Starting,
@@ -216,6 +217,7 @@ IID_IUNKNOWN := win.GUID{0x00000000, 0x0000, 0x0000, {0xc0, 0x00, 0x00, 0x00, 0x
 HANDLER_IIDS := [Handler_Kind]win.GUID {
 	.Environment_Created  = {0x4e8a3389, 0xc9d8, 0x4bd2, {0xb6, 0xb5, 0x12, 0x4f, 0xee, 0x6c, 0xc1, 0x4d}},
 	.Controller_Created   = {0x6c4819f3, 0xc9b7, 0x4260, {0x81, 0x27, 0xc9, 0xf5, 0xbd, 0xe7, 0xf6, 0x8c}},
+	.Extension_Added      = {0xdf1aab27, 0x82b9, 0x4ab6, {0xaa, 0xe8, 0x01, 0x7a, 0x49, 0x39, 0x8c, 0x14}},
 	.Source_Changed       = {0x3c067f9f, 0x5388, 0x4772, {0x8b, 0x48, 0x79, 0xf7, 0xef, 0x1a, 0xb3, 0x7c}},
 	.Title_Changed        = {0xf5f2b923, 0x953e, 0x4042, {0x9f, 0x95, 0xf3, 0xa1, 0x18, 0xe1, 0xaf, 0xd4}},
 	.Navigation_Starting  = {0x9adbe429, 0xf36d, 0x432b, {0x9d, 0xdc, 0xf8, 0x88, 0x1f, 0xbd, 0x76, 0xe3}},
@@ -229,7 +231,7 @@ HANDLER_IIDS := [Handler_Kind]win.GUID {
 @(private)
 new_handler :: proc(h: ^Host, kind: Handler_Kind, key: Key) -> ^Handler {
 	handler := new(Handler, h.ctx.allocator)
-	handler.vtbl = &completed_vtbl if kind == .Environment_Created || kind == .Controller_Created else &event_vtbl
+	handler.vtbl = &completed_vtbl if kind == .Environment_Created || kind == .Controller_Created || kind == .Extension_Added else &event_vtbl
 	handler.refs = 1
 	handler.kind = kind
 	handler.host = h
@@ -287,6 +289,8 @@ handler_completed :: proc "system" (this: ^Handler, result: HRESULT, created: ra
 		environment_created(h, result, (^Environment)(created))
 	case .Controller_Created:
 		controller_created(h, this.key, result, (^Controller)(created))
+	case .Extension_Added:
+		add_next_extension(h)
 	case .Source_Changed, .Title_Changed, .Navigation_Starting, .Navigation_Completed, .New_Window, .Accelerator_Key, .Got_Focus, .Lost_Focus:
 	}
 	return S_OK
@@ -304,7 +308,7 @@ handler_event :: proc "system" (this: ^Handler, sender: rawptr, args: rawptr) ->
 		return S_OK
 	}
 	switch this.kind {
-	case .Environment_Created, .Controller_Created:
+	case .Environment_Created, .Controller_Created, .Extension_Added:
 	case .Source_Changed:
 		text: win.LPWSTR
 		if inst.view.vtbl.get_Source(inst.view, &text) == S_OK {
@@ -389,16 +393,20 @@ Instance :: struct {
 }
 
 Host :: struct {
-	ctx:       runtime.Context,
+	ctx:               runtime.Context,
 	// The owner's reference plus one per live Handler.
-	refs:      int,
-	dead:      bool,
-	parent:    win.HWND,
-	status:    Status,
-	failure:   string,
-	env:       ^Environment,
-	instances: [dynamic]^Instance,
-	events:    [dynamic]Event,
+	refs:              int,
+	dead:              bool,
+	parent:            win.HWND,
+	status:            Status,
+	failure:           string,
+	user_data_dir:      string,
+	extensions_loaded:  bool,
+	pending_extensions: [dynamic]string,
+	extension_profile7: rawptr,
+	env:                ^Environment,
+	instances:         [dynamic]^Instance,
+	events:            [dynamic]Event,
 }
 
 // Starts a host whose pages are children of the window `parent` (an HWND), keeping browser
@@ -420,14 +428,17 @@ create :: proc(parent: rawptr, user_data_dir: string) -> ^Host {
 		return h
 	}
 	_ = os.make_directory_all(user_data_dir)
+	h.user_data_dir = strings.clone(user_data_dir)
 	data_dir := win.utf8_to_wstring(user_data_dir, context.temp_allocator)
+	options := new_environment_options(user_data_dir)
+	defer unknown_release(options)
 	handler := new_handler(h, .Environment_Created, {})
 	defer unknown_release(handler)
 	result: HRESULT
 	if create_proc, ok := loader_proc(); ok {
-		result = create_proc(nil, data_dir, nil, handler)
+		result = create_proc(nil, data_dir, options, handler)
 	} else if internal, internal_ok := runtime_proc(); internal_ok {
-		result = internal(true, 0, data_dir, nil, handler)
+		result = internal(true, 0, data_dir, options, handler)
 	} else {
 		fail(h, "WebView2 runtime not installed")
 		return h
@@ -463,9 +474,18 @@ host_release :: proc(h: ^Host) {
 	if h.refs > 0 {
 		return
 	}
+	if h.extension_profile7 != nil {
+		unknown_release(h.extension_profile7)
+		h.extension_profile7 = nil
+	}
+	for dir in h.pending_extensions {
+		delete(dir)
+	}
+	delete(h.pending_extensions)
 	delete(h.instances)
 	delete(h.events)
 	delete(h.failure)
+	delete(h.user_data_dir)
 	free(h)
 }
 
@@ -599,6 +619,7 @@ controller_created :: proc(h: ^Host, key: Key, result: HRESULT, controller: ^Con
 	subscribe(h, controller.vtbl.add_GotFocus, controller, .Got_Focus, key, &token)
 	subscribe(h, controller.vtbl.add_LostFocus, controller, .Lost_Focus, key, &token)
 	subscribe(h, controller.vtbl.add_AcceleratorKeyPressed, controller, .Accelerator_Key, key, &token)
+	load_profile_extensions(h, view)
 	apply_state(h, inst)
 }
 
@@ -748,4 +769,333 @@ drain :: proc(h: ^Host, out: ^[dynamic]Event) {
 @(private)
 push_event :: proc(h: ^Host, kind: Event_Kind, key: Key, text: string) {
 	append(&h.events, Event{kind = kind, key = key, text = text if len(text) > 0 else ""})
+}
+
+// --- Environment options (browser extensions enabled) -------------------------------------------
+
+@(private)
+IID_ENV_OPTIONS := win.GUID{0x2fde08a8, 0x1e9a, 0x4766, {0x8c, 0x05, 0x95, 0xa9, 0xce, 0xb9, 0xd1, 0xc5}}
+@(private)
+IID_ENV_OPTIONS6 := win.GUID{0x57d29cc3, 0xc84f, 0x42a0, {0xb0, 0xe2, 0xef, 0xfb, 0xd5, 0xe1, 0x79, 0xde}}
+
+@(private)
+Env_Options_Vtbl :: struct {
+	using unknown:                                IUnknown_Vtbl,
+	get_AdditionalBrowserArguments:               proc "system" (this: ^Env_Options, value: ^win.LPWSTR) -> HRESULT,
+	put_AdditionalBrowserArguments:               proc "system" (this: ^Env_Options, value: win.LPCWSTR) -> HRESULT,
+	get_Language:                                 proc "system" (this: ^Env_Options, value: ^win.LPWSTR) -> HRESULT,
+	put_Language:                                 proc "system" (this: ^Env_Options, value: win.LPCWSTR) -> HRESULT,
+	get_TargetCompatibleBrowserVersion:           proc "system" (this: ^Env_Options, value: ^win.LPWSTR) -> HRESULT,
+	put_TargetCompatibleBrowserVersion:           proc "system" (this: ^Env_Options, value: win.LPCWSTR) -> HRESULT,
+	get_AllowSingleSignOnUsingOSPrimaryAccount:   proc "system" (this: ^Env_Options, allow: ^win.BOOL) -> HRESULT,
+	put_AllowSingleSignOnUsingOSPrimaryAccount:   proc "system" (this: ^Env_Options, allow: win.BOOL) -> HRESULT,
+}
+
+@(private)
+Env_Options6_Vtbl :: struct {
+	using unknown:                   IUnknown_Vtbl,
+	get_AreBrowserExtensionsEnabled: proc "system" (this: ^Env_Options6_Sub, value: ^win.BOOL) -> HRESULT,
+	put_AreBrowserExtensionsEnabled: proc "system" (this: ^Env_Options6_Sub, value: win.BOOL) -> HRESULT,
+}
+
+@(private)
+Env_Options6_Sub :: struct {
+	vtbl:   ^Env_Options6_Vtbl,
+	parent: ^Env_Options,
+}
+
+@(private)
+Env_Options :: struct {
+	vtbl:               ^Env_Options_Vtbl,
+	opt6:               Env_Options6_Sub,
+	refs:               u32,
+	ctx:                runtime.Context,
+	extensions_enabled: win.BOOL,
+	additional_args:    string,
+}
+
+@(private)
+env_options_vtbl := Env_Options_Vtbl {
+	unknown                                    = {env_opt_qi, env_opt_add_ref, env_opt_release},
+	get_AdditionalBrowserArguments             = env_opt_get_args,
+	put_AdditionalBrowserArguments             = env_opt_put_args,
+	get_Language                               = env_opt_get_empty,
+	put_Language                               = env_opt_put_noop,
+	get_TargetCompatibleBrowserVersion         = env_opt_get_version,
+	put_TargetCompatibleBrowserVersion         = env_opt_put_noop,
+	get_AllowSingleSignOnUsingOSPrimaryAccount = env_opt_get_sso,
+	put_AllowSingleSignOnUsingOSPrimaryAccount = env_opt_put_sso,
+}
+
+@(private)
+env_options6_vtbl := Env_Options6_Vtbl {
+	unknown                         = {env_opt6_qi, env_opt6_add_ref, env_opt6_release},
+	get_AreBrowserExtensionsEnabled = env_opt6_get_ext,
+	put_AreBrowserExtensionsEnabled = env_opt6_put_ext,
+}
+
+@(private)
+new_environment_options :: proc(user_data_dir: string) -> ^Env_Options {
+	opt := new(Env_Options)
+	opt.vtbl = &env_options_vtbl
+	opt.opt6 = {vtbl = &env_options6_vtbl, parent = opt}
+	opt.refs = 1
+	opt.ctx = context
+	opt.extensions_enabled = win.TRUE
+	opt.additional_args = ""
+	return opt
+}
+
+@(private)
+IID_WEBVIEW2_13 := win.GUID{0xf75f09a8, 0x667e, 0x4983, {0x88, 0xd6, 0xc8, 0x77, 0x3f, 0x31, 0x5e, 0x84}}
+@(private)
+IID_PROFILE7 := win.GUID{0x7b4c7906, 0xa1aa, 0x4cb4, {0xb7, 0x23, 0xdb, 0x09, 0xf8, 0x13, 0xd5, 0x41}}
+
+@(private)
+WebView2_13 :: struct {
+	vtbl: ^struct {
+		_base:       [105]rawptr,
+		get_Profile: proc "system" (this: rawptr, out: ^rawptr) -> HRESULT,
+	},
+}
+
+@(private)
+Profile7 :: struct {
+	vtbl: ^struct {
+		_base:               [22]rawptr,
+		AddBrowserExtension: proc "system" (this: rawptr, folder: win.LPCWSTR, handler: rawptr) -> HRESULT,
+	},
+}
+
+// Installs unpacked extensions from `<user_data_dir>/extensions/*` into the WebView2 profile via
+// `ICoreWebView2_13::get_Profile` + `ICoreWebView2Profile7::AddBrowserExtension`.
+@(private)
+load_profile_extensions :: proc(h: ^Host, view: ^WebView) {
+	if h.extensions_loaded || view == nil || len(h.user_data_dir) == 0 {
+		return
+	}
+	h.extensions_loaded = true
+	dirs := find_extension_dirs(h.user_data_dir, context.temp_allocator)
+	if len(dirs) == 0 {
+		return
+	}
+	wv13_raw: rawptr
+	if view.vtbl.QueryInterface(view, &IID_WEBVIEW2_13, &wv13_raw) != S_OK || wv13_raw == nil {
+		return
+	}
+	defer unknown_release(wv13_raw)
+	wv13 := (^WebView2_13)(wv13_raw)
+	profile_raw: rawptr
+	if wv13.vtbl.get_Profile(wv13_raw, &profile_raw) != S_OK || profile_raw == nil {
+		return
+	}
+	defer unknown_release(profile_raw)
+	profile7_raw: rawptr
+	if (^^IUnknown_Vtbl)(profile_raw)^.QueryInterface(profile_raw, &IID_PROFILE7, &profile7_raw) != S_OK || profile7_raw == nil {
+		return
+	}
+	h.extension_profile7 = profile7_raw
+	for dir in dirs {
+		append(&h.pending_extensions, strings.clone(dir))
+	}
+	add_next_extension(h)
+}
+
+@(private)
+add_next_extension :: proc(h: ^Host) {
+	if h.dead || h.extension_profile7 == nil || len(h.pending_extensions) == 0 {
+		if h.extension_profile7 != nil {
+			unknown_release(h.extension_profile7)
+			h.extension_profile7 = nil
+		}
+		return
+	}
+	dir := h.pending_extensions[0]
+	ordered_remove(&h.pending_extensions, 0)
+	defer delete(dir)
+	wdir := win.utf8_to_wstring(dir, context.temp_allocator)
+	handler := new_handler(h, .Extension_Added, {})
+	profile7 := (^Profile7)(h.extension_profile7)
+	hr := profile7.vtbl.AddBrowserExtension(h.extension_profile7, wdir, handler)
+	unknown_release(handler)
+	if hr != S_OK {
+		add_next_extension(h)
+	}
+}
+
+// Scans `<user_data_dir>/extensions/*` for unpacked extensions (dirs containing `manifest.json`,
+// or Chrome/Edge profile layout `<ext-id>/<version>/manifest.json`).
+@(private)
+find_extension_dirs :: proc(user_data_dir: string, allocator := context.temp_allocator) -> []string {
+	ext_root, _ := filepath.join({user_data_dir, "extensions"}, allocator)
+	_ = os.make_directory_all(ext_root)
+	entries, err := os.read_directory_by_path(ext_root, -1, allocator)
+	if err != nil || len(entries) == 0 {
+		return nil
+	}
+	dirs := make([dynamic]string, allocator)
+	for entry in entries {
+		if entry.type != .Directory {
+			continue
+		}
+		manifest, _ := filepath.join({entry.fullpath, "manifest.json"}, allocator)
+		if os.exists(manifest) {
+			append(&dirs, entry.fullpath)
+			continue
+		}
+		// Chrome/Edge profile layout: `<ext-id>/<version>/manifest.json`.
+		sub_entries, sub_err := os.read_directory_by_path(entry.fullpath, -1, allocator)
+		if sub_err != nil {
+			continue
+		}
+		for sub in sub_entries {
+			if sub.type != .Directory {
+				continue
+			}
+			sub_manifest, _ := filepath.join({sub.fullpath, "manifest.json"}, allocator)
+			if os.exists(sub_manifest) {
+				append(&dirs, sub.fullpath)
+				break
+			}
+		}
+	}
+	return dirs[:]
+}
+
+@(private)
+co_task_mem_copy_utf8 :: proc(s: string) -> win.LPWSTR {
+	w := win.utf8_to_utf16(s, context.temp_allocator)
+	bytes := (len(w) + 1) * size_of(u16)
+	mem := win.CoTaskMemAlloc(win.SIZE_T(bytes))
+	if mem == nil {
+		return nil
+	}
+	dst := ([^]u16)(mem)
+	for ch, i in w {
+		dst[i] = ch
+	}
+	dst[len(w)] = 0
+	return win.LPWSTR(dst)
+}
+
+@(private)
+env_opt_qi :: proc "system" (this: rawptr, riid: ^win.GUID, out: ^rawptr) -> HRESULT {
+	opt := (^Env_Options)(this)
+	if riid == nil || out == nil {
+		return E_NOINTERFACE
+	}
+	if riid^ == IID_IUNKNOWN || riid^ == IID_ENV_OPTIONS {
+		out^ = opt
+		opt.refs += 1
+		return S_OK
+	}
+	if riid^ == IID_ENV_OPTIONS6 {
+		out^ = &opt.opt6
+		opt.refs += 1
+		return S_OK
+	}
+	out^ = nil
+	return E_NOINTERFACE
+}
+
+@(private)
+env_opt_add_ref :: proc "system" (this: rawptr) -> u32 {
+	opt := (^Env_Options)(this)
+	opt.refs += 1
+	return opt.refs
+}
+
+@(private)
+env_opt_release :: proc "system" (this: rawptr) -> u32 {
+	opt := (^Env_Options)(this)
+	opt.refs -= 1
+	if opt.refs > 0 {
+		return opt.refs
+	}
+	context = opt.ctx
+	delete(opt.additional_args)
+	free(opt)
+	return 0
+}
+
+@(private)
+env_opt_get_args :: proc "system" (this: ^Env_Options, value: ^win.LPWSTR) -> HRESULT {
+	if value == nil {
+		return E_NOINTERFACE
+	}
+	context = this.ctx
+	value^ = co_task_mem_copy_utf8(this.additional_args)
+	return S_OK
+}
+
+@(private)
+env_opt_put_args :: proc "system" (this: ^Env_Options, value: win.LPCWSTR) -> HRESULT {
+	return S_OK
+}
+
+@(private)
+env_opt_get_version :: proc "system" (this: ^Env_Options, value: ^win.LPWSTR) -> HRESULT {
+	if value != nil {
+		context = this.ctx
+		value^ = co_task_mem_copy_utf8("120.0.2210.55")
+	}
+	return S_OK
+}
+
+@(private)
+env_opt_get_empty :: proc "system" (this: ^Env_Options, value: ^win.LPWSTR) -> HRESULT {
+	if value != nil {
+		value^ = nil
+	}
+	return S_OK
+}
+
+@(private)
+env_opt_put_noop :: proc "system" (this: ^Env_Options, value: win.LPCWSTR) -> HRESULT {
+	return S_OK
+}
+
+@(private)
+env_opt_get_sso :: proc "system" (this: ^Env_Options, allow: ^win.BOOL) -> HRESULT {
+	if allow != nil {
+		allow^ = win.FALSE
+	}
+	return S_OK
+}
+
+@(private)
+env_opt_put_sso :: proc "system" (this: ^Env_Options, allow: win.BOOL) -> HRESULT {
+	return S_OK
+}
+
+@(private)
+env_opt6_qi :: proc "system" (this: rawptr, riid: ^win.GUID, out: ^rawptr) -> HRESULT {
+	sub := (^Env_Options6_Sub)(this)
+	return env_opt_qi(sub.parent, riid, out)
+}
+
+@(private)
+env_opt6_add_ref :: proc "system" (this: rawptr) -> u32 {
+	sub := (^Env_Options6_Sub)(this)
+	return env_opt_add_ref(sub.parent)
+}
+
+@(private)
+env_opt6_release :: proc "system" (this: rawptr) -> u32 {
+	sub := (^Env_Options6_Sub)(this)
+	return env_opt_release(sub.parent)
+}
+
+@(private)
+env_opt6_get_ext :: proc "system" (this: ^Env_Options6_Sub, value: ^win.BOOL) -> HRESULT {
+	if value != nil {
+		value^ = this.parent.extensions_enabled
+	}
+	return S_OK
+}
+
+@(private)
+env_opt6_put_ext :: proc "system" (this: ^Env_Options6_Sub, value: win.BOOL) -> HRESULT {
+	this.parent.extensions_enabled = value
+	return S_OK
 }

@@ -260,6 +260,14 @@ Action :: enum {
 	Browser_Reload,
 	Browser_Focus,
 	Browser_Bookmark_Add,
+	Browser_Focus_Input,
+	Browser_Dock_Toggle,
+	Browser_Dock_Focus,
+	Browser_Dock_Leave,
+	Browser_Dock_Next,
+	Browser_Dock_Previous,
+	Browser_Dock_Open,
+	Browser_Dock_Close,
 	Buffer_Close,
 	Buffer_Close_Picker,
 	Toggle_Line_Wrap,
@@ -466,6 +474,7 @@ Minor_Mode :: enum {
 	Popup,
 	Workspace_Dock,
 	Acp_Dock,
+	Browser_Dock,
 	// Fallthrough Minor Modes: their own scope wins, other chords reach the Workspace bindings.
 	Snippet,
 	Multicursor,
@@ -492,6 +501,8 @@ scope_active :: proc(scope: sdk.Keymap_Scope, minor: Minor_Mode) -> bool {
 		return minor == .Workspace_Dock
 	case .Acp_Dock:
 		return minor == .Acp_Dock
+	case .Browser_Dock:
+		return minor == .Browser_Dock
 	case .Snippet:
 		return minor == .Snippet
 	case .Multicursor:
@@ -600,6 +611,8 @@ preferred_scope :: proc(minor: Minor_Mode) -> (sdk.Keymap_Scope, bool) {
 		return .Workspace_Dock, true
 	case .Acp_Dock:
 		return .Acp_Dock, true
+	case .Browser_Dock:
+		return .Browser_Dock, true
 	}
 	return {}, false
 }

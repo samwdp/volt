@@ -4,7 +4,9 @@ import "core:encoding/json"
 import "core:os"
 import "core:path/filepath"
 import "core:strings"
+import "core:unicode/utf8"
 import "libs:buffer"
+import "libs:input"
 import "libs:model"
 
 // Browser Buffers. Each one is a Page the App's WebView host renders over the Pane (ADR 0014).
@@ -58,6 +60,26 @@ Browser_Request :: struct {
 	op:        Browser_Op,
 }
 
+Browser_Dock :: struct {
+	open:    bool,
+	focused: bool,
+	active:  int,
+}
+
+Browser_Dock_Entry_Kind :: enum {
+	Buffer,
+	Bookmark,
+}
+
+Browser_Dock_Entry :: struct {
+	kind:   Browser_Dock_Entry_Kind,
+	label:  string,
+	url:    string,
+	// Asset path relative to assets/ (`browser/buffer.svg`, `browser/tab.svg`, `browser/bookmark.svg`).
+	icon:   string,
+	buffer: model.Buffer_Id,
+}
+
 Browser_State :: struct {
 	pages:          [dynamic]Browser_Page,
 	// Operations for the host, drained by the App each frame.
@@ -66,6 +88,10 @@ Browser_State :: struct {
 	live:           bool,
 	// Keyboard focus is inside a page (the editor sees no keys until Esc).
 	page_focused:   bool,
+	// Inline URL input section in the focused Browser Buffer (`I` / `browser.focus-input`).
+	input_focused:  bool,
+	input_buf:      [dynamic]u8,
+	dock:           Browser_Dock,
 	bookmarks_path: string,
 }
 
@@ -76,6 +102,7 @@ browser_destroy :: proc(e: ^Editor) {
 	}
 	delete(e.browser.pages)
 	delete(e.browser.requests)
+	delete(e.browser.input_buf)
 	delete(e.browser.bookmarks_path, e.model.allocator)
 	e.browser = {}
 }
@@ -221,11 +248,16 @@ browser_refresh :: proc(e: ^Editor, page: ^Browser_Page) {
 		delete(b.name, e.model.allocator)
 		b.name = strings.clone(name, e.model.allocator)
 	}
+	editing_url := e.browser.input_focused && focused_page(e) == page
 	sb := strings.builder_make(context.temp_allocator)
 	strings.write_string(&sb, "URL: ")
-	strings.write_string(&sb, page.url)
-	if page.loading {
-		strings.write_string(&sb, "  (loading)")
+	if editing_url {
+		strings.write_string(&sb, string(e.browser.input_buf[:]))
+	} else {
+		strings.write_string(&sb, page.url)
+		if page.loading {
+			strings.write_string(&sb, "  (loading)")
+		}
 	}
 	strings.write_string(&sb, "\nTitle: ")
 	strings.write_string(&sb, page.title)
@@ -235,7 +267,7 @@ browser_refresh :: proc(e: ^Editor, page: ^Browser_Page) {
 		strings.write_string(&sb, BROWSER_NOTE)
 		strings.write_string(&sb, "\n")
 	}
-	cursor := b.text.cursor
+	cursor := len("URL: ") + len(e.browser.input_buf) if editing_url else b.text.cursor
 	buffer.load(&b.text, strings.to_string(sb))
 	buffer.set_cursor(&b.text, min(cursor, max(buffer.length(&b.text) - 1, 0)))
 }
@@ -308,11 +340,15 @@ browser_request :: proc(e: ^Editor, op: Browser_Op, command: string) {
 }
 
 // Entering Insert in a Browser Buffer hands the keyboard to the page instead (`i`, `a`, `o`,
-// Enter …); the header text is not editable.
+// Enter …); the header text is not editable unless the URL input section is focused (`I`).
 @(private)
 browser_after_input :: proc(e: ^Editor, id_before: model.Buffer_Id, edit_gen_before: u64) {
 	page := focused_page(e)
 	if page == nil {
+		e.browser.input_focused = false
+		return
+	}
+	if e.browser.input_focused {
 		return
 	}
 	focused := model.focused_buffer(&e.model)
@@ -591,4 +627,269 @@ browser_url :: proc(e: ^Editor) {
 		end += 1
 	}
 	open_browser_buffer(e, line[start:end])
+}
+
+// --- Inline URL input section -------------------------------------------------------------------
+
+browser_input_focused :: proc(e: ^Editor) -> bool {
+	return e.browser.input_focused
+}
+
+// browser.focus-input: focuses the inline URL bar on row 0 of the focused Browser Buffer.
+browser_focus_input :: proc(e: ^Editor) {
+	page := focused_page(e)
+	if page == nil {
+		log_message(e, "browser.focus-input needs a browser Buffer")
+		return
+	}
+	e.browser.input_focused = true
+	e.vim.mode = .Insert
+	clear(&e.browser.input_buf)
+	append(&e.browser.input_buf, ..transmute([]u8)page.url)
+	browser_refresh(e, page)
+}
+
+// What a Browser Buffer's header draws: the URL (or the text being typed while the input section
+// has focus), the page title, and whether the input section is focused / the page is loading.
+browser_header :: proc(e: ^Editor, b: ^model.Buffer) -> (text, title: string, editing, loading, ok: bool) {
+	workspace := model.active_workspace(&e.model)
+	if workspace == nil || b == nil || b.kind != .Browser {
+		return
+	}
+	page := find_page(e, workspace.id, b.id)
+	if page == nil {
+		return
+	}
+	focused := model.focused_buffer(&e.model)
+	editing = e.browser.input_focused && focused != nil && focused.id == b.id
+	text = string(e.browser.input_buf[:]) if editing else page.url
+	title = page.title
+	loading = page.loading
+	ok = true
+	return
+}
+
+@(private)
+browser_input :: proc(e: ^Editor, event: input.Event) -> bool {
+	if e.picker.open || e.dock.focused || e.acp_dock.focused || e.browser.dock.focused {
+		return false
+	}
+	if !e.browser.input_focused {
+		if e.vim.mode != .Normal || e.vim.pending_kind != .None {
+			return false
+		}
+		switch ev in event {
+		case input.Chord:
+			if (ev.key == 'i' && ev.mods == {}) || (ev.key == 'I' && (ev.mods == {} || ev.mods == {.Shift})) {
+				browser_focus_input(e)
+				return true
+			}
+		case input.Text:
+			if ev.text == "i" || ev.text == "I" {
+				browser_focus_input(e)
+				return true
+			}
+		}
+		return false
+	}
+	page := focused_page(e)
+	if page == nil {
+		e.browser.input_focused = false
+		return false
+	}
+	switch ev in event {
+	case input.Text:
+		if len(ev.text) > 0 {
+			append(&e.browser.input_buf, ..transmute([]u8)ev.text)
+			browser_refresh(e, page)
+		}
+		return true
+	case input.Chord:
+		if ev.key == input.KEY_ESCAPE && ev.mods == {} {
+			e.browser.input_focused = false
+			e.vim.mode = .Normal
+			browser_refresh(e, page)
+			return true
+		}
+		if ev.key == input.KEY_ENTER && (ev.mods == {} || ev.mods == {.Ctrl}) {
+			url := strings.clone(string(e.browser.input_buf[:]), context.temp_allocator)
+			e.browser.input_focused = false
+			e.vim.mode = .Normal
+			if len(strings.trim_space(url)) > 0 {
+				browser_navigate_page(e, page, url)
+			} else {
+				browser_refresh(e, page)
+			}
+			return true
+		}
+		if ev.key == input.KEY_BACKSPACE && ev.mods == {} {
+			if len(e.browser.input_buf) > 0 {
+				_, size := utf8.decode_last_rune(e.browser.input_buf[:])
+				resize(&e.browser.input_buf, max(len(e.browser.input_buf) - max(size, 1), 0))
+				browser_refresh(e, page)
+			}
+			return true
+		}
+		if (ev.key == 'u' || ev.key == 'w') && ev.mods == {.Ctrl} {
+			clear(&e.browser.input_buf)
+			browser_refresh(e, page)
+			return true
+		}
+		return true
+	}
+	return false
+}
+
+// --- Browser Dock -------------------------------------------------------------------------------
+
+browser_dock_open :: proc(e: ^Editor) -> bool {
+	return e.browser.dock.open
+}
+
+browser_dock_focused :: proc(e: ^Editor) -> bool {
+	return e.browser.dock.focused
+}
+
+browser_dock_active :: proc(e: ^Editor) -> int {
+	entries := browser_dock_entries(e, context.temp_allocator)
+	if len(entries) == 0 {
+		e.browser.dock.active = 0
+		return 0
+	}
+	e.browser.dock.active = clamp(e.browser.dock.active, 0, len(entries) - 1)
+	return e.browser.dock.active
+}
+
+// Lists open Browser Buffers in the active Workspace (`browser/buffer.svg` / `browser/tab.svg`)
+// followed by saved + built-in Bookmarks (`browser/bookmark.svg`).
+browser_dock_entries :: proc(e: ^Editor, allocator := context.temp_allocator) -> []Browser_Dock_Entry {
+	out := make([dynamic]Browser_Dock_Entry, allocator)
+	workspace := model.active_workspace(&e.model)
+	focused := model.focused_buffer(&e.model)
+	focused_id := focused.id if focused != nil else model.NO_BUFFER
+	if workspace != nil {
+		for page in e.browser.pages {
+			if page.workspace != workspace.id {
+				continue
+			}
+			if model.find_buffer(workspace, page.buffer) == nil {
+				continue
+			}
+			label := page.title if len(page.title) > 0 else page.url
+			icon := "browser/tab.svg" if page.buffer == focused_id else "browser/buffer.svg"
+			append(&out, Browser_Dock_Entry{
+				kind   = .Buffer,
+				label  = label,
+				url    = page.url,
+				icon   = icon,
+				buffer = page.buffer,
+			})
+		}
+	}
+	saved := load_bookmarks(e.browser.bookmarks_path, allocator)
+	for b in saved {
+		append(&out, Browser_Dock_Entry{
+			kind   = .Bookmark,
+			label  = b.name,
+			url    = b.url,
+			icon   = "browser/bookmark.svg",
+			buffer = model.NO_BUFFER,
+		})
+	}
+	builtin: for b in BUILTIN_BOOKMARKS {
+		for s in saved {
+			if s.url == b.url {
+				continue builtin
+			}
+		}
+		append(&out, Browser_Dock_Entry{
+			kind   = .Bookmark,
+			label  = b.name,
+			url    = b.url,
+			icon   = "browser/bookmark.svg",
+			buffer = model.NO_BUFFER,
+		})
+	}
+	return out[:]
+}
+
+browser_dock_toggle :: proc(e: ^Editor) {
+	e.browser.dock.open = !e.browser.dock.open
+	if !e.browser.dock.open {
+		e.browser.dock.focused = false
+		return
+	}
+	entries := browser_dock_entries(e, context.temp_allocator)
+	e.browser.dock.focused = len(entries) > 0
+	if e.browser.dock.focused {
+		e.browser.dock.active = clamp(e.browser.dock.active, 0, len(entries) - 1)
+	}
+}
+
+browser_dock_focus :: proc(e: ^Editor) {
+	entries := browser_dock_entries(e, context.temp_allocator)
+	e.browser.dock.open = true
+	if len(entries) == 0 {
+		e.browser.dock.focused = false
+		return
+	}
+	e.browser.dock.focused = true
+	e.browser.dock.active = clamp(e.browser.dock.active, 0, len(entries) - 1)
+}
+
+browser_dock_leave :: proc(e: ^Editor) {
+	e.browser.dock.focused = false
+}
+
+browser_dock_cycle :: proc(e: ^Editor, forward: bool) {
+	entries := browser_dock_entries(e, context.temp_allocator)
+	if len(entries) == 0 {
+		e.browser.dock.active = 0
+		return
+	}
+	n := len(entries)
+	cur := clamp(e.browser.dock.active, 0, n - 1)
+	e.browser.dock.active = (cur + 1) % n if forward else (cur - 1 + n) % n
+}
+
+browser_dock_activate :: proc(e: ^Editor, index: int) -> bool {
+	entries := browser_dock_entries(e, context.temp_allocator)
+	if index < 0 || index >= len(entries) {
+		return false
+	}
+	e.browser.dock.active = index
+	entry := entries[index]
+	e.browser.dock.focused = false
+	if entry.kind == .Buffer {
+		if workspace := model.active_workspace(&e.model); workspace != nil {
+			return model.focus_buffer(workspace, entry.buffer)
+		}
+		return false
+	}
+	return open_browser_buffer(e, entry.url)
+}
+
+browser_dock_open_active :: proc(e: ^Editor) {
+	_ = browser_dock_activate(e, browser_dock_active(e))
+}
+
+browser_dock_close_active :: proc(e: ^Editor) {
+	entries := browser_dock_entries(e, context.temp_allocator)
+	if len(entries) == 0 {
+		return
+	}
+	idx := clamp(e.browser.dock.active, 0, len(entries) - 1)
+	entry := entries[idx]
+	if entry.kind != .Buffer {
+		return
+	}
+	_ = close_buffer_id(e, entry.buffer)
+	browser_prune(e)
+	remaining := browser_dock_entries(e, context.temp_allocator)
+	if len(remaining) == 0 {
+		e.browser.dock.active = 0
+		e.browser.dock.focused = false
+	} else {
+		e.browser.dock.active = clamp(e.browser.dock.active, 0, len(remaining) - 1)
+	}
 }
