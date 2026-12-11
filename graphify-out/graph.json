@@ -2540,8 +2540,8 @@
       "source_location": "L46",
       "_origin": "ast",
       "id": "vendor_tree_sitter_include_tree_sitter_api_tstree",
-      "community": 6,
-      "community_name": "TSNode",
+      "community": 21,
+      "community_name": "TSRange",
       "norm_label": "tstree"
     },
     {
@@ -2562,8 +2562,8 @@
       "source_location": "L48",
       "_origin": "ast",
       "id": "vendor_tree_sitter_include_tree_sitter_api_tsquerycursor",
-      "community": 22,
-      "community_name": "query.c",
+      "community": 1,
+      "community_name": "ts_query_cursor__advance",
       "norm_label": "tsquerycursor"
     },
     {
@@ -2826,8 +2826,8 @@
       "source_location": "L124",
       "_origin": "ast",
       "id": "vendor_tree_sitter_include_tree_sitter_api_tsinputedit",
-      "community": 31,
-      "community_name": "TSInputEdit",
+      "community": 8,
+      "community_name": "TSPoint",
       "norm_label": "tsinputedit"
     },
     {
@@ -2837,8 +2837,8 @@
       "source_location": "L125",
       "_origin": "ast",
       "id": "vendor_tree_sitter_include_tree_sitter_api_tsinputedit_start_byte",
-      "community": 31,
-      "community_name": "TSInputEdit",
+      "community": 8,
+      "community_name": "TSPoint",
       "norm_label": "start_byte"
     },
     {
@@ -2848,8 +2848,8 @@
       "source_location": "L126",
       "_origin": "ast",
       "id": "vendor_tree_sitter_include_tree_sitter_api_tsinputedit_old_end_byte",
-      "community": 31,
-      "community_name": "TSInputEdit",
+      "community": 8,
+      "community_name": "TSPoint",
       "norm_label": "old_end_byte"
     },
     {
@@ -2859,8 +2859,8 @@
       "source_location": "L127",
       "_origin": "ast",
       "id": "vendor_tree_sitter_include_tree_sitter_api_tsinputedit_new_end_byte",
-      "community": 31,
-      "community_name": "TSInputEdit",
+      "community": 8,
+      "community_name": "TSPoint",
       "norm_label": "new_end_byte"
     },
     {
@@ -2870,8 +2870,8 @@
       "source_location": "L128",
       "_origin": "ast",
       "id": "vendor_tree_sitter_include_tree_sitter_api_tsinputedit_start_point",
-      "community": 31,
-      "community_name": "TSInputEdit",
+      "community": 8,
+      "community_name": "TSPoint",
       "norm_label": "start_point"
     },
     {
@@ -2881,8 +2881,8 @@
       "source_location": "L129",
       "_origin": "ast",
       "id": "vendor_tree_sitter_include_tree_sitter_api_tsinputedit_old_end_point",
-      "community": 31,
-      "community_name": "TSInputEdit",
+      "community": 8,
+      "community_name": "TSPoint",
       "norm_label": "old_end_point"
     },
     {
@@ -2892,8 +2892,8 @@
       "source_location": "L130",
       "_origin": "ast",
       "id": "vendor_tree_sitter_include_tree_sitter_api_tsinputedit_new_end_point",
-      "community": 31,
-      "community_name": "TSInputEdit",
+      "community": 8,
+      "community_name": "TSPoint",
       "norm_label": "new_end_point"
     },
     {
@@ -2947,8 +2947,8 @@
       "source_location": "L139",
       "_origin": "ast",
       "id": "vendor_tree_sitter_include_tree_sitter_api_tstreecursor",
-      "community": 5,
-      "community_name": "subtree.h",
+      "community": 57,
+      "community_name": "tree_cursor.c",
       "norm_label": "tstreecursor"
     },
     {
@@ -2958,8 +2958,8 @@
       "source_location": "L140",
       "_origin": "ast",
       "id": "vendor_tree_sitter_include_tree_sitter_api_tstreecursor_tree",
-      "community": 5,
-      "community_name": "subtree.h",
+      "community": 57,
+      "community_name": "tree_cursor.c",
       "norm_label": "tree"
     },
     {
@@ -2969,8 +2969,8 @@
       "source_location": "L141",
       "_origin": "ast",
       "id": "vendor_tree_sitter_include_tree_sitter_api_tstreecursor_id",
-      "community": 5,
-      "community_name": "subtree.h",
+      "community": 57,
+      "community_name": "tree_cursor.c",
       "norm_label": "id"
     },
     {
@@ -2980,8 +2980,8 @@
       "source_location": "L142",
       "_origin": "ast",
       "id": "vendor_tree_sitter_include_tree_sitter_api_tstreecursor_context",
-      "community": 5,
-      "community_name": "subtree.h",
+      "community": 57,
+      "community_name": "tree_cursor.c",
       "norm_label": "context"
     },
     {
@@ -2991,8 +2991,8 @@
       "source_location": "L145",
       "_origin": "ast",
       "id": "vendor_tree_sitter_include_tree_sitter_api_tsquerycapture",
-      "community": 6,
-      "community_name": "TSNode",
+      "community": 2,
+      "community_name": "TSQueryMatch",
       "norm_label": "tsquerycapture"
     },
     {
@@ -3002,8 +3002,8 @@
       "source_location": "L146",
       "_origin": "ast",
       "id": "vendor_tree_sitter_include_tree_sitter_api_tsquerycapture_node",
-      "community": 6,
-      "community_name": "TSNode",
+      "community": 2,
+      "community_name": "TSQueryMatch",
       "norm_label": "node"
     },
     {
@@ -3013,8 +3013,8 @@
       "source_location": "L147",
       "_origin": "ast",
       "id": "vendor_tree_sitter_include_tree_sitter_api_tsquerycapture_index",
-      "community": 6,
-      "community_name": "TSNode",
+      "community": 2,
+      "community_name": "TSQueryMatch",
       "norm_label": "index"
     },
     {
@@ -3024,8 +3024,8 @@
       "source_location": "L158",
       "_origin": "ast",
       "id": "vendor_tree_sitter_include_tree_sitter_api_tsquerymatch",
-      "community": 6,
-      "community_name": "TSNode",
+      "community": 2,
+      "community_name": "TSQueryMatch",
       "norm_label": "tsquerymatch"
     },
     {
@@ -3035,8 +3035,8 @@
       "source_location": "L159",
       "_origin": "ast",
       "id": "vendor_tree_sitter_include_tree_sitter_api_tsquerymatch_id",
-      "community": 6,
-      "community_name": "TSNode",
+      "community": 2,
+      "community_name": "TSQueryMatch",
       "norm_label": "id"
     },
     {
@@ -3046,8 +3046,8 @@
       "source_location": "L160",
       "_origin": "ast",
       "id": "vendor_tree_sitter_include_tree_sitter_api_tsquerymatch_pattern_index",
-      "community": 6,
-      "community_name": "TSNode",
+      "community": 2,
+      "community_name": "TSQueryMatch",
       "norm_label": "pattern_index"
     },
     {
@@ -3057,8 +3057,8 @@
       "source_location": "L161",
       "_origin": "ast",
       "id": "vendor_tree_sitter_include_tree_sitter_api_tsquerymatch_capture_count",
-      "community": 6,
-      "community_name": "TSNode",
+      "community": 2,
+      "community_name": "TSQueryMatch",
       "norm_label": "capture_count"
     },
     {
@@ -3068,8 +3068,8 @@
       "source_location": "L162",
       "_origin": "ast",
       "id": "vendor_tree_sitter_include_tree_sitter_api_tsquerymatch_captures",
-      "community": 6,
-      "community_name": "TSNode",
+      "community": 2,
+      "community_name": "TSQueryMatch",
       "norm_label": "captures"
     },
     {
@@ -3079,8 +3079,8 @@
       "source_location": "L171",
       "_origin": "ast",
       "id": "vendor_tree_sitter_include_tree_sitter_api_tsquerypredicatestep",
-      "community": 14,
-      "community_name": "api.h",
+      "community": 22,
+      "community_name": "query.c",
       "norm_label": "tsquerypredicatestep"
     },
     {
@@ -3090,8 +3090,8 @@
       "source_location": "",
       "_origin": "ast",
       "id": "tsquerypredicatesteptype",
-      "community": 14,
-      "community_name": "api.h",
+      "community": 22,
+      "community_name": "query.c",
       "norm_label": "tsquerypredicatesteptype"
     },
     {
@@ -3101,8 +3101,8 @@
       "source_location": "L172",
       "_origin": "ast",
       "id": "vendor_tree_sitter_include_tree_sitter_api_tsquerypredicatestep_type",
-      "community": 14,
-      "community_name": "api.h",
+      "community": 22,
+      "community_name": "query.c",
       "norm_label": "type"
     },
     {
@@ -3112,8 +3112,8 @@
       "source_location": "L173",
       "_origin": "ast",
       "id": "vendor_tree_sitter_include_tree_sitter_api_tsquerypredicatestep_value_id",
-      "community": 14,
-      "community_name": "api.h",
+      "community": 22,
+      "community_name": "query.c",
       "norm_label": "value_id"
     },
     {
@@ -3178,8 +3178,8 @@
       "source_location": "L204",
       "_origin": "ast",
       "id": "vendor_tree_sitter_include_tree_sitter_api_tslanguagemetadata",
-      "community": 77,
-      "community_name": "TSLanguageMetadata",
+      "community": 4,
+      "community_name": "TSLanguage",
       "norm_label": "tslanguagemetadata"
     },
     {
@@ -3189,8 +3189,8 @@
       "source_location": "L205",
       "_origin": "ast",
       "id": "vendor_tree_sitter_include_tree_sitter_api_tslanguagemetadata_major_version",
-      "community": 77,
-      "community_name": "TSLanguageMetadata",
+      "community": 4,
+      "community_name": "TSLanguage",
       "norm_label": "major_version"
     },
     {
@@ -3200,8 +3200,8 @@
       "source_location": "L206",
       "_origin": "ast",
       "id": "vendor_tree_sitter_include_tree_sitter_api_tslanguagemetadata_minor_version",
-      "community": 77,
-      "community_name": "TSLanguageMetadata",
+      "community": 4,
+      "community_name": "TSLanguage",
       "norm_label": "minor_version"
     },
     {
@@ -3211,8 +3211,8 @@
       "source_location": "L207",
       "_origin": "ast",
       "id": "vendor_tree_sitter_include_tree_sitter_api_tslanguagemetadata_patch_version",
-      "community": 77,
-      "community_name": "TSLanguageMetadata",
+      "community": 4,
+      "community_name": "TSLanguage",
       "norm_label": "patch_version"
     },
     {
@@ -3431,8 +3431,8 @@
       "source_location": "L1",
       "_origin": "ast",
       "id": "vendor_tree_sitter_src_error_costs",
-      "community": 15,
-      "community_name": "subtree.c",
+      "community": 5,
+      "community_name": "subtree.h",
       "norm_label": "error_costs.h"
     },
     {
@@ -3772,8 +3772,8 @@
       "source_location": "L38",
       "_origin": "ast",
       "id": "vendor_tree_sitter_src_language_ts_language_current_context_id",
-      "community": 79,
-      "community_name": "ts_tree_new",
+      "community": 4,
+      "community_name": "TSLanguage",
       "norm_label": "ts_language_current_context_id()"
     },
     {
@@ -3827,8 +3827,8 @@
       "source_location": "L109",
       "_origin": "ast",
       "id": "vendor_tree_sitter_src_language_ts_language_symbol_count",
-      "community": 18,
-      "community_name": "ts_language_symbol_metadata",
+      "community": 4,
+      "community_name": "TSLanguage",
       "norm_label": "ts_language_symbol_count()"
     },
     {
@@ -3849,8 +3849,8 @@
       "source_location": "L117",
       "_origin": "ast",
       "id": "vendor_tree_sitter_src_language_ts_language_supertypes",
-      "community": 18,
-      "community_name": "ts_language_symbol_metadata",
+      "community": 4,
+      "community_name": "TSLanguage",
       "norm_label": "ts_language_supertypes()"
     },
     {
@@ -3860,8 +3860,8 @@
       "source_location": "",
       "_origin": "ast",
       "id": "vendor_tree_sitter_src_language_c_tssymbol",
-      "community": 18,
-      "community_name": "ts_language_symbol_metadata",
+      "community": 4,
+      "community_name": "TSLanguage",
       "norm_label": "tssymbol"
     },
     {
@@ -3871,8 +3871,8 @@
       "source_location": "L127",
       "_origin": "ast",
       "id": "vendor_tree_sitter_src_language_ts_language_subtypes",
-      "community": 18,
-      "community_name": "ts_language_symbol_metadata",
+      "community": 4,
+      "community_name": "TSLanguage",
       "norm_label": "ts_language_subtypes()"
     },
     {
@@ -3893,8 +3893,8 @@
       "source_location": "L150",
       "_origin": "ast",
       "id": "vendor_tree_sitter_src_language_ts_language_metadata",
-      "community": 77,
-      "community_name": "TSLanguageMetadata",
+      "community": 4,
+      "community_name": "TSLanguage",
       "norm_label": "ts_language_metadata()"
     },
     {
@@ -3926,8 +3926,8 @@
       "source_location": "L162",
       "_origin": "ast",
       "id": "vendor_tree_sitter_src_language_ts_language_table_entry",
-      "community": 12,
-      "community_name": "language.h",
+      "community": 4,
+      "community_name": "TSLanguage",
       "norm_label": "ts_language_table_entry()"
     },
     {
@@ -3948,8 +3948,8 @@
       "source_location": "",
       "_origin": "ast",
       "id": "vendor_tree_sitter_src_language_c_tableentry",
-      "community": 12,
-      "community_name": "language.h",
+      "community": 4,
+      "community_name": "TSLanguage",
       "norm_label": "tableentry"
     },
     {
@@ -3992,8 +3992,8 @@
       "source_location": "L215",
       "_origin": "ast",
       "id": "vendor_tree_sitter_src_language_ts_language_symbol_metadata",
-      "community": 18,
-      "community_name": "ts_language_symbol_metadata",
+      "community": 4,
+      "community_name": "TSLanguage",
       "norm_label": "ts_language_symbol_metadata()"
     },
     {
@@ -4003,8 +4003,8 @@
       "source_location": "",
       "_origin": "ast",
       "id": "tssymbolmetadata",
-      "community": 18,
-      "community_name": "ts_language_symbol_metadata",
+      "community": 4,
+      "community_name": "TSLanguage",
       "norm_label": "tssymbolmetadata"
     },
     {
@@ -4014,8 +4014,8 @@
       "source_location": "L228",
       "_origin": "ast",
       "id": "vendor_tree_sitter_src_language_ts_language_public_symbol",
-      "community": 18,
-      "community_name": "ts_language_symbol_metadata",
+      "community": 4,
+      "community_name": "TSLanguage",
       "norm_label": "ts_language_public_symbol()"
     },
     {
@@ -4025,8 +4025,8 @@
       "source_location": "L236",
       "_origin": "ast",
       "id": "vendor_tree_sitter_src_language_ts_language_next_state",
-      "community": 2,
-      "community_name": "ts_parser__advance",
+      "community": 11,
+      "community_name": "ts_parser__recover",
       "norm_label": "ts_language_next_state()"
     },
     {
@@ -4036,8 +4036,8 @@
       "source_location": "L263",
       "_origin": "ast",
       "id": "vendor_tree_sitter_src_language_ts_language_symbol_name",
-      "community": 18,
-      "community_name": "ts_language_symbol_metadata",
+      "community": 4,
+      "community_name": "TSLanguage",
       "norm_label": "ts_language_symbol_name()"
     },
     {
@@ -4047,8 +4047,8 @@
       "source_location": "L278",
       "_origin": "ast",
       "id": "vendor_tree_sitter_src_language_ts_language_symbol_for_name",
-      "community": 18,
-      "community_name": "ts_language_symbol_metadata",
+      "community": 4,
+      "community_name": "TSLanguage",
       "norm_label": "ts_language_symbol_for_name()"
     },
     {
@@ -4058,8 +4058,8 @@
       "source_location": "L297",
       "_origin": "ast",
       "id": "vendor_tree_sitter_src_language_ts_language_symbol_type",
-      "community": 18,
-      "community_name": "ts_language_symbol_metadata",
+      "community": 4,
+      "community_name": "TSLanguage",
       "norm_label": "ts_language_symbol_type()"
     },
     {
@@ -4069,8 +4069,8 @@
       "source_location": "",
       "_origin": "ast",
       "id": "tssymboltype",
-      "community": 18,
-      "community_name": "ts_language_symbol_metadata",
+      "community": 4,
+      "community_name": "TSLanguage",
       "norm_label": "tssymboltype"
     },
     {
@@ -4179,8 +4179,8 @@
       "source_location": "L390",
       "_origin": "ast",
       "id": "vendor_tree_sitter_src_language_ts_lookahead_iterator_current_symbol_name",
-      "community": 18,
-      "community_name": "ts_language_symbol_metadata",
+      "community": 4,
+      "community_name": "TSLanguage",
       "norm_label": "ts_lookahead_iterator_current_symbol_name()"
     },
     {
@@ -4190,8 +4190,8 @@
       "source_location": "L1",
       "_origin": "ast",
       "id": "vendor_tree_sitter_src_language_h_vendor_tree_sitter_src_language",
-      "community": 12,
-      "community_name": "language.h",
+      "community": 4,
+      "community_name": "TSLanguage",
       "norm_label": "language.h"
     },
     {
@@ -4201,8 +4201,8 @@
       "source_location": "L53",
       "_origin": "ast",
       "id": "vendor_tree_sitter_src_language_ts_language_actions",
-      "community": 12,
-      "community_name": "language.h",
+      "community": 4,
+      "community_name": "TSLanguage",
       "norm_label": "ts_language_actions()"
     },
     {
@@ -4212,8 +4212,8 @@
       "source_location": "",
       "_origin": "ast",
       "id": "vendor_tree_sitter_src_language_h_tsparseaction",
-      "community": 12,
-      "community_name": "language.h",
+      "community": 4,
+      "community_name": "TSLanguage",
       "norm_label": "tsparseaction"
     },
     {
@@ -4223,8 +4223,8 @@
       "source_location": "",
       "_origin": "ast",
       "id": "vendor_tree_sitter_src_language_h_tsstateid",
-      "community": 12,
-      "community_name": "language.h",
+      "community": 4,
+      "community_name": "TSLanguage",
       "norm_label": "tsstateid"
     },
     {
@@ -4234,8 +4234,8 @@
       "source_location": "",
       "_origin": "ast",
       "id": "vendor_tree_sitter_src_language_h_tssymbol",
-      "community": 12,
-      "community_name": "language.h",
+      "community": 4,
+      "community_name": "TSLanguage",
       "norm_label": "tssymbol"
     },
     {
@@ -4245,8 +4245,8 @@
       "source_location": "L65",
       "_origin": "ast",
       "id": "vendor_tree_sitter_src_language_ts_language_has_reduce_action",
-      "community": 12,
-      "community_name": "language.h",
+      "community": 4,
+      "community_name": "TSLanguage",
       "norm_label": "ts_language_has_reduce_action()"
     },
     {
@@ -4256,8 +4256,8 @@
       "source_location": "L82",
       "_origin": "ast",
       "id": "vendor_tree_sitter_src_language_ts_language_lookup",
-      "community": 12,
-      "community_name": "language.h",
+      "community": 4,
+      "community_name": "TSLanguage",
       "norm_label": "ts_language_lookup()"
     },
     {
@@ -4267,8 +4267,8 @@
       "source_location": "L104",
       "_origin": "ast",
       "id": "vendor_tree_sitter_src_language_ts_language_has_actions",
-      "community": 12,
-      "community_name": "language.h",
+      "community": 4,
+      "community_name": "TSLanguage",
       "norm_label": "ts_language_has_actions()"
     },
     {
@@ -4278,8 +4278,8 @@
       "source_location": "L118",
       "_origin": "ast",
       "id": "vendor_tree_sitter_src_language_ts_language_lookaheads",
-      "community": 1,
-      "community_name": "ts_query__analyze_patterns",
+      "community": 4,
+      "community_name": "TSLanguage",
       "norm_label": "ts_language_lookaheads()"
     },
     {
@@ -4289,8 +4289,8 @@
       "source_location": "",
       "_origin": "ast",
       "id": "lookaheaditerator",
-      "community": 1,
-      "community_name": "ts_query__analyze_patterns",
+      "community": 4,
+      "community_name": "TSLanguage",
       "norm_label": "lookaheaditerator"
     },
     {
@@ -4300,8 +4300,8 @@
       "source_location": "L146",
       "_origin": "ast",
       "id": "vendor_tree_sitter_src_language_ts_lookahead_iterator_next",
-      "community": 1,
-      "community_name": "ts_query__analyze_patterns",
+      "community": 4,
+      "community_name": "TSLanguage",
       "norm_label": "ts_lookahead_iterator__next()"
     },
     {
@@ -4311,8 +4311,8 @@
       "source_location": "L202",
       "_origin": "ast",
       "id": "vendor_tree_sitter_src_language_ts_language_state_is_primary",
-      "community": 12,
-      "community_name": "language.h",
+      "community": 4,
+      "community_name": "TSLanguage",
       "norm_label": "ts_language_state_is_primary()"
     },
     {
@@ -4333,8 +4333,8 @@
       "source_location": "L224",
       "_origin": "ast",
       "id": "vendor_tree_sitter_src_language_ts_language_alias_sequence",
-      "community": 12,
-      "community_name": "language.h",
+      "community": 4,
+      "community_name": "TSLanguage",
       "norm_label": "ts_language_alias_sequence()"
     },
     {
@@ -4344,8 +4344,8 @@
       "source_location": "L233",
       "_origin": "ast",
       "id": "vendor_tree_sitter_src_language_ts_language_alias_at",
-      "community": 12,
-      "community_name": "language.h",
+      "community": 4,
+      "community_name": "TSLanguage",
       "norm_label": "ts_language_alias_at()"
     },
     {
@@ -4355,8 +4355,8 @@
       "source_location": "L243",
       "_origin": "ast",
       "id": "vendor_tree_sitter_src_language_ts_language_field_map",
-      "community": 57,
-      "community_name": "ts_tree_cursor_current_status",
+      "community": 4,
+      "community_name": "TSLanguage",
       "norm_label": "ts_language_field_map()"
     },
     {
@@ -4366,8 +4366,8 @@
       "source_location": "",
       "_origin": "ast",
       "id": "tsfieldmapentry",
-      "community": 57,
-      "community_name": "ts_tree_cursor_current_status",
+      "community": 4,
+      "community_name": "TSLanguage",
       "norm_label": "tsfieldmapentry"
     },
     {
@@ -4377,8 +4377,8 @@
       "source_location": "L260",
       "_origin": "ast",
       "id": "vendor_tree_sitter_src_language_ts_language_aliases_for_symbol",
-      "community": 12,
-      "community_name": "language.h",
+      "community": 4,
+      "community_name": "TSLanguage",
       "norm_label": "ts_language_aliases_for_symbol()"
     },
     {
@@ -4388,8 +4388,8 @@
       "source_location": "L283",
       "_origin": "ast",
       "id": "vendor_tree_sitter_src_language_ts_language_write_symbol_as_dot_string",
-      "community": 12,
-      "community_name": "language.h",
+      "community": 4,
+      "community_name": "TSLanguage",
       "norm_label": "ts_language_write_symbol_as_dot_string()"
     },
     {
@@ -4399,8 +4399,8 @@
       "source_location": "",
       "_origin": "ast",
       "id": "vendor_tree_sitter_src_language_h_file",
-      "community": 12,
-      "community_name": "language.h",
+      "community": 4,
+      "community_name": "TSLanguage",
       "norm_label": "file"
     },
     {
@@ -4410,8 +4410,8 @@
       "source_location": "L1",
       "_origin": "ast",
       "id": "vendor_tree_sitter_src_length",
-      "community": 15,
-      "community_name": "subtree.c",
+      "community": 18,
+      "community_name": "length.h",
       "norm_label": "length.h"
     },
     {
@@ -4421,8 +4421,8 @@
       "source_location": "L17",
       "_origin": "ast",
       "id": "vendor_tree_sitter_src_length_length_is_undefined",
-      "community": 15,
-      "community_name": "subtree.c",
+      "community": 18,
+      "community_name": "length.h",
       "norm_label": "length_is_undefined()"
     },
     {
@@ -4432,8 +4432,8 @@
       "source_location": "",
       "_origin": "ast",
       "id": "vendor_tree_sitter_src_length_h_length",
-      "community": 15,
-      "community_name": "subtree.c",
+      "community": 18,
+      "community_name": "length.h",
       "norm_label": "length"
     },
     {
@@ -4443,8 +4443,8 @@
       "source_location": "L21",
       "_origin": "ast",
       "id": "vendor_tree_sitter_src_length_length_min",
-      "community": 15,
-      "community_name": "subtree.c",
+      "community": 18,
+      "community_name": "length.h",
       "norm_label": "length_min()"
     },
     {
@@ -4465,8 +4465,8 @@
       "source_location": "L32",
       "_origin": "ast",
       "id": "vendor_tree_sitter_src_length_length_sub",
-      "community": 15,
-      "community_name": "subtree.c",
+      "community": 18,
+      "community_name": "length.h",
       "norm_label": "length_sub()"
     },
     {
@@ -4476,8 +4476,8 @@
       "source_location": "L39",
       "_origin": "ast",
       "id": "vendor_tree_sitter_src_length_length_zero",
-      "community": 15,
-      "community_name": "subtree.c",
+      "community": 18,
+      "community_name": "length.h",
       "norm_label": "length_zero()"
     },
     {
@@ -4487,8 +4487,8 @@
       "source_location": "L44",
       "_origin": "ast",
       "id": "vendor_tree_sitter_src_length_length_saturating_sub",
-      "community": 15,
-      "community_name": "subtree.c",
+      "community": 18,
+      "community_name": "length.h",
       "norm_label": "length_saturating_sub()"
     },
     {
@@ -4784,8 +4784,8 @@
       "source_location": "L1",
       "_origin": "ast",
       "id": "vendor_tree_sitter_src_lexer_h_vendor_tree_sitter_src_lexer",
-      "community": 17,
-      "community_name": "tree.c",
+      "community": 26,
+      "community_name": "lib.c",
       "norm_label": "lexer.h"
     },
     {
@@ -4795,8 +4795,8 @@
       "source_location": "L1",
       "_origin": "ast",
       "id": "vendor_tree_sitter_src_lib",
-      "community": 17,
-      "community_name": "tree.c",
+      "community": 26,
+      "community_name": "lib.c",
       "norm_label": "lib.c"
     },
     {
@@ -4817,8 +4817,8 @@
       "source_location": "L20",
       "_origin": "ast",
       "id": "vendor_tree_sitter_src_node_ts_node_new",
-      "community": 6,
-      "community_name": "TSNode",
+      "community": 21,
+      "community_name": "TSRange",
       "norm_label": "ts_node_new()"
     },
     {
@@ -4828,8 +4828,8 @@
       "source_location": "",
       "_origin": "ast",
       "id": "vendor_tree_sitter_src_node_c_subtree",
-      "community": 6,
-      "community_name": "TSNode",
+      "community": 21,
+      "community_name": "TSRange",
       "norm_label": "subtree"
     },
     {
@@ -4839,8 +4839,8 @@
       "source_location": "",
       "_origin": "ast",
       "id": "vendor_tree_sitter_src_node_c_length",
-      "community": 6,
-      "community_name": "TSNode",
+      "community": 21,
+      "community_name": "TSRange",
       "norm_label": "length"
     },
     {
@@ -4883,8 +4883,8 @@
       "source_location": "L43",
       "_origin": "ast",
       "id": "vendor_tree_sitter_src_node_ts_node_start_point",
-      "community": 6,
-      "community_name": "TSNode",
+      "community": 8,
+      "community_name": "TSPoint",
       "norm_label": "ts_node_start_point()"
     },
     {
@@ -4993,8 +4993,8 @@
       "source_location": "L176",
       "_origin": "ast",
       "id": "vendor_tree_sitter_src_node_ts_subtree_has_trailing_empty_descendant",
-      "community": 6,
-      "community_name": "TSNode",
+      "community": 21,
+      "community_name": "TSRange",
       "norm_label": "ts_subtree_has_trailing_empty_descendant()"
     },
     {
@@ -5048,8 +5048,8 @@
       "source_location": "L399",
       "_origin": "ast",
       "id": "vendor_tree_sitter_src_node_ts_node_descendant_for_point_range",
-      "community": 6,
-      "community_name": "TSNode",
+      "community": 8,
+      "community_name": "TSPoint",
       "norm_label": "ts_node__descendant_for_point_range()"
     },
     {
@@ -5070,8 +5070,8 @@
       "source_location": "L453",
       "_origin": "ast",
       "id": "vendor_tree_sitter_src_node_ts_node_end_point",
-      "community": 6,
-      "community_name": "TSNode",
+      "community": 1,
+      "community_name": "ts_query_cursor__advance",
       "norm_label": "ts_node_end_point()"
     },
     {
@@ -5444,8 +5444,8 @@
       "source_location": "L853",
       "_origin": "ast",
       "id": "vendor_tree_sitter_src_node_ts_node_named_descendant_for_point_range",
-      "community": 6,
-      "community_name": "TSNode",
+      "community": 8,
+      "community_name": "TSPoint",
       "norm_label": "ts_node_named_descendant_for_point_range()"
     },
     {
@@ -5455,8 +5455,8 @@
       "source_location": "L861",
       "_origin": "ast",
       "id": "vendor_tree_sitter_src_node_ts_node_edit",
-      "community": 6,
-      "community_name": "TSNode",
+      "community": 8,
+      "community_name": "TSPoint",
       "norm_label": "ts_node_edit()"
     },
     {
@@ -5499,8 +5499,8 @@
       "source_location": "L176",
       "_origin": "ast",
       "id": "vendor_tree_sitter_src_parser_ts_parser_breakdown_top_of_stack",
-      "community": 2,
-      "community_name": "ts_parser__advance",
+      "community": 11,
+      "community_name": "ts_parser__recover",
       "norm_label": "ts_parser__breakdown_top_of_stack()"
     },
     {
@@ -5521,8 +5521,8 @@
       "source_location": "L224",
       "_origin": "ast",
       "id": "vendor_tree_sitter_src_parser_ts_parser_breakdown_lookahead",
-      "community": 2,
-      "community_name": "ts_parser__advance",
+      "community": 3,
+      "community_name": "parser.c",
       "norm_label": "ts_parser__breakdown_lookahead()"
     },
     {
@@ -5532,8 +5532,8 @@
       "source_location": "",
       "_origin": "ast",
       "id": "vendor_tree_sitter_src_parser_c_subtree",
-      "community": 2,
-      "community_name": "ts_parser__advance",
+      "community": 3,
+      "community_name": "parser.c",
       "norm_label": "subtree"
     },
     {
@@ -5543,8 +5543,8 @@
       "source_location": "",
       "_origin": "ast",
       "id": "vendor_tree_sitter_src_parser_c_tsstateid",
-      "community": 26,
-      "community_name": "ts_parser__reuse_node",
+      "community": 3,
+      "community_name": "parser.c",
       "norm_label": "tsstateid"
     },
     {
@@ -5554,8 +5554,8 @@
       "source_location": "",
       "_origin": "ast",
       "id": "vendor_tree_sitter_src_parser_c_reusablenode",
-      "community": 2,
-      "community_name": "ts_parser__advance",
+      "community": 3,
+      "community_name": "parser.c",
       "norm_label": "reusablenode"
     },
     {
@@ -5565,8 +5565,8 @@
       "source_location": "L246",
       "_origin": "ast",
       "id": "vendor_tree_sitter_src_parser_ts_parser_compare_versions",
-      "community": 3,
-      "community_name": "parser.c",
+      "community": 11,
+      "community_name": "ts_parser__recover",
       "norm_label": "ts_parser__compare_versions()"
     },
     {
@@ -5576,8 +5576,8 @@
       "source_location": "",
       "_origin": "ast",
       "id": "errorcomparison",
-      "community": 3,
-      "community_name": "parser.c",
+      "community": 11,
+      "community_name": "ts_parser__recover",
       "norm_label": "errorcomparison"
     },
     {
@@ -5587,8 +5587,8 @@
       "source_location": "",
       "_origin": "ast",
       "id": "errorstatus",
-      "community": 3,
-      "community_name": "parser.c",
+      "community": 11,
+      "community_name": "ts_parser__recover",
       "norm_label": "errorstatus"
     },
     {
@@ -5708,8 +5708,8 @@
       "source_location": "L470",
       "_origin": "ast",
       "id": "vendor_tree_sitter_src_parser_ts_parser_can_reuse_first_leaf",
-      "community": 26,
-      "community_name": "ts_parser__reuse_node",
+      "community": 5,
+      "community_name": "subtree.h",
       "norm_label": "ts_parser__can_reuse_first_leaf()"
     },
     {
@@ -5719,8 +5719,8 @@
       "source_location": "",
       "_origin": "ast",
       "id": "vendor_tree_sitter_src_parser_c_tableentry",
-      "community": 26,
-      "community_name": "ts_parser__reuse_node",
+      "community": 5,
+      "community_name": "subtree.h",
       "norm_label": "tableentry"
     },
     {
@@ -5741,8 +5741,8 @@
       "source_location": "L703",
       "_origin": "ast",
       "id": "vendor_tree_sitter_src_parser_ts_parser_get_cached_token",
-      "community": 26,
-      "community_name": "ts_parser__reuse_node",
+      "community": 3,
+      "community_name": "parser.c",
       "norm_label": "ts_parser__get_cached_token()"
     },
     {
@@ -5774,8 +5774,8 @@
       "source_location": "L753",
       "_origin": "ast",
       "id": "vendor_tree_sitter_src_parser_ts_parser_reuse_node",
-      "community": 26,
-      "community_name": "ts_parser__reuse_node",
+      "community": 5,
+      "community_name": "subtree.h",
       "norm_label": "ts_parser__reuse_node()"
     },
     {
@@ -5785,8 +5785,8 @@
       "source_location": "L842",
       "_origin": "ast",
       "id": "vendor_tree_sitter_src_parser_ts_parser_select_tree",
-      "community": 2,
-      "community_name": "ts_parser__advance",
+      "community": 3,
+      "community_name": "parser.c",
       "norm_label": "ts_parser__select_tree()"
     },
     {
@@ -5796,8 +5796,8 @@
       "source_location": "L889",
       "_origin": "ast",
       "id": "vendor_tree_sitter_src_parser_ts_parser_select_children",
-      "community": 2,
-      "community_name": "ts_parser__advance",
+      "community": 3,
+      "community_name": "parser.c",
       "norm_label": "ts_parser__select_children()"
     },
     {
@@ -5807,8 +5807,8 @@
       "source_location": "",
       "_origin": "ast",
       "id": "vendor_tree_sitter_src_parser_c_subtreearray",
-      "community": 2,
-      "community_name": "ts_parser__advance",
+      "community": 3,
+      "community_name": "parser.c",
       "norm_label": "subtreearray"
     },
     {
@@ -5818,8 +5818,8 @@
       "source_location": "L914",
       "_origin": "ast",
       "id": "vendor_tree_sitter_src_parser_ts_parser_shift",
-      "community": 2,
-      "community_name": "ts_parser__advance",
+      "community": 3,
+      "community_name": "parser.c",
       "norm_label": "ts_parser__shift()"
     },
     {
@@ -5851,8 +5851,8 @@
       "source_location": "L1054",
       "_origin": "ast",
       "id": "vendor_tree_sitter_src_parser_ts_parser_accept",
-      "community": 11,
-      "community_name": "ts_parser__recover",
+      "community": 3,
+      "community_name": "parser.c",
       "norm_label": "ts_parser__accept()"
     },
     {
@@ -5928,8 +5928,8 @@
       "source_location": "L1577",
       "_origin": "ast",
       "id": "vendor_tree_sitter_src_parser_ts_parser_check_progress",
-      "community": 2,
-      "community_name": "ts_parser__advance",
+      "community": 3,
+      "community_name": "parser.c",
       "norm_label": "ts_parser__check_progress()"
     },
     {
@@ -5939,8 +5939,8 @@
       "source_location": "L1598",
       "_origin": "ast",
       "id": "vendor_tree_sitter_src_parser_ts_parser_advance",
-      "community": 2,
-      "community_name": "ts_parser__advance",
+      "community": 3,
+      "community_name": "parser.c",
       "norm_label": "ts_parser__advance()"
     },
     {
@@ -5950,8 +5950,8 @@
       "source_location": "L1814",
       "_origin": "ast",
       "id": "vendor_tree_sitter_src_parser_ts_parser_condense_stack",
-      "community": 11,
-      "community_name": "ts_parser__recover",
+      "community": 0,
+      "community_name": "stack.c",
       "norm_label": "ts_parser__condense_stack()"
     },
     {
@@ -5961,8 +5961,8 @@
       "source_location": "L1915",
       "_origin": "ast",
       "id": "vendor_tree_sitter_src_parser_ts_parser_balance_subtree",
-      "community": 2,
-      "community_name": "ts_parser__advance",
+      "community": 3,
+      "community_name": "parser.c",
       "norm_label": "ts_parser__balance_subtree()"
     },
     {
@@ -6170,8 +6170,8 @@
       "source_location": "L1",
       "_origin": "ast",
       "id": "vendor_tree_sitter_src_parser_h_vendor_tree_sitter_src_parser",
-      "community": 17,
-      "community_name": "tree.c",
+      "community": 26,
+      "community_name": "lib.c",
       "norm_label": "parser.h"
     },
     {
@@ -6181,8 +6181,8 @@
       "source_location": "L154",
       "_origin": "ast",
       "id": "vendor_tree_sitter_src_parser_set_contains",
-      "community": 17,
-      "community_name": "tree.c",
+      "community": 26,
+      "community_name": "lib.c",
       "norm_label": "set_contains()"
     },
     {
@@ -6192,8 +6192,8 @@
       "source_location": "",
       "_origin": "ast",
       "id": "tscharacterrange",
-      "community": 17,
-      "community_name": "tree.c",
+      "community": 26,
+      "community_name": "lib.c",
       "norm_label": "tscharacterrange"
     },
     {
@@ -6269,8 +6269,8 @@
       "source_location": "L28",
       "_origin": "ast",
       "id": "vendor_tree_sitter_src_point_point_lte",
-      "community": 6,
-      "community_name": "TSNode",
+      "community": 1,
+      "community_name": "ts_query_cursor__advance",
       "norm_label": "point_lte()"
     },
     {
@@ -6302,8 +6302,8 @@
       "source_location": "L40",
       "_origin": "ast",
       "id": "vendor_tree_sitter_src_point_point_gte",
-      "community": 21,
-      "community_name": "TSRange",
+      "community": 1,
+      "community_name": "ts_query_cursor__advance",
       "norm_label": "point_gte()"
     },
     {
@@ -6445,8 +6445,8 @@
       "source_location": "",
       "_origin": "ast",
       "id": "capturelistpool",
-      "community": 6,
-      "community_name": "TSNode",
+      "community": 1,
+      "community_name": "ts_query_cursor__advance",
       "norm_label": "capturelistpool"
     },
     {
@@ -6456,8 +6456,8 @@
       "source_location": "L455",
       "_origin": "ast",
       "id": "vendor_tree_sitter_src_query_capture_list_pool_reset",
-      "community": 22,
-      "community_name": "query.c",
+      "community": 1,
+      "community_name": "ts_query_cursor__advance",
       "norm_label": "capture_list_pool_reset()"
     },
     {
@@ -6478,8 +6478,8 @@
       "source_location": "L472",
       "_origin": "ast",
       "id": "vendor_tree_sitter_src_query_capture_list_pool_get",
-      "community": 6,
-      "community_name": "TSNode",
+      "community": 1,
+      "community_name": "ts_query_cursor__advance",
       "norm_label": "capture_list_pool_get()"
     },
     {
@@ -6489,8 +6489,8 @@
       "source_location": "",
       "_origin": "ast",
       "id": "capturelist",
-      "community": 6,
-      "community_name": "TSNode",
+      "community": 1,
+      "community_name": "ts_query_cursor__advance",
       "norm_label": "capturelist"
     },
     {
@@ -6500,8 +6500,8 @@
       "source_location": "L477",
       "_origin": "ast",
       "id": "vendor_tree_sitter_src_query_capture_list_pool_get_mut",
-      "community": 6,
-      "community_name": "TSNode",
+      "community": 1,
+      "community_name": "ts_query_cursor__advance",
       "norm_label": "capture_list_pool_get_mut()"
     },
     {
@@ -6511,8 +6511,8 @@
       "source_location": "L482",
       "_origin": "ast",
       "id": "vendor_tree_sitter_src_query_capture_list_pool_is_empty",
-      "community": 6,
-      "community_name": "TSNode",
+      "community": 1,
+      "community_name": "ts_query_cursor__advance",
       "norm_label": "capture_list_pool_is_empty()"
     },
     {
@@ -6522,8 +6522,8 @@
       "source_location": "L488",
       "_origin": "ast",
       "id": "vendor_tree_sitter_src_query_capture_list_pool_acquire",
-      "community": 6,
-      "community_name": "TSNode",
+      "community": 1,
+      "community_name": "ts_query_cursor__advance",
       "norm_label": "capture_list_pool_acquire()"
     },
     {
@@ -6533,8 +6533,8 @@
       "source_location": "L508",
       "_origin": "ast",
       "id": "vendor_tree_sitter_src_query_capture_list_pool_release",
-      "community": 6,
-      "community_name": "TSNode",
+      "community": 1,
+      "community_name": "ts_query_cursor__advance",
       "norm_label": "capture_list_pool_release()"
     },
     {
@@ -6544,8 +6544,8 @@
       "source_location": "L527",
       "_origin": "ast",
       "id": "vendor_tree_sitter_src_query_finished_state_swap",
-      "community": 6,
-      "community_name": "TSNode",
+      "community": 1,
+      "community_name": "ts_query_cursor__advance",
       "norm_label": "finished_state_swap()"
     },
     {
@@ -6555,8 +6555,8 @@
       "source_location": "",
       "_origin": "ast",
       "id": "querystatelist",
-      "community": 6,
-      "community_name": "TSNode",
+      "community": 1,
+      "community_name": "ts_query_cursor__advance",
       "norm_label": "querystatelist"
     },
     {
@@ -6566,8 +6566,8 @@
       "source_location": "L535",
       "_origin": "ast",
       "id": "vendor_tree_sitter_src_query_finished_state_precedes",
-      "community": 6,
-      "community_name": "TSNode",
+      "community": 1,
+      "community_name": "ts_query_cursor__advance",
       "norm_label": "finished_state_precedes()"
     },
     {
@@ -6577,8 +6577,8 @@
       "source_location": "",
       "_origin": "ast",
       "id": "querystate",
-      "community": 6,
-      "community_name": "TSNode",
+      "community": 1,
+      "community_name": "ts_query_cursor__advance",
       "norm_label": "querystate"
     },
     {
@@ -6588,8 +6588,8 @@
       "source_location": "L551",
       "_origin": "ast",
       "id": "vendor_tree_sitter_src_query_finished_state_sift_down",
-      "community": 6,
-      "community_name": "TSNode",
+      "community": 1,
+      "community_name": "ts_query_cursor__advance",
       "norm_label": "finished_state_sift_down()"
     },
     {
@@ -6599,8 +6599,8 @@
       "source_location": "L581",
       "_origin": "ast",
       "id": "vendor_tree_sitter_src_query_finished_state_sift_up",
-      "community": 6,
-      "community_name": "TSNode",
+      "community": 1,
+      "community_name": "ts_query_cursor__advance",
       "norm_label": "finished_state_sift_up()"
     },
     {
@@ -6610,8 +6610,8 @@
       "source_location": "L601",
       "_origin": "ast",
       "id": "vendor_tree_sitter_src_query_finished_state_pop",
-      "community": 6,
-      "community_name": "TSNode",
+      "community": 1,
+      "community_name": "ts_query_cursor__advance",
       "norm_label": "finished_state_pop()"
     },
     {
@@ -6621,8 +6621,8 @@
       "source_location": "L608",
       "_origin": "ast",
       "id": "vendor_tree_sitter_src_query_finished_state_erase",
-      "community": 6,
-      "community_name": "TSNode",
+      "community": 1,
+      "community_name": "ts_query_cursor__advance",
       "norm_label": "finished_state_erase()"
     },
     {
@@ -6632,8 +6632,8 @@
       "source_location": "L631",
       "_origin": "ast",
       "id": "vendor_tree_sitter_src_query_ts_query_cursor_push_finished_state",
-      "community": 6,
-      "community_name": "TSNode",
+      "community": 1,
+      "community_name": "ts_query_cursor__advance",
       "norm_label": "ts_query_cursor__push_finished_state()"
     },
     {
@@ -6643,8 +6643,8 @@
       "source_location": "L639",
       "_origin": "ast",
       "id": "vendor_tree_sitter_src_query_ts_query_cursor_heapify_finished_states",
-      "community": 6,
-      "community_name": "TSNode",
+      "community": 1,
+      "community_name": "ts_query_cursor__advance",
       "norm_label": "ts_query_cursor__heapify_finished_states()"
     },
     {
@@ -6929,8 +6929,8 @@
       "source_location": "L1015",
       "_origin": "ast",
       "id": "vendor_tree_sitter_src_query_state_predecessor_map_new",
-      "community": 1,
-      "community_name": "ts_query__analyze_patterns",
+      "community": 22,
+      "community_name": "query.c",
       "norm_label": "state_predecessor_map_new()"
     },
     {
@@ -6940,8 +6940,8 @@
       "source_location": "",
       "_origin": "ast",
       "id": "statepredecessormap",
-      "community": 1,
-      "community_name": "ts_query__analyze_patterns",
+      "community": 22,
+      "community_name": "query.c",
       "norm_label": "statepredecessormap"
     },
     {
@@ -6951,8 +6951,8 @@
       "source_location": "L1026",
       "_origin": "ast",
       "id": "vendor_tree_sitter_src_query_state_predecessor_map_delete",
-      "community": 1,
-      "community_name": "ts_query__analyze_patterns",
+      "community": 22,
+      "community_name": "query.c",
       "norm_label": "state_predecessor_map_delete()"
     },
     {
@@ -6962,8 +6962,8 @@
       "source_location": "L1030",
       "_origin": "ast",
       "id": "vendor_tree_sitter_src_query_state_predecessor_map_add",
-      "community": 1,
-      "community_name": "ts_query__analyze_patterns",
+      "community": 22,
+      "community_name": "query.c",
       "norm_label": "state_predecessor_map_add()"
     },
     {
@@ -6973,8 +6973,8 @@
       "source_location": "",
       "_origin": "ast",
       "id": "vendor_tree_sitter_src_query_c_tsstateid",
-      "community": 1,
-      "community_name": "ts_query__analyze_patterns",
+      "community": 22,
+      "community_name": "query.c",
       "norm_label": "tsstateid"
     },
     {
@@ -6984,8 +6984,8 @@
       "source_location": "L1046",
       "_origin": "ast",
       "id": "vendor_tree_sitter_src_query_state_predecessor_map_get",
-      "community": 1,
-      "community_name": "ts_query__analyze_patterns",
+      "community": 22,
+      "community_name": "query.c",
       "norm_label": "state_predecessor_map_get()"
     },
     {
@@ -6995,8 +6995,8 @@
       "source_location": "L1060",
       "_origin": "ast",
       "id": "vendor_tree_sitter_src_query_analysis_state_recursion_depth",
-      "community": 1,
-      "community_name": "ts_query__analyze_patterns",
+      "community": 22,
+      "community_name": "query.c",
       "norm_label": "analysis_state__recursion_depth()"
     },
     {
@@ -7006,8 +7006,8 @@
       "source_location": "",
       "_origin": "ast",
       "id": "analysisstate",
-      "community": 1,
-      "community_name": "ts_query__analyze_patterns",
+      "community": 22,
+      "community_name": "query.c",
       "norm_label": "analysisstate"
     },
     {
@@ -7017,8 +7017,8 @@
       "source_location": "L1074",
       "_origin": "ast",
       "id": "vendor_tree_sitter_src_query_analysis_state_compare",
-      "community": 1,
-      "community_name": "ts_query__analyze_patterns",
+      "community": 22,
+      "community_name": "query.c",
       "norm_label": "analysis_state__compare()"
     },
     {
@@ -7028,8 +7028,8 @@
       "source_location": "L1097",
       "_origin": "ast",
       "id": "vendor_tree_sitter_src_query_analysis_state_top",
-      "community": 1,
-      "community_name": "ts_query__analyze_patterns",
+      "community": 22,
+      "community_name": "query.c",
       "norm_label": "analysis_state__top()"
     },
     {
@@ -7039,8 +7039,8 @@
       "source_location": "",
       "_origin": "ast",
       "id": "analysisstateentry",
-      "community": 1,
-      "community_name": "ts_query__analyze_patterns",
+      "community": 22,
+      "community_name": "query.c",
       "norm_label": "analysisstateentry"
     },
     {
@@ -7050,8 +7050,8 @@
       "source_location": "L1104",
       "_origin": "ast",
       "id": "vendor_tree_sitter_src_query_analysis_state_has_supertype",
-      "community": 1,
-      "community_name": "ts_query__analyze_patterns",
+      "community": 22,
+      "community_name": "query.c",
       "norm_label": "analysis_state__has_supertype()"
     },
     {
@@ -7061,8 +7061,8 @@
       "source_location": "L1117",
       "_origin": "ast",
       "id": "vendor_tree_sitter_src_query_analysis_state_pool_clone_or_reuse",
-      "community": 1,
-      "community_name": "ts_query__analyze_patterns",
+      "community": 22,
+      "community_name": "query.c",
       "norm_label": "analysis_state_pool__clone_or_reuse()"
     },
     {
@@ -7072,8 +7072,8 @@
       "source_location": "",
       "_origin": "ast",
       "id": "analysisstateset",
-      "community": 1,
-      "community_name": "ts_query__analyze_patterns",
+      "community": 22,
+      "community_name": "query.c",
       "norm_label": "analysisstateset"
     },
     {
@@ -7083,8 +7083,8 @@
       "source_location": "L1137",
       "_origin": "ast",
       "id": "vendor_tree_sitter_src_query_analysis_state_set_insert_sorted",
-      "community": 1,
-      "community_name": "ts_query__analyze_patterns",
+      "community": 22,
+      "community_name": "query.c",
       "norm_label": "analysis_state_set__insert_sorted()"
     },
     {
@@ -7094,8 +7094,8 @@
       "source_location": "L1158",
       "_origin": "ast",
       "id": "vendor_tree_sitter_src_query_analysis_state_set_push",
-      "community": 1,
-      "community_name": "ts_query__analyze_patterns",
+      "community": 22,
+      "community_name": "query.c",
       "norm_label": "analysis_state_set__push()"
     },
     {
@@ -7105,8 +7105,8 @@
       "source_location": "L1168",
       "_origin": "ast",
       "id": "vendor_tree_sitter_src_query_analysis_state_set_clear",
-      "community": 1,
-      "community_name": "ts_query__analyze_patterns",
+      "community": 22,
+      "community_name": "query.c",
       "norm_label": "analysis_state_set__clear()"
     },
     {
@@ -7116,8 +7116,8 @@
       "source_location": "L1175",
       "_origin": "ast",
       "id": "vendor_tree_sitter_src_query_analysis_state_set_delete",
-      "community": 1,
-      "community_name": "ts_query__analyze_patterns",
+      "community": 22,
+      "community_name": "query.c",
       "norm_label": "analysis_state_set__delete()"
     },
     {
@@ -7127,8 +7127,8 @@
       "source_location": "L1186",
       "_origin": "ast",
       "id": "vendor_tree_sitter_src_query_query_analysis_new",
-      "community": 1,
-      "community_name": "ts_query__analyze_patterns",
+      "community": 22,
+      "community_name": "query.c",
       "norm_label": "query_analysis__new()"
     },
     {
@@ -7138,8 +7138,8 @@
       "source_location": "",
       "_origin": "ast",
       "id": "queryanalysis",
-      "community": 1,
-      "community_name": "ts_query__analyze_patterns",
+      "community": 22,
+      "community_name": "query.c",
       "norm_label": "queryanalysis"
     },
     {
@@ -7149,8 +7149,8 @@
       "source_location": "L1198",
       "_origin": "ast",
       "id": "vendor_tree_sitter_src_query_query_analysis_delete",
-      "community": 1,
-      "community_name": "ts_query__analyze_patterns",
+      "community": 22,
+      "community_name": "query.c",
       "norm_label": "query_analysis__delete()"
     },
     {
@@ -7215,8 +7215,8 @@
       "source_location": "L1310",
       "_origin": "ast",
       "id": "vendor_tree_sitter_src_query_ts_query_perform_analysis",
-      "community": 1,
-      "community_name": "ts_query__analyze_patterns",
+      "community": 22,
+      "community_name": "query.c",
       "norm_label": "ts_query__perform_analysis()"
     },
     {
@@ -7226,8 +7226,8 @@
       "source_location": "",
       "_origin": "ast",
       "id": "analysissubgrapharray",
-      "community": 1,
-      "community_name": "ts_query__analyze_patterns",
+      "community": 22,
+      "community_name": "query.c",
       "norm_label": "analysissubgrapharray"
     },
     {
@@ -7248,8 +7248,8 @@
       "source_location": "L1656",
       "_origin": "ast",
       "id": "vendor_tree_sitter_src_query_ts_query_analyze_patterns",
-      "community": 1,
-      "community_name": "ts_query__analyze_patterns",
+      "community": 22,
+      "community_name": "query.c",
       "norm_label": "ts_query__analyze_patterns()"
     },
     {
@@ -7545,8 +7545,8 @@
       "source_location": "L3463",
       "_origin": "ast",
       "id": "vendor_tree_sitter_src_query_ts_query_cursor_did_exceed_match_limit",
-      "community": 22,
-      "community_name": "query.c",
+      "community": 1,
+      "community_name": "ts_query_cursor__advance",
       "norm_label": "ts_query_cursor_did_exceed_match_limit()"
     },
     {
@@ -7556,8 +7556,8 @@
       "source_location": "L3467",
       "_origin": "ast",
       "id": "vendor_tree_sitter_src_query_ts_query_cursor_match_limit",
-      "community": 22,
-      "community_name": "query.c",
+      "community": 1,
+      "community_name": "ts_query_cursor__advance",
       "norm_label": "ts_query_cursor_match_limit()"
     },
     {
@@ -7567,8 +7567,8 @@
       "source_location": "L3471",
       "_origin": "ast",
       "id": "vendor_tree_sitter_src_query_ts_query_cursor_set_match_limit",
-      "community": 22,
-      "community_name": "query.c",
+      "community": 1,
+      "community_name": "ts_query_cursor__advance",
       "norm_label": "ts_query_cursor_set_match_limit()"
     },
     {
@@ -7600,8 +7600,8 @@
       "source_location": "L3545",
       "_origin": "ast",
       "id": "vendor_tree_sitter_src_query_ts_query_cursor_set_byte_range",
-      "community": 22,
-      "community_name": "query.c",
+      "community": 1,
+      "community_name": "ts_query_cursor__advance",
       "norm_label": "ts_query_cursor_set_byte_range()"
     },
     {
@@ -7622,8 +7622,8 @@
       "source_location": "L3577",
       "_origin": "ast",
       "id": "vendor_tree_sitter_src_query_ts_query_cursor_set_containing_byte_range",
-      "community": 22,
-      "community_name": "query.c",
+      "community": 1,
+      "community_name": "ts_query_cursor__advance",
       "norm_label": "ts_query_cursor_set_containing_byte_range()"
     },
     {
@@ -7644,8 +7644,8 @@
       "source_location": "L3611",
       "_origin": "ast",
       "id": "vendor_tree_sitter_src_query_ts_query_cursor_first_in_progress_capture",
-      "community": 6,
-      "community_name": "TSNode",
+      "community": 1,
+      "community_name": "ts_query_cursor__advance",
       "norm_label": "ts_query_cursor__first_in_progress_capture()"
     },
     {
@@ -7666,8 +7666,8 @@
       "source_location": "L3685",
       "_origin": "ast",
       "id": "vendor_tree_sitter_src_query_ts_query_cursor_compare_captures",
-      "community": 6,
-      "community_name": "TSNode",
+      "community": 1,
+      "community_name": "ts_query_cursor__advance",
       "norm_label": "ts_query_cursor__compare_captures()"
     },
     {
@@ -7677,8 +7677,8 @@
       "source_location": "L3746",
       "_origin": "ast",
       "id": "vendor_tree_sitter_src_query_ts_query_cursor_state_precedes",
-      "community": 22,
-      "community_name": "query.c",
+      "community": 1,
+      "community_name": "ts_query_cursor__advance",
       "norm_label": "ts_query_cursor__state_precedes()"
     },
     {
@@ -7688,8 +7688,8 @@
       "source_location": "L3764",
       "_origin": "ast",
       "id": "vendor_tree_sitter_src_query_ts_query_cursor_sort_states_by_capture",
-      "community": 22,
-      "community_name": "query.c",
+      "community": 1,
+      "community_name": "ts_query_cursor__advance",
       "norm_label": "ts_query_cursor__sort_states_by_capture()"
     },
     {
@@ -7710,8 +7710,8 @@
       "source_location": "L3848",
       "_origin": "ast",
       "id": "vendor_tree_sitter_src_query_ts_query_cursor_prepare_to_capture",
-      "community": 6,
-      "community_name": "TSNode",
+      "community": 1,
+      "community_name": "ts_query_cursor__advance",
       "norm_label": "ts_query_cursor__prepare_to_capture()"
     },
     {
@@ -7721,8 +7721,8 @@
       "source_location": "L3895",
       "_origin": "ast",
       "id": "vendor_tree_sitter_src_query_ts_query_cursor_capture",
-      "community": 6,
-      "community_name": "TSNode",
+      "community": 1,
+      "community_name": "ts_query_cursor__advance",
       "norm_label": "ts_query_cursor__capture()"
     },
     {
@@ -7732,8 +7732,8 @@
       "source_location": "L3925",
       "_origin": "ast",
       "id": "vendor_tree_sitter_src_query_ts_query_cursor_copy_state",
-      "community": 6,
-      "community_name": "TSNode",
+      "community": 1,
+      "community_name": "ts_query_cursor__advance",
       "norm_label": "ts_query_cursor__copy_state()"
     },
     {
@@ -7765,8 +7765,8 @@
       "source_location": "L4020",
       "_origin": "ast",
       "id": "vendor_tree_sitter_src_query_range_within",
-      "community": 21,
-      "community_name": "TSRange",
+      "community": 1,
+      "community_name": "ts_query_cursor__advance",
       "norm_label": "range_within()"
     },
     {
@@ -7776,8 +7776,8 @@
       "source_location": "L4033",
       "_origin": "ast",
       "id": "vendor_tree_sitter_src_query_ts_query_cursor_advance",
-      "community": 6,
-      "community_name": "TSNode",
+      "community": 1,
+      "community_name": "ts_query_cursor__advance",
       "norm_label": "ts_query_cursor__advance()"
     },
     {
@@ -7787,8 +7787,8 @@
       "source_location": "L4652",
       "_origin": "ast",
       "id": "vendor_tree_sitter_src_query_ts_query_cursor_next_match",
-      "community": 6,
-      "community_name": "TSNode",
+      "community": 1,
+      "community_name": "ts_query_cursor__advance",
       "norm_label": "ts_query_cursor_next_match()"
     },
     {
@@ -7798,8 +7798,8 @@
       "source_location": "L4696",
       "_origin": "ast",
       "id": "vendor_tree_sitter_src_query_ts_query_cursor_remove_match",
-      "community": 6,
-      "community_name": "TSNode",
+      "community": 1,
+      "community_name": "ts_query_cursor__advance",
       "norm_label": "ts_query_cursor_remove_match()"
     },
     {
@@ -7809,8 +7809,8 @@
       "source_location": "L4736",
       "_origin": "ast",
       "id": "vendor_tree_sitter_src_query_ts_query_cursor_next_capture",
-      "community": 6,
-      "community_name": "TSNode",
+      "community": 1,
+      "community_name": "ts_query_cursor__advance",
       "norm_label": "ts_query_cursor_next_capture()"
     },
     {
@@ -7820,8 +7820,8 @@
       "source_location": "L4874",
       "_origin": "ast",
       "id": "vendor_tree_sitter_src_query_ts_query_cursor_set_max_start_depth",
-      "community": 22,
-      "community_name": "query.c",
+      "community": 1,
+      "community_name": "ts_query_cursor__advance",
       "norm_label": "ts_query_cursor_set_max_start_depth()"
     },
     {
@@ -7831,8 +7831,8 @@
       "source_location": "L1",
       "_origin": "ast",
       "id": "vendor_tree_sitter_src_reduce_action",
-      "community": 38,
-      "community_name": "array.h",
+      "community": 31,
+      "community_name": "reduce_action.h",
       "norm_label": "reduce_action.h"
     },
     {
@@ -7842,8 +7842,8 @@
       "source_location": "L20",
       "_origin": "ast",
       "id": "vendor_tree_sitter_src_reduce_action_ts_reduce_action_set_add",
-      "community": 38,
-      "community_name": "array.h",
+      "community": 31,
+      "community_name": "reduce_action.h",
       "norm_label": "ts_reduce_action_set_add()"
     },
     {
@@ -7853,8 +7853,8 @@
       "source_location": "",
       "_origin": "ast",
       "id": "reduceactionset",
-      "community": 38,
-      "community_name": "array.h",
+      "community": 31,
+      "community_name": "reduce_action.h",
       "norm_label": "reduceactionset"
     },
     {
@@ -7864,8 +7864,8 @@
       "source_location": "",
       "_origin": "ast",
       "id": "reduceaction",
-      "community": 38,
-      "community_name": "array.h",
+      "community": 31,
+      "community_name": "reduce_action.h",
       "norm_label": "reduceaction"
     },
     {
@@ -7875,8 +7875,8 @@
       "source_location": "L1",
       "_origin": "ast",
       "id": "vendor_tree_sitter_src_reusable_node",
-      "community": 26,
-      "community_name": "ts_parser__reuse_node",
+      "community": 5,
+      "community_name": "subtree.h",
       "norm_label": "reusable_node.h"
     },
     {
@@ -7886,8 +7886,8 @@
       "source_location": "L14",
       "_origin": "ast",
       "id": "vendor_tree_sitter_src_reusable_node_reusable_node_new",
-      "community": 26,
-      "community_name": "ts_parser__reuse_node",
+      "community": 5,
+      "community_name": "subtree.h",
       "norm_label": "reusable_node_new()"
     },
     {
@@ -7897,8 +7897,8 @@
       "source_location": "",
       "_origin": "ast",
       "id": "vendor_tree_sitter_src_reusable_node_h_reusablenode",
-      "community": 26,
-      "community_name": "ts_parser__reuse_node",
+      "community": 5,
+      "community_name": "subtree.h",
       "norm_label": "reusablenode"
     },
     {
@@ -7908,8 +7908,8 @@
       "source_location": "L18",
       "_origin": "ast",
       "id": "vendor_tree_sitter_src_reusable_node_reusable_node_clear",
-      "community": 26,
-      "community_name": "ts_parser__reuse_node",
+      "community": 5,
+      "community_name": "subtree.h",
       "norm_label": "reusable_node_clear()"
     },
     {
@@ -7919,8 +7919,8 @@
       "source_location": "L23",
       "_origin": "ast",
       "id": "vendor_tree_sitter_src_reusable_node_reusable_node_tree",
-      "community": 26,
-      "community_name": "ts_parser__reuse_node",
+      "community": 5,
+      "community_name": "subtree.h",
       "norm_label": "reusable_node_tree()"
     },
     {
@@ -7930,8 +7930,8 @@
       "source_location": "",
       "_origin": "ast",
       "id": "vendor_tree_sitter_src_reusable_node_h_subtree",
-      "community": 26,
-      "community_name": "ts_parser__reuse_node",
+      "community": 5,
+      "community_name": "subtree.h",
       "norm_label": "subtree"
     },
     {
@@ -7941,8 +7941,8 @@
       "source_location": "L29",
       "_origin": "ast",
       "id": "vendor_tree_sitter_src_reusable_node_reusable_node_byte_offset",
-      "community": 26,
-      "community_name": "ts_parser__reuse_node",
+      "community": 5,
+      "community_name": "subtree.h",
       "norm_label": "reusable_node_byte_offset()"
     },
     {
@@ -7952,8 +7952,8 @@
       "source_location": "L35",
       "_origin": "ast",
       "id": "vendor_tree_sitter_src_reusable_node_reusable_node_delete",
-      "community": 26,
-      "community_name": "ts_parser__reuse_node",
+      "community": 5,
+      "community_name": "subtree.h",
       "norm_label": "reusable_node_delete()"
     },
     {
@@ -7963,8 +7963,8 @@
       "source_location": "L39",
       "_origin": "ast",
       "id": "vendor_tree_sitter_src_reusable_node_reusable_node_advance",
-      "community": 26,
-      "community_name": "ts_parser__reuse_node",
+      "community": 5,
+      "community_name": "subtree.h",
       "norm_label": "reusable_node_advance()"
     },
     {
@@ -7974,8 +7974,8 @@
       "source_location": "L62",
       "_origin": "ast",
       "id": "vendor_tree_sitter_src_reusable_node_reusable_node_descend",
-      "community": 26,
-      "community_name": "ts_parser__reuse_node",
+      "community": 5,
+      "community_name": "subtree.h",
       "norm_label": "reusable_node_descend()"
     },
     {
@@ -7985,8 +7985,8 @@
       "source_location": "L76",
       "_origin": "ast",
       "id": "vendor_tree_sitter_src_reusable_node_reusable_node_advance_past_leaf",
-      "community": 26,
-      "community_name": "ts_parser__reuse_node",
+      "community": 5,
+      "community_name": "subtree.h",
       "norm_label": "reusable_node_advance_past_leaf()"
     },
     {
@@ -7996,8 +7996,8 @@
       "source_location": "L81",
       "_origin": "ast",
       "id": "vendor_tree_sitter_src_reusable_node_reusable_node_reset",
-      "community": 26,
-      "community_name": "ts_parser__reuse_node",
+      "community": 5,
+      "community_name": "subtree.h",
       "norm_label": "reusable_node_reset()"
     },
     {
@@ -8183,8 +8183,8 @@
       "source_location": "",
       "_origin": "ast",
       "id": "vendor_tree_sitter_src_stack_c_stackversion",
-      "community": 11,
-      "community_name": "ts_parser__recover",
+      "community": 0,
+      "community_name": "stack.c",
       "norm_label": "stackversion"
     },
     {
@@ -8194,8 +8194,8 @@
       "source_location": "",
       "_origin": "ast",
       "id": "stack",
-      "community": 11,
-      "community_name": "ts_parser__recover",
+      "community": 0,
+      "community_name": "stack.c",
       "norm_label": "stack"
     },
     {
@@ -8227,8 +8227,8 @@
       "source_location": "L324",
       "_origin": "ast",
       "id": "vendor_tree_sitter_src_stack_stack_iter",
-      "community": 11,
-      "community_name": "ts_parser__recover",
+      "community": 0,
+      "community_name": "stack.c",
       "norm_label": "stack__iter()"
     },
     {
@@ -8238,8 +8238,8 @@
       "source_location": "",
       "_origin": "ast",
       "id": "stackslicearray",
-      "community": 11,
-      "community_name": "ts_parser__recover",
+      "community": 0,
+      "community_name": "stack.c",
       "norm_label": "stackslicearray"
     },
     {
@@ -8249,8 +8249,8 @@
       "source_location": "",
       "_origin": "ast",
       "id": "stackcallback",
-      "community": 11,
-      "community_name": "ts_parser__recover",
+      "community": 0,
+      "community_name": "stack.c",
       "norm_label": "stackcallback"
     },
     {
@@ -8359,8 +8359,8 @@
       "source_location": "L493",
       "_origin": "ast",
       "id": "vendor_tree_sitter_src_stack_ts_stack_error_cost",
-      "community": 11,
-      "community_name": "ts_parser__recover",
+      "community": 0,
+      "community_name": "stack.c",
       "norm_label": "ts_stack_error_cost()"
     },
     {
@@ -8392,8 +8392,8 @@
       "source_location": "L525",
       "_origin": "ast",
       "id": "vendor_tree_sitter_src_stack_pop_count_callback",
-      "community": 0,
-      "community_name": "stack.c",
+      "community": 12,
+      "community_name": "forceinline",
       "norm_label": "pop_count_callback()"
     },
     {
@@ -8403,8 +8403,8 @@
       "source_location": "",
       "_origin": "ast",
       "id": "forceinline",
-      "community": 0,
-      "community_name": "stack.c",
+      "community": 12,
+      "community_name": "forceinline",
       "norm_label": "forceinline"
     },
     {
@@ -8414,8 +8414,8 @@
       "source_location": "",
       "_origin": "ast",
       "id": "stackiterator",
-      "community": 0,
-      "community_name": "stack.c",
+      "community": 12,
+      "community_name": "forceinline",
       "norm_label": "stackiterator"
     },
     {
@@ -8425,8 +8425,8 @@
       "source_location": "L534",
       "_origin": "ast",
       "id": "vendor_tree_sitter_src_stack_ts_stack_pop_count",
-      "community": 11,
-      "community_name": "ts_parser__recover",
+      "community": 0,
+      "community_name": "stack.c",
       "norm_label": "ts_stack_pop_count()"
     },
     {
@@ -8436,8 +8436,8 @@
       "source_location": "L539",
       "_origin": "ast",
       "id": "vendor_tree_sitter_src_stack_pop_pending_callback",
-      "community": 0,
-      "community_name": "stack.c",
+      "community": 12,
+      "community_name": "forceinline",
       "norm_label": "pop_pending_callback()"
     },
     {
@@ -8447,8 +8447,8 @@
       "source_location": "L552",
       "_origin": "ast",
       "id": "vendor_tree_sitter_src_stack_ts_stack_pop_pending",
-      "community": 11,
-      "community_name": "ts_parser__recover",
+      "community": 0,
+      "community_name": "stack.c",
       "norm_label": "ts_stack_pop_pending()"
     },
     {
@@ -8458,8 +8458,8 @@
       "source_location": "L561",
       "_origin": "ast",
       "id": "vendor_tree_sitter_src_stack_pop_error_callback",
-      "community": 0,
-      "community_name": "stack.c",
+      "community": 12,
+      "community_name": "forceinline",
       "norm_label": "pop_error_callback()"
     },
     {
@@ -8469,8 +8469,8 @@
       "source_location": "L575",
       "_origin": "ast",
       "id": "vendor_tree_sitter_src_stack_ts_stack_pop_error",
-      "community": 11,
-      "community_name": "ts_parser__recover",
+      "community": 0,
+      "community_name": "stack.c",
       "norm_label": "ts_stack_pop_error()"
     },
     {
@@ -8480,8 +8480,8 @@
       "source_location": "L592",
       "_origin": "ast",
       "id": "vendor_tree_sitter_src_stack_pop_all_callback",
-      "community": 0,
-      "community_name": "stack.c",
+      "community": 12,
+      "community_name": "forceinline",
       "norm_label": "pop_all_callback()"
     },
     {
@@ -8491,8 +8491,8 @@
       "source_location": "L597",
       "_origin": "ast",
       "id": "vendor_tree_sitter_src_stack_ts_stack_pop_all",
-      "community": 11,
-      "community_name": "ts_parser__recover",
+      "community": 0,
+      "community_name": "stack.c",
       "norm_label": "ts_stack_pop_all()"
     },
     {
@@ -8502,8 +8502,8 @@
       "source_location": "L606",
       "_origin": "ast",
       "id": "vendor_tree_sitter_src_stack_summarize_stack_callback",
-      "community": 0,
-      "community_name": "stack.c",
+      "community": 12,
+      "community_name": "forceinline",
       "norm_label": "summarize_stack_callback()"
     },
     {
@@ -8513,8 +8513,8 @@
       "source_location": "L624",
       "_origin": "ast",
       "id": "vendor_tree_sitter_src_stack_ts_stack_record_summary",
-      "community": 11,
-      "community_name": "ts_parser__recover",
+      "community": 0,
+      "community_name": "stack.c",
       "norm_label": "ts_stack_record_summary()"
     },
     {
@@ -8524,8 +8524,8 @@
       "source_location": "L639",
       "_origin": "ast",
       "id": "vendor_tree_sitter_src_stack_ts_stack_get_summary",
-      "community": 11,
-      "community_name": "ts_parser__recover",
+      "community": 0,
+      "community_name": "stack.c",
       "norm_label": "ts_stack_get_summary()"
     },
     {
@@ -8535,8 +8535,8 @@
       "source_location": "",
       "_origin": "ast",
       "id": "stacksummary",
-      "community": 11,
-      "community_name": "ts_parser__recover",
+      "community": 0,
+      "community_name": "stack.c",
       "norm_label": "stacksummary"
     },
     {
@@ -8546,8 +8546,8 @@
       "source_location": "L643",
       "_origin": "ast",
       "id": "vendor_tree_sitter_src_stack_ts_stack_dynamic_precedence",
-      "community": 11,
-      "community_name": "ts_parser__recover",
+      "community": 0,
+      "community_name": "stack.c",
       "norm_label": "ts_stack_dynamic_precedence()"
     },
     {
@@ -8557,8 +8557,8 @@
       "source_location": "L647",
       "_origin": "ast",
       "id": "vendor_tree_sitter_src_stack_ts_stack_has_advanced_since_error",
-      "community": 11,
-      "community_name": "ts_parser__recover",
+      "community": 0,
+      "community_name": "stack.c",
       "norm_label": "ts_stack_has_advanced_since_error()"
     },
     {
@@ -8568,8 +8568,8 @@
       "source_location": "L671",
       "_origin": "ast",
       "id": "vendor_tree_sitter_src_stack_ts_stack_remove_version",
-      "community": 11,
-      "community_name": "ts_parser__recover",
+      "community": 0,
+      "community_name": "stack.c",
       "norm_label": "ts_stack_remove_version()"
     },
     {
@@ -8579,8 +8579,8 @@
       "source_location": "L676",
       "_origin": "ast",
       "id": "vendor_tree_sitter_src_stack_ts_stack_renumber_version",
-      "community": 11,
-      "community_name": "ts_parser__recover",
+      "community": 0,
+      "community_name": "stack.c",
       "norm_label": "ts_stack_renumber_version()"
     },
     {
@@ -8590,8 +8590,8 @@
       "source_location": "L691",
       "_origin": "ast",
       "id": "vendor_tree_sitter_src_stack_ts_stack_swap_versions",
-      "community": 11,
-      "community_name": "ts_parser__recover",
+      "community": 0,
+      "community_name": "stack.c",
       "norm_label": "ts_stack_swap_versions()"
     },
     {
@@ -8612,8 +8612,8 @@
       "source_location": "L708",
       "_origin": "ast",
       "id": "vendor_tree_sitter_src_stack_ts_stack_merge",
-      "community": 11,
-      "community_name": "ts_parser__recover",
+      "community": 0,
+      "community_name": "stack.c",
       "norm_label": "ts_stack_merge()"
     },
     {
@@ -8623,8 +8623,8 @@
       "source_location": "L722",
       "_origin": "ast",
       "id": "vendor_tree_sitter_src_stack_ts_stack_can_merge",
-      "community": 11,
-      "community_name": "ts_parser__recover",
+      "community": 0,
+      "community_name": "stack.c",
       "norm_label": "ts_stack_can_merge()"
     },
     {
@@ -8634,8 +8634,8 @@
       "source_location": "L734",
       "_origin": "ast",
       "id": "vendor_tree_sitter_src_stack_ts_stack_halt",
-      "community": 11,
-      "community_name": "ts_parser__recover",
+      "community": 0,
+      "community_name": "stack.c",
       "norm_label": "ts_stack_halt()"
     },
     {
@@ -8656,8 +8656,8 @@
       "source_location": "L745",
       "_origin": "ast",
       "id": "vendor_tree_sitter_src_stack_ts_stack_is_active",
-      "community": 11,
-      "community_name": "ts_parser__recover",
+      "community": 0,
+      "community_name": "stack.c",
       "norm_label": "ts_stack_is_active()"
     },
     {
@@ -8667,8 +8667,8 @@
       "source_location": "L749",
       "_origin": "ast",
       "id": "vendor_tree_sitter_src_stack_ts_stack_is_halted",
-      "community": 11,
-      "community_name": "ts_parser__recover",
+      "community": 0,
+      "community_name": "stack.c",
       "norm_label": "ts_stack_is_halted()"
     },
     {
@@ -8678,8 +8678,8 @@
       "source_location": "L753",
       "_origin": "ast",
       "id": "vendor_tree_sitter_src_stack_ts_stack_is_paused",
-      "community": 11,
-      "community_name": "ts_parser__recover",
+      "community": 0,
+      "community_name": "stack.c",
       "norm_label": "ts_stack_is_paused()"
     },
     {
@@ -8689,8 +8689,8 @@
       "source_location": "L757",
       "_origin": "ast",
       "id": "vendor_tree_sitter_src_stack_ts_stack_resume",
-      "community": 11,
-      "community_name": "ts_parser__recover",
+      "community": 0,
+      "community_name": "stack.c",
       "norm_label": "ts_stack_resume()"
     },
     {
@@ -8733,8 +8733,8 @@
       "source_location": "L1",
       "_origin": "ast",
       "id": "vendor_tree_sitter_src_stack_h_vendor_tree_sitter_src_stack",
-      "community": 17,
-      "community_name": "tree.c",
+      "community": 0,
+      "community_name": "stack.c",
       "norm_label": "stack.h"
     },
     {
@@ -8821,8 +8821,8 @@
       "source_location": "L68",
       "_origin": "ast",
       "id": "vendor_tree_sitter_src_subtree_ts_subtree_array_copy",
-      "community": 15,
-      "community_name": "subtree.c",
+      "community": 0,
+      "community_name": "stack.c",
       "norm_label": "ts_subtree_array_copy()"
     },
     {
@@ -8832,8 +8832,8 @@
       "source_location": "",
       "_origin": "ast",
       "id": "vendor_tree_sitter_src_subtree_c_subtreearray",
-      "community": 15,
-      "community_name": "subtree.c",
+      "community": 11,
+      "community_name": "ts_parser__recover",
       "norm_label": "subtreearray"
     },
     {
@@ -8843,8 +8843,8 @@
       "source_location": "L81",
       "_origin": "ast",
       "id": "vendor_tree_sitter_src_subtree_ts_subtree_array_clear",
-      "community": 15,
-      "community_name": "subtree.c",
+      "community": 11,
+      "community_name": "ts_parser__recover",
       "norm_label": "ts_subtree_array_clear()"
     },
     {
@@ -8865,8 +8865,8 @@
       "source_location": "L88",
       "_origin": "ast",
       "id": "vendor_tree_sitter_src_subtree_ts_subtree_array_delete",
-      "community": 15,
-      "community_name": "subtree.c",
+      "community": 11,
+      "community_name": "ts_parser__recover",
       "norm_label": "ts_subtree_array_delete()"
     },
     {
@@ -8876,8 +8876,8 @@
       "source_location": "L93",
       "_origin": "ast",
       "id": "vendor_tree_sitter_src_subtree_ts_subtree_array_remove_trailing_extras",
-      "community": 15,
-      "community_name": "subtree.c",
+      "community": 11,
+      "community_name": "ts_parser__recover",
       "norm_label": "ts_subtree_array_remove_trailing_extras()"
     },
     {
@@ -8887,8 +8887,8 @@
       "source_location": "L110",
       "_origin": "ast",
       "id": "vendor_tree_sitter_src_subtree_ts_subtree_array_reverse",
-      "community": 15,
-      "community_name": "subtree.c",
+      "community": 11,
+      "community_name": "ts_parser__recover",
       "norm_label": "ts_subtree_array_reverse()"
     },
     {
@@ -9019,8 +9019,8 @@
       "source_location": "L227",
       "_origin": "ast",
       "id": "vendor_tree_sitter_src_subtree_ts_subtree_set_symbol",
-      "community": 2,
-      "community_name": "ts_parser__advance",
+      "community": 15,
+      "community_name": "subtree.c",
       "norm_label": "ts_subtree_set_symbol()"
     },
     {
@@ -9030,8 +9030,8 @@
       "source_location": "",
       "_origin": "ast",
       "id": "vendor_tree_sitter_src_subtree_c_mutablesubtree",
-      "community": 2,
-      "community_name": "ts_parser__advance",
+      "community": 15,
+      "community_name": "subtree.c",
       "norm_label": "mutablesubtree"
     },
     {
@@ -9052,8 +9052,8 @@
       "source_location": "L261",
       "_origin": "ast",
       "id": "vendor_tree_sitter_src_subtree_ts_subtree_clone",
-      "community": 2,
-      "community_name": "ts_parser__advance",
+      "community": 15,
+      "community_name": "subtree.c",
       "norm_label": "ts_subtree_clone()"
     },
     {
@@ -9063,8 +9063,8 @@
       "source_location": "L285",
       "_origin": "ast",
       "id": "vendor_tree_sitter_src_subtree_ts_subtree_make_mut",
-      "community": 2,
-      "community_name": "ts_parser__advance",
+      "community": 15,
+      "community_name": "subtree.c",
       "norm_label": "ts_subtree_make_mut()"
     },
     {
@@ -9074,8 +9074,8 @@
       "source_location": "L293",
       "_origin": "ast",
       "id": "vendor_tree_sitter_src_subtree_ts_subtree_compress",
-      "community": 2,
-      "community_name": "ts_parser__advance",
+      "community": 15,
+      "community_name": "subtree.c",
       "norm_label": "ts_subtree_compress()"
     },
     {
@@ -9085,8 +9085,8 @@
       "source_location": "",
       "_origin": "ast",
       "id": "mutablesubtreearray",
-      "community": 2,
-      "community_name": "ts_parser__advance",
+      "community": 15,
+      "community_name": "subtree.c",
       "norm_label": "mutablesubtreearray"
     },
     {
@@ -9162,8 +9162,8 @@
       "source_location": "L578",
       "_origin": "ast",
       "id": "vendor_tree_sitter_src_subtree_ts_subtree_release",
-      "community": 2,
-      "community_name": "ts_parser__advance",
+      "community": 15,
+      "community_name": "subtree.c",
       "norm_label": "ts_subtree_release()"
     },
     {
@@ -9173,8 +9173,8 @@
       "source_location": "L609",
       "_origin": "ast",
       "id": "vendor_tree_sitter_src_subtree_ts_subtree_compare",
-      "community": 2,
-      "community_name": "ts_parser__advance",
+      "community": 15,
+      "community_name": "subtree.c",
       "norm_label": "ts_subtree_compare()"
     },
     {
@@ -9448,8 +9448,8 @@
       "source_location": "L257",
       "_origin": "ast",
       "id": "vendor_tree_sitter_src_subtree_ts_subtree_set_extra",
-      "community": 2,
-      "community_name": "ts_parser__advance",
+      "community": 11,
+      "community_name": "ts_parser__recover",
       "norm_label": "ts_subtree_set_extra()"
     },
     {
@@ -9459,8 +9459,8 @@
       "source_location": "",
       "_origin": "ast",
       "id": "vendor_tree_sitter_src_subtree_h_mutablesubtree",
-      "community": 2,
-      "community_name": "ts_parser__advance",
+      "community": 11,
+      "community_name": "ts_parser__recover",
       "norm_label": "mutablesubtree"
     },
     {
@@ -9547,8 +9547,8 @@
       "source_location": "L303",
       "_origin": "ast",
       "id": "vendor_tree_sitter_src_subtree_ts_subtree_child_count",
-      "community": 2,
-      "community_name": "ts_parser__advance",
+      "community": 5,
+      "community_name": "subtree.h",
       "norm_label": "ts_subtree_child_count()"
     },
     {
@@ -9591,8 +9591,8 @@
       "source_location": "L323",
       "_origin": "ast",
       "id": "vendor_tree_sitter_src_subtree_ts_subtree_visible_child_count",
-      "community": 5,
-      "community_name": "subtree.h",
+      "community": 57,
+      "community_name": "tree_cursor.c",
       "norm_label": "ts_subtree_visible_child_count()"
     },
     {
@@ -9723,8 +9723,8 @@
       "source_location": "L383",
       "_origin": "ast",
       "id": "vendor_tree_sitter_src_subtree_ts_subtree_from_mut",
-      "community": 2,
-      "community_name": "ts_parser__advance",
+      "community": 11,
+      "community_name": "ts_parser__recover",
       "norm_label": "ts_subtree_from_mut()"
     },
     {
@@ -9734,8 +9734,8 @@
       "source_location": "L389",
       "_origin": "ast",
       "id": "vendor_tree_sitter_src_subtree_ts_subtree_to_mut_unsafe",
-      "community": 2,
-      "community_name": "ts_parser__advance",
+      "community": 15,
+      "community_name": "subtree.c",
       "norm_label": "ts_subtree_to_mut_unsafe()"
     },
     {
@@ -9756,8 +9756,8 @@
       "source_location": "L10",
       "_origin": "ast",
       "id": "vendor_tree_sitter_src_tree_ts_tree_new",
-      "community": 79,
-      "community_name": "ts_tree_new",
+      "community": 4,
+      "community_name": "TSLanguage",
       "norm_label": "ts_tree_new()"
     },
     {
@@ -9767,8 +9767,8 @@
       "source_location": "",
       "_origin": "ast",
       "id": "vendor_tree_sitter_src_tree_c_subtree",
-      "community": 79,
-      "community_name": "ts_tree_new",
+      "community": 4,
+      "community_name": "TSLanguage",
       "norm_label": "subtree"
     },
     {
@@ -9778,8 +9778,8 @@
       "source_location": "L27",
       "_origin": "ast",
       "id": "vendor_tree_sitter_src_tree_ts_tree_copy",
-      "community": 79,
-      "community_name": "ts_tree_new",
+      "community": 4,
+      "community_name": "TSLanguage",
       "norm_label": "ts_tree_copy()"
     },
     {
@@ -9800,8 +9800,8 @@
       "source_location": "L55",
       "_origin": "ast",
       "id": "vendor_tree_sitter_src_tree_ts_tree_root_node",
-      "community": 6,
-      "community_name": "TSNode",
+      "community": 21,
+      "community_name": "TSRange",
       "norm_label": "ts_tree_root_node()"
     },
     {
@@ -9811,8 +9811,8 @@
       "source_location": "L59",
       "_origin": "ast",
       "id": "vendor_tree_sitter_src_tree_ts_tree_root_node_with_offset",
-      "community": 6,
-      "community_name": "TSNode",
+      "community": 21,
+      "community_name": "TSRange",
       "norm_label": "ts_tree_root_node_with_offset()"
     },
     {
@@ -9822,8 +9822,8 @@
       "source_location": "L68",
       "_origin": "ast",
       "id": "vendor_tree_sitter_src_tree_ts_tree_language",
-      "community": 6,
-      "community_name": "TSNode",
+      "community": 4,
+      "community_name": "TSLanguage",
       "norm_label": "ts_tree_language()"
     },
     {
@@ -9844,8 +9844,8 @@
       "source_location": "L107",
       "_origin": "ast",
       "id": "vendor_tree_sitter_src_tree_ts_tree_included_ranges",
-      "community": 17,
-      "community_name": "tree.c",
+      "community": 21,
+      "community_name": "TSRange",
       "norm_label": "ts_tree_included_ranges()"
     },
     {
@@ -9910,8 +9910,8 @@
       "source_location": "L1",
       "_origin": "ast",
       "id": "vendor_tree_sitter_src_tree_cursor_c_vendor_tree_sitter_src_tree_cursor",
-      "community": 5,
-      "community_name": "subtree.h",
+      "community": 57,
+      "community_name": "tree_cursor.c",
       "norm_label": "tree_cursor.c"
     },
     {
@@ -9921,8 +9921,8 @@
       "source_location": "L23",
       "_origin": "ast",
       "id": "vendor_tree_sitter_src_tree_cursor_ts_tree_cursor_is_entry_visible",
-      "community": 5,
-      "community_name": "subtree.h",
+      "community": 57,
+      "community_name": "tree_cursor.c",
       "norm_label": "ts_tree_cursor_is_entry_visible()"
     },
     {
@@ -9932,8 +9932,8 @@
       "source_location": "",
       "_origin": "ast",
       "id": "vendor_tree_sitter_src_tree_cursor_c_treecursor",
-      "community": 5,
-      "community_name": "subtree.h",
+      "community": 57,
+      "community_name": "tree_cursor.c",
       "norm_label": "treecursor"
     },
     {
@@ -9943,8 +9943,8 @@
       "source_location": "L39",
       "_origin": "ast",
       "id": "vendor_tree_sitter_src_tree_cursor_ts_tree_cursor_iterate_children",
-      "community": 5,
-      "community_name": "subtree.h",
+      "community": 57,
+      "community_name": "tree_cursor.c",
       "norm_label": "ts_tree_cursor_iterate_children()"
     },
     {
@@ -9954,8 +9954,8 @@
       "source_location": "",
       "_origin": "ast",
       "id": "cursorchilditerator",
-      "community": 5,
-      "community_name": "subtree.h",
+      "community": 57,
+      "community_name": "tree_cursor.c",
       "norm_label": "cursorchilditerator"
     },
     {
@@ -9965,8 +9965,8 @@
       "source_location": "L65",
       "_origin": "ast",
       "id": "vendor_tree_sitter_src_tree_cursor_ts_tree_cursor_child_iterator_next",
-      "community": 5,
-      "community_name": "subtree.h",
+      "community": 57,
+      "community_name": "tree_cursor.c",
       "norm_label": "ts_tree_cursor_child_iterator_next()"
     },
     {
@@ -9976,8 +9976,8 @@
       "source_location": "",
       "_origin": "ast",
       "id": "treecursorentry",
-      "community": 5,
-      "community_name": "subtree.h",
+      "community": 57,
+      "community_name": "tree_cursor.c",
       "norm_label": "treecursorentry"
     },
     {
@@ -9987,8 +9987,8 @@
       "source_location": "L108",
       "_origin": "ast",
       "id": "vendor_tree_sitter_src_tree_cursor_length_backtrack",
-      "community": 5,
-      "community_name": "subtree.h",
+      "community": 57,
+      "community_name": "tree_cursor.c",
       "norm_label": "length_backtrack()"
     },
     {
@@ -9998,8 +9998,8 @@
       "source_location": "",
       "_origin": "ast",
       "id": "vendor_tree_sitter_src_tree_cursor_c_length",
-      "community": 5,
-      "community_name": "subtree.h",
+      "community": 57,
+      "community_name": "tree_cursor.c",
       "norm_label": "length"
     },
     {
@@ -10020,8 +10020,8 @@
       "source_location": "L169",
       "_origin": "ast",
       "id": "vendor_tree_sitter_src_tree_cursor_ts_tree_cursor_new",
-      "community": 5,
-      "community_name": "subtree.h",
+      "community": 57,
+      "community_name": "tree_cursor.c",
       "norm_label": "ts_tree_cursor_new()"
     },
     {
@@ -10031,8 +10031,8 @@
       "source_location": "L177",
       "_origin": "ast",
       "id": "vendor_tree_sitter_src_tree_cursor_ts_tree_cursor_reset",
-      "community": 5,
-      "community_name": "subtree.h",
+      "community": 57,
+      "community_name": "tree_cursor.c",
       "norm_label": "ts_tree_cursor_reset()"
     },
     {
@@ -10042,8 +10042,8 @@
       "source_location": "L181",
       "_origin": "ast",
       "id": "vendor_tree_sitter_src_tree_cursor_ts_tree_cursor_init",
-      "community": 5,
-      "community_name": "subtree.h",
+      "community": 57,
+      "community_name": "tree_cursor.c",
       "norm_label": "ts_tree_cursor_init()"
     },
     {
@@ -10053,8 +10053,8 @@
       "source_location": "L197",
       "_origin": "ast",
       "id": "vendor_tree_sitter_src_tree_cursor_ts_tree_cursor_delete",
-      "community": 5,
-      "community_name": "subtree.h",
+      "community": 57,
+      "community_name": "tree_cursor.c",
       "norm_label": "ts_tree_cursor_delete()"
     },
     {
@@ -10064,8 +10064,8 @@
       "source_location": "L204",
       "_origin": "ast",
       "id": "vendor_tree_sitter_src_tree_cursor_ts_tree_cursor_goto_first_child_internal",
-      "community": 5,
-      "community_name": "subtree.h",
+      "community": 57,
+      "community_name": "tree_cursor.c",
       "norm_label": "ts_tree_cursor_goto_first_child_internal()"
     },
     {
@@ -10075,8 +10075,8 @@
       "source_location": "",
       "_origin": "ast",
       "id": "treecursorstep",
-      "community": 5,
-      "community_name": "subtree.h",
+      "community": 57,
+      "community_name": "tree_cursor.c",
       "norm_label": "treecursorstep"
     },
     {
@@ -10086,8 +10086,8 @@
       "source_location": "L222",
       "_origin": "ast",
       "id": "vendor_tree_sitter_src_tree_cursor_ts_tree_cursor_goto_first_child",
-      "community": 5,
-      "community_name": "subtree.h",
+      "community": 57,
+      "community_name": "tree_cursor.c",
       "norm_label": "ts_tree_cursor_goto_first_child()"
     },
     {
@@ -10097,8 +10097,8 @@
       "source_location": "L235",
       "_origin": "ast",
       "id": "vendor_tree_sitter_src_tree_cursor_ts_tree_cursor_goto_last_child_internal",
-      "community": 5,
-      "community_name": "subtree.h",
+      "community": 57,
+      "community_name": "tree_cursor.c",
       "norm_label": "ts_tree_cursor_goto_last_child_internal()"
     },
     {
@@ -10108,8 +10108,8 @@
       "source_location": "L262",
       "_origin": "ast",
       "id": "vendor_tree_sitter_src_tree_cursor_ts_tree_cursor_goto_last_child",
-      "community": 5,
-      "community_name": "subtree.h",
+      "community": 57,
+      "community_name": "tree_cursor.c",
       "norm_label": "ts_tree_cursor_goto_last_child()"
     },
     {
@@ -10119,8 +10119,8 @@
       "source_location": "L275",
       "_origin": "ast",
       "id": "vendor_tree_sitter_src_tree_cursor_ts_tree_cursor_goto_first_child_for_byte_and_point",
-      "community": 5,
-      "community_name": "subtree.h",
+      "community": 57,
+      "community_name": "tree_cursor.c",
       "norm_label": "ts_tree_cursor_goto_first_child_for_byte_and_point()"
     },
     {
@@ -10130,8 +10130,8 @@
       "source_location": "L317",
       "_origin": "ast",
       "id": "vendor_tree_sitter_src_tree_cursor_ts_tree_cursor_goto_first_child_for_byte",
-      "community": 5,
-      "community_name": "subtree.h",
+      "community": 57,
+      "community_name": "tree_cursor.c",
       "norm_label": "ts_tree_cursor_goto_first_child_for_byte()"
     },
     {
@@ -10141,8 +10141,8 @@
       "source_location": "L321",
       "_origin": "ast",
       "id": "vendor_tree_sitter_src_tree_cursor_ts_tree_cursor_goto_first_child_for_point",
-      "community": 5,
-      "community_name": "subtree.h",
+      "community": 57,
+      "community_name": "tree_cursor.c",
       "norm_label": "ts_tree_cursor_goto_first_child_for_point()"
     },
     {
@@ -10152,8 +10152,8 @@
       "source_location": "L325",
       "_origin": "ast",
       "id": "vendor_tree_sitter_src_tree_cursor_ts_tree_cursor_goto_sibling_internal",
-      "community": 5,
-      "community_name": "subtree.h",
+      "community": 57,
+      "community_name": "tree_cursor.c",
       "norm_label": "ts_tree_cursor_goto_sibling_internal()"
     },
     {
@@ -10163,8 +10163,8 @@
       "source_location": "L361",
       "_origin": "ast",
       "id": "vendor_tree_sitter_src_tree_cursor_ts_tree_cursor_goto_next_sibling_internal",
-      "community": 5,
-      "community_name": "subtree.h",
+      "community": 57,
+      "community_name": "tree_cursor.c",
       "norm_label": "ts_tree_cursor_goto_next_sibling_internal()"
     },
     {
@@ -10174,8 +10174,8 @@
       "source_location": "L365",
       "_origin": "ast",
       "id": "vendor_tree_sitter_src_tree_cursor_ts_tree_cursor_goto_next_sibling",
-      "community": 5,
-      "community_name": "subtree.h",
+      "community": 57,
+      "community_name": "tree_cursor.c",
       "norm_label": "ts_tree_cursor_goto_next_sibling()"
     },
     {
@@ -10185,8 +10185,8 @@
       "source_location": "L377",
       "_origin": "ast",
       "id": "vendor_tree_sitter_src_tree_cursor_ts_tree_cursor_goto_previous_sibling_internal",
-      "community": 5,
-      "community_name": "subtree.h",
+      "community": 57,
+      "community_name": "tree_cursor.c",
       "norm_label": "ts_tree_cursor_goto_previous_sibling_internal()"
     },
     {
@@ -10196,8 +10196,8 @@
       "source_location": "L412",
       "_origin": "ast",
       "id": "vendor_tree_sitter_src_tree_cursor_ts_tree_cursor_goto_previous_sibling",
-      "community": 5,
-      "community_name": "subtree.h",
+      "community": 57,
+      "community_name": "tree_cursor.c",
       "norm_label": "ts_tree_cursor_goto_previous_sibling()"
     },
     {
@@ -10207,8 +10207,8 @@
       "source_location": "L424",
       "_origin": "ast",
       "id": "vendor_tree_sitter_src_tree_cursor_ts_tree_cursor_goto_parent",
-      "community": 5,
-      "community_name": "subtree.h",
+      "community": 57,
+      "community_name": "tree_cursor.c",
       "norm_label": "ts_tree_cursor_goto_parent()"
     },
     {
@@ -10218,8 +10218,8 @@
       "source_location": "L435",
       "_origin": "ast",
       "id": "vendor_tree_sitter_src_tree_cursor_ts_tree_cursor_goto_descendant",
-      "community": 5,
-      "community_name": "subtree.h",
+      "community": 57,
+      "community_name": "tree_cursor.c",
       "norm_label": "ts_tree_cursor_goto_descendant()"
     },
     {
@@ -10229,8 +10229,8 @@
       "source_location": "L486",
       "_origin": "ast",
       "id": "vendor_tree_sitter_src_tree_cursor_ts_tree_cursor_current_descendant_index",
-      "community": 5,
-      "community_name": "subtree.h",
+      "community": 57,
+      "community_name": "tree_cursor.c",
       "norm_label": "ts_tree_cursor_current_descendant_index()"
     },
     {
@@ -10240,8 +10240,8 @@
       "source_location": "L492",
       "_origin": "ast",
       "id": "vendor_tree_sitter_src_tree_cursor_ts_tree_cursor_current_node",
-      "community": 6,
-      "community_name": "TSNode",
+      "community": 21,
+      "community_name": "TSRange",
       "norm_label": "ts_tree_cursor_current_node()"
     },
     {
@@ -10252,7 +10252,7 @@
       "_origin": "ast",
       "id": "vendor_tree_sitter_src_tree_cursor_ts_tree_cursor_current_status",
       "community": 57,
-      "community_name": "ts_tree_cursor_current_status",
+      "community_name": "tree_cursor.c",
       "norm_label": "ts_tree_cursor_current_status()"
     },
     {
@@ -10263,7 +10263,7 @@
       "_origin": "ast",
       "id": "vendor_tree_sitter_src_tree_cursor_c_tsfieldid",
       "community": 57,
-      "community_name": "ts_tree_cursor_current_status",
+      "community_name": "tree_cursor.c",
       "norm_label": "tsfieldid"
     },
     {
@@ -10274,7 +10274,7 @@
       "_origin": "ast",
       "id": "vendor_tree_sitter_src_tree_cursor_c_tssymbol",
       "community": 57,
-      "community_name": "ts_tree_cursor_current_status",
+      "community_name": "tree_cursor.c",
       "norm_label": "tssymbol"
     },
     {
@@ -10284,8 +10284,8 @@
       "source_location": "L635",
       "_origin": "ast",
       "id": "vendor_tree_sitter_src_tree_cursor_ts_tree_cursor_current_depth",
-      "community": 5,
-      "community_name": "subtree.h",
+      "community": 57,
+      "community_name": "tree_cursor.c",
       "norm_label": "ts_tree_cursor_current_depth()"
     },
     {
@@ -10295,8 +10295,8 @@
       "source_location": "L646",
       "_origin": "ast",
       "id": "vendor_tree_sitter_src_tree_cursor_ts_tree_cursor_parent_node",
-      "community": 6,
-      "community_name": "TSNode",
+      "community": 21,
+      "community_name": "TSRange",
       "norm_label": "ts_tree_cursor_parent_node()"
     },
     {
@@ -10306,8 +10306,8 @@
       "source_location": "L673",
       "_origin": "ast",
       "id": "vendor_tree_sitter_src_tree_cursor_ts_tree_cursor_current_field_id",
-      "community": 5,
-      "community_name": "subtree.h",
+      "community": 57,
+      "community_name": "tree_cursor.c",
       "norm_label": "ts_tree_cursor_current_field_id()"
     },
     {
@@ -10317,8 +10317,8 @@
       "source_location": "L704",
       "_origin": "ast",
       "id": "vendor_tree_sitter_src_tree_cursor_ts_tree_cursor_current_field_name",
-      "community": 5,
-      "community_name": "subtree.h",
+      "community": 57,
+      "community_name": "tree_cursor.c",
       "norm_label": "ts_tree_cursor_current_field_name()"
     },
     {
@@ -10328,8 +10328,8 @@
       "source_location": "L714",
       "_origin": "ast",
       "id": "vendor_tree_sitter_src_tree_cursor_ts_tree_cursor_copy",
-      "community": 5,
-      "community_name": "subtree.h",
+      "community": 57,
+      "community_name": "tree_cursor.c",
       "norm_label": "ts_tree_cursor_copy()"
     },
     {
@@ -10339,8 +10339,8 @@
       "source_location": "L726",
       "_origin": "ast",
       "id": "vendor_tree_sitter_src_tree_cursor_ts_tree_cursor_reset_to",
-      "community": 5,
-      "community_name": "subtree.h",
+      "community": 57,
+      "community_name": "tree_cursor.c",
       "norm_label": "ts_tree_cursor_reset_to()"
     },
     {
@@ -10361,8 +10361,8 @@
       "source_location": "L40",
       "_origin": "ast",
       "id": "vendor_tree_sitter_src_tree_cursor_ts_tree_cursor_current_subtree",
-      "community": 5,
-      "community_name": "subtree.h",
+      "community": 17,
+      "community_name": "tree.c",
       "norm_label": "ts_tree_cursor_current_subtree()"
     },
     {
@@ -10372,8 +10372,8 @@
       "source_location": "",
       "_origin": "ast",
       "id": "vendor_tree_sitter_src_tree_cursor_h_subtree",
-      "community": 5,
-      "community_name": "subtree.h",
+      "community": 17,
+      "community_name": "tree.c",
       "norm_label": "subtree"
     },
     {
@@ -10383,8 +10383,8 @@
       "source_location": "L1",
       "_origin": "ast",
       "id": "vendor_tree_sitter_src_ts_assert",
-      "community": 15,
-      "community_name": "subtree.c",
+      "community": 38,
+      "community_name": "array.h",
       "norm_label": "ts_assert.h"
     },
     {
@@ -11329,8 +11329,8 @@
       "source_location": "L1",
       "_origin": "ast",
       "id": "vendor_tree_sitter_src_wasm_store_h_vendor_tree_sitter_src_wasm_store",
-      "community": 17,
-      "community_name": "tree.c",
+      "community": 26,
+      "community_name": "lib.c",
       "norm_label": "wasm_store.h"
     },
     {
@@ -11356,10 +11356,21 @@
       "norm_label": "volt_webview_linux.c"
     },
     {
+      "label": "ensure_gtk()",
+      "file_type": "code",
+      "source_file": "vendor/volt_webview/volt_webview_linux.c",
+      "source_location": "L11",
+      "_origin": "ast",
+      "id": "vendor_volt_webview_volt_webview_linux_ensure_gtk",
+      "community": 29,
+      "community_name": "volt_webview_linux.c",
+      "norm_label": "ensure_gtk()"
+    },
+    {
       "label": "dup_str()",
       "file_type": "code",
       "source_file": "vendor/volt_webview/volt_webview_linux.c",
-      "source_location": "L28",
+      "source_location": "L37",
       "_origin": "ast",
       "id": "vendor_volt_webview_volt_webview_linux_dup_str",
       "community": 29,
@@ -11370,7 +11381,7 @@
       "label": "push_event()",
       "file_type": "code",
       "source_file": "vendor/volt_webview/volt_webview_linux.c",
-      "source_location": "L37",
+      "source_location": "L46",
       "_origin": "ast",
       "id": "vendor_volt_webview_volt_webview_linux_push_event",
       "community": 29,
@@ -11403,7 +11414,7 @@
       "label": "find_page()",
       "file_type": "code",
       "source_file": "vendor/volt_webview/volt_webview_linux.c",
-      "source_location": "L42",
+      "source_location": "L51",
       "_origin": "ast",
       "id": "vendor_volt_webview_volt_webview_linux_find_page",
       "community": 29,
@@ -11425,7 +11436,7 @@
       "label": "on_load_changed()",
       "file_type": "code",
       "source_file": "vendor/volt_webview/volt_webview_linux.c",
-      "source_location": "L50",
+      "source_location": "L59",
       "_origin": "ast",
       "id": "vendor_volt_webview_volt_webview_linux_on_load_changed",
       "community": 29,
@@ -11469,7 +11480,7 @@
       "label": "volt_webview_create()",
       "file_type": "code",
       "source_file": "vendor/volt_webview/volt_webview_linux.c",
-      "source_location": "L64",
+      "source_location": "L73",
       "_origin": "ast",
       "id": "vendor_volt_webview_volt_webview_linux_volt_webview_create",
       "community": 29,
@@ -11480,7 +11491,7 @@
       "label": "volt_webview_destroy()",
       "file_type": "code",
       "source_file": "vendor/volt_webview/volt_webview_linux.c",
-      "source_location": "L78",
+      "source_location": "L85",
       "_origin": "ast",
       "id": "vendor_volt_webview_volt_webview_linux_volt_webview_destroy",
       "community": 29,
@@ -11491,7 +11502,7 @@
       "label": "volt_webview_ready()",
       "file_type": "code",
       "source_file": "vendor/volt_webview/volt_webview_linux.c",
-      "source_location": "L96",
+      "source_location": "L103",
       "_origin": "ast",
       "id": "vendor_volt_webview_volt_webview_linux_volt_webview_ready",
       "community": 29,
@@ -11502,7 +11513,7 @@
       "label": "volt_webview_failure()",
       "file_type": "code",
       "source_file": "vendor/volt_webview/volt_webview_linux.c",
-      "source_location": "L97",
+      "source_location": "L104",
       "_origin": "ast",
       "id": "vendor_volt_webview_volt_webview_linux_volt_webview_failure",
       "community": 29,
@@ -11513,7 +11524,7 @@
       "label": "volt_webview_sync()",
       "file_type": "code",
       "source_file": "vendor/volt_webview/volt_webview_linux.c",
-      "source_location": "L99",
+      "source_location": "L106",
       "_origin": "ast",
       "id": "vendor_volt_webview_volt_webview_linux_volt_webview_sync",
       "community": 29,
@@ -11535,7 +11546,7 @@
       "label": "volt_webview_back()",
       "file_type": "code",
       "source_file": "vendor/volt_webview/volt_webview_linux.c",
-      "source_location": "L136",
+      "source_location": "L143",
       "_origin": "ast",
       "id": "vendor_volt_webview_volt_webview_linux_volt_webview_back",
       "community": 29,
@@ -11546,7 +11557,7 @@
       "label": "volt_webview_forward()",
       "file_type": "code",
       "source_file": "vendor/volt_webview/volt_webview_linux.c",
-      "source_location": "L140",
+      "source_location": "L147",
       "_origin": "ast",
       "id": "vendor_volt_webview_volt_webview_linux_volt_webview_forward",
       "community": 29,
@@ -11557,7 +11568,7 @@
       "label": "volt_webview_reload()",
       "file_type": "code",
       "source_file": "vendor/volt_webview/volt_webview_linux.c",
-      "source_location": "L144",
+      "source_location": "L151",
       "_origin": "ast",
       "id": "vendor_volt_webview_volt_webview_linux_volt_webview_reload",
       "community": 29,
@@ -11568,7 +11579,7 @@
       "label": "volt_webview_focus()",
       "file_type": "code",
       "source_file": "vendor/volt_webview/volt_webview_linux.c",
-      "source_location": "L148",
+      "source_location": "L155",
       "_origin": "ast",
       "id": "vendor_volt_webview_volt_webview_linux_volt_webview_focus",
       "community": 29,
@@ -11579,7 +11590,7 @@
       "label": "volt_webview_focus_parent()",
       "file_type": "code",
       "source_file": "vendor/volt_webview/volt_webview_linux.c",
-      "source_location": "L152",
+      "source_location": "L159",
       "_origin": "ast",
       "id": "vendor_volt_webview_volt_webview_linux_volt_webview_focus_parent",
       "community": 29,
@@ -11590,7 +11601,7 @@
       "label": "volt_webview_poll()",
       "file_type": "code",
       "source_file": "vendor/volt_webview/volt_webview_linux.c",
-      "source_location": "L154",
+      "source_location": "L161",
       "_origin": "ast",
       "id": "vendor_volt_webview_volt_webview_linux_volt_webview_poll",
       "community": 29,
@@ -11612,7 +11623,7 @@
       "label": "volt_webview_free()",
       "file_type": "code",
       "source_file": "vendor/volt_webview/volt_webview_linux.c",
-      "source_location": "L168",
+      "source_location": "L175",
       "_origin": "ast",
       "id": "vendor_volt_webview_volt_webview_linux_volt_webview_free",
       "community": 29,
@@ -56492,7 +56503,7 @@
       "relation": "contains",
       "confidence": "EXTRACTED",
       "source_file": "vendor/volt_webview/volt_webview_linux.c",
-      "source_location": "L28",
+      "source_location": "L37",
       "weight": 1.0,
       "_origin": "ast",
       "source": "vendor_volt_webview_volt_webview_linux",
@@ -56503,7 +56514,18 @@
       "relation": "contains",
       "confidence": "EXTRACTED",
       "source_file": "vendor/volt_webview/volt_webview_linux.c",
-      "source_location": "L42",
+      "source_location": "L11",
+      "weight": 1.0,
+      "_origin": "ast",
+      "source": "vendor_volt_webview_volt_webview_linux",
+      "target": "vendor_volt_webview_volt_webview_linux_ensure_gtk",
+      "confidence_score": 1.0
+    },
+    {
+      "relation": "contains",
+      "confidence": "EXTRACTED",
+      "source_file": "vendor/volt_webview/volt_webview_linux.c",
+      "source_location": "L51",
       "weight": 1.0,
       "_origin": "ast",
       "source": "vendor_volt_webview_volt_webview_linux",
@@ -56514,7 +56536,7 @@
       "relation": "contains",
       "confidence": "EXTRACTED",
       "source_file": "vendor/volt_webview/volt_webview_linux.c",
-      "source_location": "L50",
+      "source_location": "L59",
       "weight": 1.0,
       "_origin": "ast",
       "source": "vendor_volt_webview_volt_webview_linux",
@@ -56525,7 +56547,7 @@
       "relation": "contains",
       "confidence": "EXTRACTED",
       "source_file": "vendor/volt_webview/volt_webview_linux.c",
-      "source_location": "L37",
+      "source_location": "L46",
       "weight": 1.0,
       "_origin": "ast",
       "source": "vendor_volt_webview_volt_webview_linux",
@@ -56536,7 +56558,7 @@
       "relation": "contains",
       "confidence": "EXTRACTED",
       "source_file": "vendor/volt_webview/volt_webview_linux.c",
-      "source_location": "L136",
+      "source_location": "L143",
       "weight": 1.0,
       "_origin": "ast",
       "source": "vendor_volt_webview_volt_webview_linux",
@@ -56547,7 +56569,7 @@
       "relation": "contains",
       "confidence": "EXTRACTED",
       "source_file": "vendor/volt_webview/volt_webview_linux.c",
-      "source_location": "L64",
+      "source_location": "L73",
       "weight": 1.0,
       "_origin": "ast",
       "source": "vendor_volt_webview_volt_webview_linux",
@@ -56558,7 +56580,7 @@
       "relation": "contains",
       "confidence": "EXTRACTED",
       "source_file": "vendor/volt_webview/volt_webview_linux.c",
-      "source_location": "L78",
+      "source_location": "L85",
       "weight": 1.0,
       "_origin": "ast",
       "source": "vendor_volt_webview_volt_webview_linux",
@@ -56569,7 +56591,7 @@
       "relation": "contains",
       "confidence": "EXTRACTED",
       "source_file": "vendor/volt_webview/volt_webview_linux.c",
-      "source_location": "L97",
+      "source_location": "L104",
       "weight": 1.0,
       "_origin": "ast",
       "source": "vendor_volt_webview_volt_webview_linux",
@@ -56580,7 +56602,7 @@
       "relation": "contains",
       "confidence": "EXTRACTED",
       "source_file": "vendor/volt_webview/volt_webview_linux.c",
-      "source_location": "L148",
+      "source_location": "L155",
       "weight": 1.0,
       "_origin": "ast",
       "source": "vendor_volt_webview_volt_webview_linux",
@@ -56591,7 +56613,7 @@
       "relation": "contains",
       "confidence": "EXTRACTED",
       "source_file": "vendor/volt_webview/volt_webview_linux.c",
-      "source_location": "L152",
+      "source_location": "L159",
       "weight": 1.0,
       "_origin": "ast",
       "source": "vendor_volt_webview_volt_webview_linux",
@@ -56602,7 +56624,7 @@
       "relation": "contains",
       "confidence": "EXTRACTED",
       "source_file": "vendor/volt_webview/volt_webview_linux.c",
-      "source_location": "L140",
+      "source_location": "L147",
       "weight": 1.0,
       "_origin": "ast",
       "source": "vendor_volt_webview_volt_webview_linux",
@@ -56613,7 +56635,7 @@
       "relation": "contains",
       "confidence": "EXTRACTED",
       "source_file": "vendor/volt_webview/volt_webview_linux.c",
-      "source_location": "L168",
+      "source_location": "L175",
       "weight": 1.0,
       "_origin": "ast",
       "source": "vendor_volt_webview_volt_webview_linux",
@@ -56624,7 +56646,7 @@
       "relation": "contains",
       "confidence": "EXTRACTED",
       "source_file": "vendor/volt_webview/volt_webview_linux.c",
-      "source_location": "L154",
+      "source_location": "L161",
       "weight": 1.0,
       "_origin": "ast",
       "source": "vendor_volt_webview_volt_webview_linux",
@@ -56635,7 +56657,7 @@
       "relation": "contains",
       "confidence": "EXTRACTED",
       "source_file": "vendor/volt_webview/volt_webview_linux.c",
-      "source_location": "L96",
+      "source_location": "L103",
       "weight": 1.0,
       "_origin": "ast",
       "source": "vendor_volt_webview_volt_webview_linux",
@@ -56646,7 +56668,7 @@
       "relation": "contains",
       "confidence": "EXTRACTED",
       "source_file": "vendor/volt_webview/volt_webview_linux.c",
-      "source_location": "L144",
+      "source_location": "L151",
       "weight": 1.0,
       "_origin": "ast",
       "source": "vendor_volt_webview_volt_webview_linux",
@@ -56657,7 +56679,7 @@
       "relation": "contains",
       "confidence": "EXTRACTED",
       "source_file": "vendor/volt_webview/volt_webview_linux.c",
-      "source_location": "L99",
+      "source_location": "L106",
       "weight": 1.0,
       "_origin": "ast",
       "source": "vendor_volt_webview_volt_webview_linux",
@@ -56669,7 +56691,19 @@
       "context": "call",
       "confidence": "EXTRACTED",
       "source_file": "vendor/volt_webview/volt_webview_linux.c",
-      "source_location": "L38",
+      "source_location": "L75",
+      "weight": 1.0,
+      "_origin": "ast",
+      "source": "vendor_volt_webview_volt_webview_linux_volt_webview_create",
+      "target": "vendor_volt_webview_volt_webview_linux_ensure_gtk",
+      "confidence_score": 1.0
+    },
+    {
+      "relation": "calls",
+      "context": "call",
+      "confidence": "EXTRACTED",
+      "source_file": "vendor/volt_webview/volt_webview_linux.c",
+      "source_location": "L47",
       "weight": 1.0,
       "_origin": "ast",
       "source": "vendor_volt_webview_volt_webview_linux_push_event",
@@ -56681,7 +56715,7 @@
       "context": "call",
       "confidence": "EXTRACTED",
       "source_file": "vendor/volt_webview/volt_webview_linux.c",
-      "source_location": "L130",
+      "source_location": "L137",
       "weight": 1.0,
       "_origin": "ast",
       "source": "vendor_volt_webview_volt_webview_linux_volt_webview_sync",
@@ -56693,7 +56727,7 @@
       "context": "call",
       "confidence": "EXTRACTED",
       "source_file": "vendor/volt_webview/volt_webview_linux.c",
-      "source_location": "L56",
+      "source_location": "L65",
       "weight": 1.0,
       "_origin": "ast",
       "source": "vendor_volt_webview_volt_webview_linux_on_load_changed",
@@ -56704,7 +56738,7 @@
       "relation": "references",
       "confidence": "EXTRACTED",
       "source_file": "vendor/volt_webview/volt_webview_linux.c",
-      "source_location": "L37",
+      "source_location": "L46",
       "weight": 1.0,
       "context": "parameter_type",
       "_origin": "ast",
@@ -56716,7 +56750,7 @@
       "relation": "references",
       "confidence": "EXTRACTED",
       "source_file": "vendor/volt_webview/volt_webview_linux.c",
-      "source_location": "L37",
+      "source_location": "L46",
       "weight": 1.0,
       "context": "parameter_type",
       "_origin": "ast",
@@ -56728,7 +56762,7 @@
       "relation": "references",
       "confidence": "EXTRACTED",
       "source_file": "vendor/volt_webview/volt_webview_linux.c",
-      "source_location": "L42",
+      "source_location": "L51",
       "weight": 1.0,
       "context": "parameter_type",
       "_origin": "ast",
@@ -56740,7 +56774,7 @@
       "relation": "references",
       "confidence": "EXTRACTED",
       "source_file": "vendor/volt_webview/volt_webview_linux.c",
-      "source_location": "L136",
+      "source_location": "L143",
       "weight": 1.0,
       "context": "parameter_type",
       "_origin": "ast",
@@ -56752,7 +56786,7 @@
       "relation": "references",
       "confidence": "EXTRACTED",
       "source_file": "vendor/volt_webview/volt_webview_linux.c",
-      "source_location": "L64",
+      "source_location": "L73",
       "weight": 1.0,
       "context": "return_type",
       "_origin": "ast",
@@ -56764,7 +56798,7 @@
       "relation": "references",
       "confidence": "EXTRACTED",
       "source_file": "vendor/volt_webview/volt_webview_linux.c",
-      "source_location": "L78",
+      "source_location": "L85",
       "weight": 1.0,
       "context": "parameter_type",
       "_origin": "ast",
@@ -56776,7 +56810,7 @@
       "relation": "references",
       "confidence": "EXTRACTED",
       "source_file": "vendor/volt_webview/volt_webview_linux.c",
-      "source_location": "L97",
+      "source_location": "L104",
       "weight": 1.0,
       "context": "parameter_type",
       "_origin": "ast",
@@ -56788,7 +56822,7 @@
       "relation": "references",
       "confidence": "EXTRACTED",
       "source_file": "vendor/volt_webview/volt_webview_linux.c",
-      "source_location": "L148",
+      "source_location": "L155",
       "weight": 1.0,
       "context": "parameter_type",
       "_origin": "ast",
@@ -56800,7 +56834,7 @@
       "relation": "references",
       "confidence": "EXTRACTED",
       "source_file": "vendor/volt_webview/volt_webview_linux.c",
-      "source_location": "L152",
+      "source_location": "L159",
       "weight": 1.0,
       "context": "parameter_type",
       "_origin": "ast",
@@ -56812,7 +56846,7 @@
       "relation": "references",
       "confidence": "EXTRACTED",
       "source_file": "vendor/volt_webview/volt_webview_linux.c",
-      "source_location": "L140",
+      "source_location": "L147",
       "weight": 1.0,
       "context": "parameter_type",
       "_origin": "ast",
@@ -56824,7 +56858,7 @@
       "relation": "references",
       "confidence": "EXTRACTED",
       "source_file": "vendor/volt_webview/volt_webview_linux.c",
-      "source_location": "L154",
+      "source_location": "L161",
       "weight": 1.0,
       "context": "parameter_type",
       "_origin": "ast",
@@ -56836,7 +56870,7 @@
       "relation": "references",
       "confidence": "EXTRACTED",
       "source_file": "vendor/volt_webview/volt_webview_linux.c",
-      "source_location": "L96",
+      "source_location": "L103",
       "weight": 1.0,
       "context": "parameter_type",
       "_origin": "ast",
@@ -56848,7 +56882,7 @@
       "relation": "references",
       "confidence": "EXTRACTED",
       "source_file": "vendor/volt_webview/volt_webview_linux.c",
-      "source_location": "L144",
+      "source_location": "L151",
       "weight": 1.0,
       "context": "parameter_type",
       "_origin": "ast",
@@ -56860,7 +56894,7 @@
       "relation": "references",
       "confidence": "EXTRACTED",
       "source_file": "vendor/volt_webview/volt_webview_linux.c",
-      "source_location": "L99",
+      "source_location": "L106",
       "weight": 1.0,
       "context": "parameter_type",
       "_origin": "ast",
@@ -56872,7 +56906,7 @@
       "relation": "references",
       "confidence": "EXTRACTED",
       "source_file": "vendor/volt_webview/volt_webview_linux.c",
-      "source_location": "L42",
+      "source_location": "L51",
       "weight": 1.0,
       "context": "return_type",
       "_origin": "ast",
@@ -56885,7 +56919,7 @@
       "context": "call",
       "confidence": "EXTRACTED",
       "source_file": "vendor/volt_webview/volt_webview_linux.c",
-      "source_location": "L137",
+      "source_location": "L144",
       "weight": 1.0,
       "_origin": "ast",
       "source": "vendor_volt_webview_volt_webview_linux_volt_webview_back",
@@ -56897,7 +56931,7 @@
       "context": "call",
       "confidence": "EXTRACTED",
       "source_file": "vendor/volt_webview/volt_webview_linux.c",
-      "source_location": "L149",
+      "source_location": "L156",
       "weight": 1.0,
       "_origin": "ast",
       "source": "vendor_volt_webview_volt_webview_linux_volt_webview_focus",
@@ -56909,7 +56943,7 @@
       "context": "call",
       "confidence": "EXTRACTED",
       "source_file": "vendor/volt_webview/volt_webview_linux.c",
-      "source_location": "L141",
+      "source_location": "L148",
       "weight": 1.0,
       "_origin": "ast",
       "source": "vendor_volt_webview_volt_webview_linux_volt_webview_forward",
@@ -56921,7 +56955,7 @@
       "context": "call",
       "confidence": "EXTRACTED",
       "source_file": "vendor/volt_webview/volt_webview_linux.c",
-      "source_location": "L145",
+      "source_location": "L152",
       "weight": 1.0,
       "_origin": "ast",
       "source": "vendor_volt_webview_volt_webview_linux_volt_webview_reload",
@@ -56933,7 +56967,7 @@
       "context": "call",
       "confidence": "EXTRACTED",
       "source_file": "vendor/volt_webview/volt_webview_linux.c",
-      "source_location": "L109",
+      "source_location": "L116",
       "weight": 1.0,
       "_origin": "ast",
       "source": "vendor_volt_webview_volt_webview_linux_volt_webview_sync",
@@ -56944,7 +56978,7 @@
       "relation": "references",
       "confidence": "EXTRACTED",
       "source_file": "vendor/volt_webview/volt_webview_linux.c",
-      "source_location": "L50",
+      "source_location": "L59",
       "weight": 1.0,
       "context": "parameter_type",
       "_origin": "ast",
@@ -56956,7 +56990,7 @@
       "relation": "references",
       "confidence": "EXTRACTED",
       "source_file": "vendor/volt_webview/volt_webview_linux.c",
-      "source_location": "L50",
+      "source_location": "L59",
       "weight": 1.0,
       "context": "parameter_type",
       "_origin": "ast",
@@ -56968,7 +57002,7 @@
       "relation": "references",
       "confidence": "EXTRACTED",
       "source_file": "vendor/volt_webview/volt_webview_linux.c",
-      "source_location": "L50",
+      "source_location": "L59",
       "weight": 1.0,
       "context": "parameter_type",
       "_origin": "ast",
@@ -56980,7 +57014,7 @@
       "relation": "references",
       "confidence": "EXTRACTED",
       "source_file": "vendor/volt_webview/volt_webview_linux.c",
-      "source_location": "L99",
+      "source_location": "L106",
       "weight": 1.0,
       "context": "parameter_type",
       "_origin": "ast",
@@ -56992,7 +57026,7 @@
       "relation": "references",
       "confidence": "EXTRACTED",
       "source_file": "vendor/volt_webview/volt_webview_linux.c",
-      "source_location": "L154",
+      "source_location": "L161",
       "weight": 1.0,
       "context": "parameter_type",
       "_origin": "ast",
@@ -63089,5 +63123,5 @@
     }
   ],
   "hyperedges": [],
-  "built_at_commit": "8cb91726ef62efd97c0515fcf706b3f1eaa575d9"
+  "built_at_commit": "d9eaf06ac46636d534a9531b09c90fe55f7ab194"
 }

@@ -1,23 +1,23 @@
-# Graph Report - master  (2026-12-10)
+# Graph Report - master  (2026-12-11)
 
 ## Corpus Check
-- 189 files · ~166,568 words
+- 189 files · ~166,660 words
 - Verdict: corpus is large enough that graph structure adds value.
 
 ## Summary
-- 1715 nodes · 3793 edges · 159 communities (142 shown, 17 thin omitted)
+- 1716 nodes · 3795 edges · 157 communities (139 shown, 18 thin omitted)
 - Extraction: 83% EXTRACTED · 17% INFERRED · 0% AMBIGUOUS · INFERRED: 655 edges (avg confidence: 0.8)
 - Token cost: 0 input · 0 output
 
 ## Graph Freshness
-- Built from commit: `8cb91726`
+- Built from commit: `d9eaf06a`
 - Run `git rev-parse HEAD` and compare to check if the graph is stale.
 - Run `graphify update .` after code changes (no API cost).
 
 ## Community Hubs (Navigation)
 - stack.c
-- ts_query__analyze_patterns
-- ts_parser__advance
+- ts_query_cursor__advance
+- TSQueryMatch
 - parser.c
 - TSLanguage
 - subtree.h
@@ -27,13 +27,13 @@
 - wasm_store.c
 - ols.json
 - ts_parser__recover
-- language.h
+- forceinline
 - Create Volt Docs
 - api.h
 - subtree.c
 - Notes
 - tree.c
-- ts_language_symbol_metadata
+- length.h
 - odinfmt.json
 - package.json
 - TSRange
@@ -41,12 +41,12 @@
 - Changelog
 - oh-my-githubcopilot (OMG) - Intelligent Multi-Agent Orchestration
 - Odin toolchain (pinned)
-- ts_parser__reuse_node
+- lib.c
 - search/index.ts
 - compilerOptions
 - volt_webview_linux.c
 - HomePage.vue
-- TSInputEdit
+- reduce_action.h
 - Copilot instructions for `volt`
 - Configuration
 - Notes
@@ -71,7 +71,7 @@
 - search.ts
 - Pane Plugin
 - Troubleshooting User Packages
-- ts_tree_cursor_current_status
+- tree_cursor.c
 - Agent skills
 - Change Theme and Font
 - Add a Language
@@ -91,9 +91,7 @@
 - Workspace Dock Plugin
 - ISS-owned-process-lifecycle-spec.md
 - Open work (post-cutover)
-- TSLanguageMetadata
 - build.sh
-- ts_tree_new
 - build.ps1
 - Getting Started
 - Builtin Themes
@@ -161,43 +159,43 @@
 ## Import Cycles
 - None detected.
 
-## Communities (159 total, 17 thin omitted)
+## Communities (157 total, 18 thin omitted)
 
 ### Community 0 - "stack.c"
-Cohesion: 0.13
-Nodes (33): forceinline, StackHead, StackIterator, StackLink, StackNode, StackNodeArray, Subtree, SubtreeArray (+25 more)
+Cohesion: 0.11
+Nodes (53): Stack, StackCallback, StackHead, StackLink, StackNode, StackNodeArray, StackSliceArray, StackSummary (+45 more)
 
-### Community 1 - "ts_query__analyze_patterns"
-Cohesion: 0.14
-Nodes (27): AnalysisState, AnalysisStateEntry, AnalysisStateSet, AnalysisSubgraphArray, LookaheadIterator, QueryAnalysis, StatePredecessorMap, ts_language_lookaheads() (+19 more)
+### Community 1 - "ts_query_cursor__advance"
+Cohesion: 0.12
+Nodes (40): CaptureList, CaptureListPool, QueryState, QueryStateList, TSQueryCursor, ts_node_end_point(), point_gte(), point_lte() (+32 more)
 
-### Community 2 - "ts_parser__advance"
-Cohesion: 0.17
-Nodes (25): MutableSubtreeArray, ts_language_next_state(), ReusableNode, Subtree, SubtreeArray, ts_parser__advance(), ts_parser__balance_subtree(), ts_parser__breakdown_lookahead() (+17 more)
+### Community 2 - "TSQueryMatch"
+Cohesion: 0.25
+Nodes (8): TSQueryCapture, index, node, TSQueryMatch, capture_count, captures, id, pattern_index
 
 ### Community 3 - "parser.c"
-Cohesion: 0.13
-Nodes (39): ErrorComparison, ErrorStatus, TSLogger, payload, TSParser, TSInputEncoding, TSLexerMode, TSParseAction (+31 more)
+Cohesion: 0.12
+Nodes (49): TSLogger, payload, TSParser, ReusableNode, Subtree, SubtreeArray, TSInputEncoding, TSLexerMode (+41 more)
 
 ### Community 4 - "TSLanguage"
-Cohesion: 0.17
-Nodes (27): TSUnparseableLanguage, TSLanguage, TSLookaheadIterator, TSFieldId, TSLexerMode, TSStateId, ts_language_abi_version(), ts_language_copy() (+19 more)
+Cohesion: 0.07
+Nodes (69): LookaheadIterator, TSFieldMapEntry, TSSymbolMetadata, TSSymbolType, TSUnparseableLanguage, TSLanguage, TSLanguageMetadata, major_version (+61 more)
 
 ### Community 5 - "subtree.h"
-Cohesion: 0.06
-Nodes (107): CursorChildIterator, Iterator, IteratorComparison, TreeCursorEntry, TreeCursorStep, TSRangeArray, TSTreeCursor, context (+99 more)
+Cohesion: 0.08
+Nodes (82): Iterator, IteratorComparison, TSRangeArray, Length, Subtree, TreeCursor, TSSymbol, iterator_advance() (+74 more)
 
 ### Community 6 - "TSNode"
-Cohesion: 0.06
-Nodes (105): CaptureList, CaptureListPool, NodeChildIterator, QueryState, QueryStateList, TSNode, context, id (+97 more)
+Cohesion: 0.13
+Nodes (55): NodeChildIterator, TSNode, context, id, tree, TSFieldId, TSStateId, TSSymbol (+47 more)
 
 ### Community 7 - "lexer.c"
 Cohesion: 0.11
 Nodes (31): Lexer, TSDecodeFunction, TSInputEncoding, TSInput, decode, encoding, payload, Length (+23 more)
 
 ### Community 8 - "TSPoint"
-Cohesion: 0.23
-Nodes (15): TSPoint, column, row, ts_range_edit(), ts_string_input_read(), point_add(), point_eq(), point_gt() (+7 more)
+Cohesion: 0.13
+Nodes (26): TSInputEdit, new_end_byte, new_end_point, old_end_byte, old_end_point, start_byte, start_point, TSPoint (+18 more)
 
 ### Community 9 - "wasm_store.c"
 Cohesion: 0.07
@@ -208,36 +206,36 @@ Cohesion: 0.08
 Nodes (23): checker_args, collections, completion_exclude_attributes, enable_checker_only_saved, enable_completion_matching, enable_completions, enable_diagnostics, enable_document_highlights (+15 more)
 
 ### Community 11 - "ts_parser__recover"
-Cohesion: 0.15
-Nodes (44): Stack, StackCallback, StackSliceArray, StackSummary, StackVersion, TSSymbol, ts_parser__accept(), ts_parser__better_version_exists() (+36 more)
+Cohesion: 0.16
+Nodes (30): ErrorComparison, ErrorStatus, ts_language_next_state(), StackVersion, TSSymbol, ts_parser__better_version_exists(), ts_parser__breakdown_top_of_stack(), ts_parser__compare_versions() (+22 more)
 
-### Community 12 - "language.h"
-Cohesion: 0.24
-Nodes (15): TableEntry, FILE, TSParseAction, TSStateId, TSSymbol, ts_language_actions(), ts_language_alias_at(), ts_language_alias_sequence() (+7 more)
+### Community 12 - "forceinline"
+Cohesion: 0.48
+Nodes (7): forceinline, StackIterator, pop_all_callback(), pop_count_callback(), pop_error_callback(), pop_pending_callback(), summarize_stack_callback()
 
 ### Community 13 - "Create Volt Docs"
 Cohesion: 0.06
 Nodes (28): 1. Commit inside `docs/` (volt-docs), 2. Bump submodule pointer in Volt, 3. Report, Commit Volt Docs, Empty diff, Push only the docs site, Safety, Steps (+20 more)
 
 ### Community 14 - "api.h"
-Cohesion: 0.12
-Nodes (16): TSQueryPredicateStepType, TSParseOptions, payload, TSParseState, current_byte_offset, has_error, payload, TSQueryCursorOptions (+8 more)
+Cohesion: 0.15
+Nodes (12): TSParseOptions, payload, TSParseState, current_byte_offset, has_error, payload, TSQueryCursorOptions, payload (+4 more)
 
 ### Community 15 - "subtree.c"
-Cohesion: 0.10
-Nodes (41): ExternalScannerState, SubtreeHeapData, Length, length_is_undefined(), length_min(), length_saturating_sub(), length_sub(), length_zero() (+33 more)
+Cohesion: 0.14
+Nodes (38): ExternalScannerState, MutableSubtreeArray, SubtreeHeapData, Length, MutableSubtree, Subtree, SubtreePool, TSStateId (+30 more)
 
 ### Community 16 - "Notes"
 Cohesion: 0.08
 Nodes (24): Case operators and `g` motions, Command line (`:`), Commands, Comments, Counts, Delete and Page keys, Dot repeat and macros, Format operator (+16 more)
 
 ### Community 17 - "tree.c"
-Cohesion: 0.19
-Nodes (6): HANDLE, TSCharacterRange, set_contains(), _ts_dup(), ts_tree_included_ranges(), ts_tree_print_dot_graph()
+Cohesion: 0.28
+Nodes (5): HANDLE, Subtree, ts_tree_cursor_current_subtree(), _ts_dup(), ts_tree_print_dot_graph()
 
-### Community 18 - "ts_language_symbol_metadata"
-Cohesion: 0.24
-Nodes (12): TSSymbolMetadata, TSSymbolType, TSSymbol, ts_language_public_symbol(), ts_language_subtypes(), ts_language_supertypes(), ts_language_symbol_count(), ts_language_symbol_for_name() (+4 more)
+### Community 18 - "length.h"
+Cohesion: 0.57
+Nodes (6): Length, length_is_undefined(), length_min(), length_saturating_sub(), length_sub(), length_zero()
 
 ### Community 19 - "odinfmt.json"
 Cohesion: 0.15
@@ -248,12 +246,12 @@ Cohesion: 0.08
 Nodes (23): description, devDependencies, tsx, @types/node, typescript, vitepress, vue, name (+15 more)
 
 ### Community 21 - "TSRange"
-Cohesion: 0.25
-Nodes (9): TSRange, end_byte, end_point, start_byte, start_point, ts_lexer_included_ranges(), ts_parser_included_ranges(), point_gte() (+1 more)
+Cohesion: 0.14
+Nodes (17): TSRange, end_byte, end_point, start_byte, start_point, TSTree, ts_lexer_included_ranges(), Length (+9 more)
 
 ### Community 22 - "query.c"
-Cohesion: 0.07
-Nodes (81): AnalysisSubgraphNode, CaptureQuantifiers, PatternEntry, QueryStep, Stream, SymbolTable, TSQuantifier, TSQueryError (+73 more)
+Cohesion: 0.05
+Nodes (99): AnalysisState, AnalysisStateEntry, AnalysisStateSet, AnalysisSubgraphArray, AnalysisSubgraphNode, CaptureQuantifiers, PatternEntry, QueryAnalysis (+91 more)
 
 ### Community 23 - "Changelog"
 Cohesion: 0.08
@@ -267,10 +265,6 @@ Nodes (21): Agent Catalog, Analysis Skills, Cancellation, Commit Protocol, Compl
 Cohesion: 0.33
 Nodes (5): Build and run, Language server (OLS) and formatting, Layout, Odin toolchain (pinned), Tree-sitter grammars
 
-### Community 26 - "ts_parser__reuse_node"
-Cohesion: 0.27
-Nodes (16): TableEntry, TSStateId, ts_parser__can_reuse_first_leaf(), ts_parser__get_cached_token(), ts_parser__reuse_node(), ReusableNode, Subtree, reusable_node_advance() (+8 more)
-
 ### Community 27 - "search/index.ts"
 Cohesion: 0.20
 Nodes (12): SearchOptions, Bm25Scorer, logTf(), TfIdfScorer, weightedTermFrequency(), DocumentStats, FieldTermFrequencies, FieldWeights (+4 more)
@@ -281,15 +275,15 @@ Nodes (19): compilerOptions, esModuleInterop, isolatedModules, lib, module, modu
 
 ### Community 29 - "volt_webview_linux.c"
 Cohesion: 0.08
-Nodes (33): gpointer, NSObject, NSString, NSWindow, Page, Volt_Webview, dup_str(), find_page() (+25 more)
+Nodes (34): gpointer, NSObject, NSString, NSWindow, Page, Volt_Webview, dup_str(), ensure_gtk() (+26 more)
 
 ### Community 30 - "HomePage.vue"
 Cohesion: 0.11
 Nodes (13): activeSection, commands, copiedCommand, crateGroups, hubCards, insights, menuOpen, sections (+5 more)
 
-### Community 31 - "TSInputEdit"
-Cohesion: 0.29
-Nodes (7): TSInputEdit, new_end_byte, new_end_point, old_end_byte, old_end_point, start_byte, start_point
+### Community 31 - "reduce_action.h"
+Cohesion: 0.50
+Nodes (3): ReduceAction, ReduceActionSet, ts_reduce_action_set_add()
 
 ### Community 32 - "Copilot instructions for `volt`"
 Cohesion: 0.12
@@ -316,8 +310,8 @@ Cohesion: 0.14
 Nodes (13): SearchResult, activeIndex, index, inputEl, loadError, loading, navigateTo(), onKeydown() (+5 more)
 
 ### Community 38 - "array.h"
-Cohesion: 0.24
-Nodes (7): ReduceAction, ReduceActionSet, _array__assign(), _array__grow(), _array__reserve(), _array__splice(), ts_reduce_action_set_add()
+Cohesion: 0.36
+Nodes (4): _array__assign(), _array__grow(), _array__reserve(), _array__splice()
 
 ### Community 39 - "HelpSearchPage.vue"
 Cohesion: 0.14
@@ -387,9 +381,9 @@ Nodes (8): Commands, Keybindings, Mouse, Notes, Pane Plugin, Related pages, Scro
 Cohesion: 0.25
 Nodes (7): ABI version mismatch, Build fails, Config / theme edits do nothing, Plugin file exists but nothing happens, Related pages, Troubleshooting User Packages, Windows: cannot overwrite user.dll
 
-### Community 57 - "ts_tree_cursor_current_status"
-Cohesion: 0.40
-Nodes (5): TSFieldMapEntry, ts_language_field_map(), TSFieldId, TSSymbol, ts_tree_cursor_current_status()
+### Community 57 - "tree_cursor.c"
+Cohesion: 0.12
+Nodes (41): CursorChildIterator, TreeCursorEntry, TreeCursorStep, TSTreeCursor, context, id, tree, ts_subtree_visible_child_count() (+33 more)
 
 ### Community 58 - "Agent skills"
 Cohesion: 0.22
@@ -467,17 +461,9 @@ Nodes (7): Further Notes, Implementation Decisions, Out of Scope, Problem Statem
 Cohesion: 0.33
 Nodes (5): Cursor / ACP detail, Intentional omissions, Open work (post-cutover), Self-contained plugins (SDK ABI 4), Still open
 
-### Community 77 - "TSLanguageMetadata"
-Cohesion: 0.40
-Nodes (5): TSLanguageMetadata, major_version, minor_version, patch_version, ts_language_metadata()
-
 ### Community 78 - "build.sh"
 Cohesion: 0.50
 Nodes (8): build_volt_webview(), copy_sdl(), build.sh script, build_all(), build_tree_sitter(), build_user_libraries(), build_volt_exe(), copy_runtime_tree()
-
-### Community 79 - "ts_tree_new"
-Cohesion: 0.50
-Nodes (4): ts_language_current_context_id(), Subtree, ts_tree_copy(), ts_tree_new()
 
 ### Community 80 - "build.ps1"
 Cohesion: 0.57
@@ -570,22 +556,22 @@ Nodes (4): After cutover, Decision record, Odin cutover completed; Rust product 
 ## Knowledge Gaps
 - **590 isolated node(s):** `*.vue`, `__dirname`, `DOCS_ROOT`, `OUTPUT_PATH`, `Frontmatter` (+585 more)
   These have ≤1 connection - possible missing edges or undocumented components.
-- **17 thin communities (<3 nodes) omitted from report** — run `graphify query` to explore isolated nodes.
+- **18 thin communities (<3 nodes) omitted from report** — run `graphify query` to explore isolated nodes.
 
 ## Suggested Questions
 _Questions this graph is uniquely positioned to answer:_
 
-- **Why does `TSLanguage` connect `TSLanguage` to `ts_query__analyze_patterns`, `ts_parser__advance`, `parser.c`, `subtree.h`, `TSNode`, `wasm_store.c`, `ts_parser__recover`, `language.h`, `TSLanguageMetadata`, `api.h`, `subtree.c`, `ts_tree_new`, `ts_language_symbol_metadata`, `query.c`, `ts_tree_cursor_current_status`?**
+- **Why does `TSLanguage` connect `TSLanguage` to `parser.c`, `subtree.h`, `TSNode`, `wasm_store.c`, `ts_parser__recover`, `api.h`, `subtree.c`, `query.c`?**
   _High betweenness centrality (0.017) - this node is a cross-community bridge._
-- **Why does `TSNode` connect `TSNode` to `subtree.h`, `api.h`, `query.c`?**
+- **Why does `TSNode` connect `TSNode` to `ts_query_cursor__advance`, `TSQueryMatch`, `TSPoint`, `api.h`, `TSRange`, `query.c`, `tree_cursor.c`?**
   _High betweenness centrality (0.013) - this node is a cross-community bridge._
-- **Why does `ts_query_cursor__advance()` connect `TSNode` to `TSLanguage`, `subtree.h`, `TSPoint`, `TSRange`, `query.c`, `ts_tree_cursor_current_status`?**
+- **Why does `ts_query_cursor__advance()` connect `ts_query_cursor__advance` to `TSLanguage`, `subtree.h`, `TSNode`, `TSPoint`, `TSRange`, `query.c`, `tree_cursor.c`?**
   _High betweenness centrality (0.007) - this node is a cross-community bridge._
 - **Are the 30 inferred relationships involving `ts_parser__recover()` (e.g. with `ts_language_actions()` and `ts_language_has_actions()`) actually correct?**
   _`ts_parser__recover()` has 30 INFERRED edges - model-reasoned connections that need verification._
 - **What connects `*.vue`, `__dirname`, `DOCS_ROOT` to the rest of the system?**
   _590 weakly-connected nodes found - possible documentation gaps or missing edges._
 - **Should `stack.c` be split into smaller, more focused modules?**
-  _Cohesion score 0.1319073083778966 - nodes in this community are weakly interconnected._
-- **Should `ts_query__analyze_patterns` be split into smaller, more focused modules?**
-  _Cohesion score 0.13675213675213677 - nodes in this community are weakly interconnected._
+  _Cohesion score 0.11380471380471381 - nodes in this community are weakly interconnected._
+- **Should `ts_query_cursor__advance` be split into smaller, more focused modules?**
+  _Cohesion score 0.12435897435897436 - nodes in this community are weakly interconnected._
