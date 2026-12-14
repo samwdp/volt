@@ -4,6 +4,7 @@ import "core:fmt"
 import "libs:buffer"
 import "libs:model"
 import "libs:syntax"
+import "libs:theme"
 import "user:sdk"
 
 // Registers the User Library's languages and themes. The tree-sitter runtime is loaded from
@@ -13,8 +14,8 @@ set_syntax :: proc(e: ^Editor, runtime_path, grammar_dir, query_dir: string, lan
 	syntax.init(&e.syntax, runtime_path, grammar_dir, query_dir, languages, themes)
 }
 
-// Pushes TOML theme token colors into the syntax service (preferred over User Library themes).
-set_syntax_theme_overrides :: proc(e: ^Editor, tokens: map[string]u32) {
+// Pushes TOML theme token colours+styles into the syntax service (preferred over User Library themes).
+set_syntax_theme_overrides :: proc(e: ^Editor, tokens: map[string]theme.Token) {
 	syntax.set_token_overrides(&e.syntax, tokens)
 }
 
@@ -95,7 +96,8 @@ highlight_color_at :: proc(e: ^Editor, b: ^model.Buffer, offset: int) -> (color:
 		return 0, false
 	}
 	token := syntax.token_at(b.highlights[:], offset) or_return
-	return syntax.resolve_token_cached(&e.syntax, token)
+	entry := syntax.resolve_token_cached(&e.syntax, token) or_return
+	return entry.rgba, true
 }
 
 // Color runs covering absolute byte range [start, end) of `b` (draw path).
@@ -114,7 +116,8 @@ highlight_color_runs :: proc(
 
 // Color of `token` in the active theme.
 resolve_theme_token :: proc(e: ^Editor, token: string) -> (color: u32, ok: bool) {
-	return syntax.resolve_token_cached(&e.syntax, token)
+	entry := syntax.resolve_token_cached(&e.syntax, token) or_return
+	return entry.rgba, true
 }
 
 // Key of a Buffer's kept parse: its Workspace and Buffer ids.

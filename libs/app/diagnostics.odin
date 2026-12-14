@@ -133,10 +133,10 @@ is_bracket :: proc(c: u8) -> bool {
 	return false
 }
 
-// Theme colour for bracket nesting `depth` (`rainbow.paren.depth.1` … `.8`, cycling).
+// Theme colour for bracket nesting `depth` (`rainbow.paren.depth.1` … `.9`, cycling).
 @(private)
 rainbow_color :: proc(a: ^App, depth: int, fallback: shell.Color) -> shell.Color {
-	TOKENS := [8]string {
+	TOKENS := [9]string {
 		"rainbow.paren.depth.1",
 		"rainbow.paren.depth.2",
 		"rainbow.paren.depth.3",
@@ -145,8 +145,9 @@ rainbow_color :: proc(a: ^App, depth: int, fallback: shell.Color) -> shell.Color
 		"rainbow.paren.depth.6",
 		"rainbow.paren.depth.7",
 		"rainbow.paren.depth.8",
+		"rainbow.paren.depth.9",
 	}
-	if c, ok := optional_theme_color(a, TOKENS[depth % 8]); ok {
+	if c, ok := optional_theme_color(a, TOKENS[depth % 9]); ok {
 		return c
 	}
 	return fallback
@@ -159,8 +160,17 @@ draw_paren_match :: proc(a: ^App, m: editor.Paren_Match, line: string, line_star
 	if m.state == .None {
 		return
 	}
-	token := "ui.show-paren.match" if m.state == .Match else "ui.show-paren.mismatch"
-	color := theme_color(a, token, shell.Color{0x3a, 0x5a, 0x9a, 0xff})
+	color: shell.Color
+	if m.state == .Match {
+		color = theme_color(a, "ui.show-paren.match", shell.Color{0x3a, 0x5a, 0x9a, 0xff})
+	} else {
+		// No partner: prefer rainbow unmatched/mismatched tokens, then show-paren fallback.
+		color = theme_color_first(
+			a,
+			{"rainbow.paren.unmatched", "rainbow.paren.mismatched", "ui.show-paren.mismatch"},
+			shell.Color{0xe0, 0x6c, 0x75, 0xff},
+		)
+	}
 	piece := line[seg_start:seg_end]
 	offsets := [2]int{m.at, m.partner if m.state == .Match else -1}
 	for offset in offsets {

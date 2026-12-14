@@ -246,6 +246,9 @@ fill_command_picker_rows :: proc(e: ^Editor, workspace: ^model.Workspace, source
 	case .Dap_Install:
 		placeholder = "(no debug adapter has an install recipe)"
 		fill_dap_install_rows(e)
+	case .Dap_Configs:
+		placeholder = "(no debug configurations)"
+		fill_dap_config_rows(e)
 	case .Acp_Clients:
 		placeholder = "(no ACP clients)"
 		fill_acp_client_rows(e)
@@ -322,6 +325,8 @@ select_command_picker_row :: proc(e: ^Editor, source: Picker_Source, row: Picker
 		return true
 	case .Dap_Install:
 		return len(row.path) > 0 && dap_install_adapter(e, row.path)
+	case .Dap_Configs:
+		return select_dap_config_row(e, row)
 	case .Themes:
 		return select_theme_row(e, row)
 	case .Acp_Clients:

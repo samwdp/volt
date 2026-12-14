@@ -1,5 +1,6 @@
 package shell
 
+import "core:fmt"
 import "core:os"
 import "core:path/filepath"
 import "core:strings"
@@ -191,6 +192,69 @@ free_font_roots :: proc(roots: []string, allocator := context.allocator) {
 		delete(root, allocator)
 	}
 	delete(roots, allocator)
+}
+
+// Sibling face path for Bold / Italic / BoldItalic (Rust `styled_font_candidates`).
+// Empty when no candidate exists beside the Regular file.
+styled_font_path :: proc(regular_path: string, style: Text_Style, allocator := context.allocator) -> string {
+	if style == {} || regular_path == "" {
+		return ""
+	}
+	dir := filepath.dir(regular_path)
+	stem := filepath.stem(regular_path)
+	ext := filepath.ext(regular_path)
+	if strings.has_prefix(ext, ".") {
+		ext = ext[1:]
+	}
+	suffix := ""
+	switch {
+	case .Bold in style && .Italic in style:
+		suffix = "BoldItalic"
+	case .Bold in style:
+		suffix = "Bold"
+	case .Italic in style:
+		suffix = "Italic"
+	case:
+		return ""
+	}
+	stems := make([dynamic]string, context.temp_allocator)
+	regular_suffixes := [?]string{"-Regular", " Regular", "_Regular"}
+	matched_regular := false
+	for reg in regular_suffixes {
+		if strings.has_suffix(stem, reg) {
+			base := stem[:len(stem) - len(reg)]
+			append(&stems, fmt.tprintf("%s-%s", base, suffix))
+			append(&stems, fmt.tprintf("%s %s", base, suffix))
+			append(&stems, fmt.tprintf("%s_%s", base, suffix))
+			matched_regular = true
+		}
+	}
+	if .Bold in style && .Italic in style {
+		italic_suffixes := [?]string{"-Italic", " Italic", "_Italic"}
+		for it in italic_suffixes {
+			if strings.has_suffix(stem, it) {
+				base := stem[:len(stem) - len(it)]
+				append(&stems, fmt.tprintf("%s-BoldItalic", base))
+				append(&stems, fmt.tprintf("%s BoldItalic", base))
+				append(&stems, fmt.tprintf("%s_BoldItalic", base))
+			}
+		}
+	}
+	// Stem-Bold next to Stem.ttf when the file has no Regular suffix.
+	if !matched_regular {
+		append(&stems, fmt.tprintf("%s-%s", stem, suffix))
+		append(&stems, fmt.tprintf("%s %s", stem, suffix))
+		append(&stems, fmt.tprintf("%s_%s", stem, suffix))
+	}
+	for cand_stem in stems {
+		name := cand_stem if ext == "" else fmt.tprintf("%s.%s", cand_stem, ext)
+		cand, _ := filepath.join({dir, name}, allocator)
+		if os.exists(cand) {
+			return cand
+		}
+		delete(cand, allocator)
+	}
+	return ""
 }
 
 @(private)

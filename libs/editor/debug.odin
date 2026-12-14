@@ -46,8 +46,21 @@ Debug_State :: struct {
 	watches:       [dynamic]string,
 	watch_values:  [dynamic]string,
 	watch_pending: int,
+	// Draft text for the Expressions input row (owned bytes; no `> ` prefix).
+	expr_draft: [dynamic]u8,
 	// Pending attach process id from `:DebugAttach`.
 	attach_pid: int,
+	// Rows for `Picker_Source.Dap_Configs` (owned configs; cleared when the picker closes/selects).
+	pending_configs: [dynamic]Debug_Configuration,
+	// Debug Layout: three-pane Breakpoints | editor | Locals (Rust install_debug_layout).
+	layout_active:        bool,
+	layout_created:       int, // panes appended for the layout
+	layout_saved_count:   int,
+	layout_saved_active:  int,
+	layout_saved_split:   model.Split_Orientation,
+	layout_saved_buffers: [MAX_PANES]model.Buffer_Id,
+	// Parallel to *locals* lines for Enter / expand (like git status rows).
+	local_rows: [dynamic]Debug_Local_Row,
 }
 
 Debug_Adapter_Launch :: struct {
@@ -199,13 +212,24 @@ debug_start_configuration :: proc(
 	if workspace == nil {
 		return false
 	}
-	if len(configuration.compile_command) > 0 {
-		if !debug_run_compile(e, configuration.compile_command, configuration.cwd) {
+	config := configuration
+	needs_csharp :=
+		debug_is_csharp_source(config.program) ||
+		(debug_adapter_is_dotnet(config.adapter_id) && !debug_is_dotnet_assembly(config.program)) ||
+		(debug_adapter_is_dotnet(adapter) && !debug_is_dotnet_assembly(config.program))
+	if needs_csharp {
+		if !debug_prepare_csharp_launch(e, &config) {
+			return false
+		}
+	}
+	if len(config.compile_command) > 0 {
+		if !debug_run_compile(e, config.compile_command, config.cwd) {
 			return false
 		}
 	}
 	debug_stop(e)
 	resolved: Debug_Adapter_Launch
+	explicit_adapter := len(adapter) > 0 || len(config.adapter_id) > 0
 	if len(adapter) > 0 {
 		resolved = {
 			cmd = adapter,
@@ -217,6 +241,7 @@ debug_start_configuration :: proc(
 			if launch := debug_launch_from_spec(spec); launch.ok {
 				resolved = launch
 			} else {
+				resolved.ok = false
 				resolved.transport = .Tcp if spec.transport == .Tcp else .Stdio
 				resolved.tcp_host = spec.tcp_host if len(spec.tcp_host) > 0 else "127.0.0.1"
 				resolved.tcp_port = spec.tcp_port if spec.tcp_port > 0 else 13000
@@ -229,28 +254,42 @@ debug_start_configuration :: proc(
 				}
 			}
 		}
-	} else if len(configuration.adapter_id) > 0 {
-		resolved = debug_resolve_adapter_id(configuration.adapter_id)
+	} else if len(config.adapter_id) > 0 {
+		resolved = debug_resolve_adapter_id(config.adapter_id)
+	}
+	if !resolved.ok && !explicit_adapter {
+		resolved = debug_adapter(config.program)
 	}
 	if !resolved.ok {
-		resolved = debug_adapter(configuration.program)
-	}
-	if !resolved.ok {
-		log_message(e, "debug: no debug adapter found (install via dap.install-server: debugpy, codelldb, netcoredbg; or put gdb/lldb-dap/sharpdbg on PATH)")
+		wanted := adapter if len(adapter) > 0 else config.adapter_id
+		if len(wanted) > 0 {
+			log_message(
+				e,
+				fmt.tprintf(
+					"debug: adapter %q not found (install via dap.install-server, or put it on PATH)",
+					wanted,
+				),
+			)
+		} else {
+			log_message(e, "debug: no debug adapter found (install via dap.install-server: debugpy, codelldb, netcoredbg; or put gdb/lldb-dap/sharpdbg on PATH)")
+		}
 		return false
 	}
 	tag := process.Workspace_Tag(int(workspace.id))
 	ok: bool
 	session: ^dap_client.Session
-	switch configuration.request {
+	switch config.request {
 	case .Launch:
 		launch := dap_client.Launch {
-			program = configuration.program,
-			args    = configuration.args,
-			cwd     = configuration.cwd,
+			program = config.program,
+			args    = config.args,
+			cwd     = config.cwd,
 		}
-		if strings.has_suffix(configuration.program, ".py") {
+		if strings.has_suffix(config.program, ".py") {
 			launch.extra = `"console":"internalConsole"`
+		}
+		if debug_is_dotnet_assembly(config.program) || debug_adapter_is_dotnet(config.adapter_id) || debug_adapter_is_dotnet(adapter) {
+			launch.type = "coreclr"
 		}
 		if resolved.transport == .Tcp {
 			session, ok = dap_client.start_tcp(
@@ -267,7 +306,7 @@ debug_start_configuration :: proc(
 			session, ok = dap_client.start(&e.processes, resolved.cmd, resolved.args, launch, tag, e.model.allocator)
 		}
 	case .Attach:
-		pid := configuration.process_id
+		pid := config.process_id
 		if pid == 0 {
 			pid = e.debug.attach_pid
 		}
@@ -275,7 +314,7 @@ debug_start_configuration :: proc(
 			log_message(e, "debug: attach needs a process id (:DebugAttach <pid>)")
 			return false
 		}
-		attach := dap_client.Attach{process_id = pid, cwd = configuration.cwd}
+		attach := dap_client.Attach{process_id = pid, cwd = config.cwd}
 		if resolved.transport == .Tcp {
 			session, ok = dap_client.start_attach_tcp(
 				&e.processes,
@@ -308,23 +347,24 @@ debug_start_configuration :: proc(
 	debug_sync_all(e)
 	command_line := command_line_override
 	if len(command_line) == 0 {
-		command_line = debug_command_line_from_config(configuration, context.temp_allocator)
+		command_line = debug_command_line_from_config(config, context.temp_allocator)
 	}
-	remembered_adapter := adapter if len(adapter) > 0 else configuration.adapter_id
+	remembered_adapter := adapter if len(adapter) > 0 else config.adapter_id
 	debug_remember_launch(e, remembered_adapter, resolved.args, command_line)
 	debug_history_record(
 		e,
-		configuration.adapter_id if len(configuration.adapter_id) > 0 else filepath.base(resolved.cmd),
+		config.adapter_id if len(config.adapter_id) > 0 else filepath.base(resolved.cmd),
 		resolved.args,
-		configuration,
+		config,
 	)
 	notify_simple(
 		e,
 		"debug",
 		.Info,
-		fmt.tprintf("Debugging %s", filepath.base(configuration.program if len(configuration.program) > 0 else "attach")),
+		fmt.tprintf("Debugging %s", filepath.base(config.program if len(config.program) > 0 else "attach")),
 		resolved.cmd,
 	)
+	_ = debug_install_layout(e)
 	debug_refresh_surfaces(e)
 	return true
 }
@@ -402,11 +442,13 @@ debug_forget_launch :: proc(e: ^Editor) {
 // Ctrl+F5: ends the session (and the program).
 debug_stop :: proc(e: ^Editor) {
 	if e.debug.session == nil {
+		debug_teardown_layout(e)
 		return
 	}
 	dap_client.destroy(e.debug.session)
 	e.debug.session = nil
 	debug_clear_stopped(e)
+	debug_teardown_layout(e)
 	debug_refresh_surfaces(e)
 }
 
@@ -503,14 +545,62 @@ debug_start_recent :: proc(e: ^Editor) -> bool {
 		log_message(e, "debug: no recent sessions")
 		return false
 	}
-	// Picker_Source.Dap_Configs is not wired yet.
-	log_message(e, "debug: recent session picker not wired")
-	return false
+	debug_clear_pending_configs(e)
+	for record in e.debug.history {
+		append(&e.debug.pending_configs, debug_config_clone(record.configuration, e.model.allocator))
+	}
+	if len(e.debug.pending_configs) == 1 {
+		config := debug_config_clone(e.debug.pending_configs[0], context.temp_allocator)
+		debug_clear_pending_configs(e)
+		return debug_start_configuration(e, config)
+	}
+	return open_picker(e, .Dap_Configs)
 }
 
 debug_start_picker :: proc(e: ^Editor) -> bool {
-	log_message(e, "debug: config picker not wired")
-	return false
+	debug_clear_pending_configs(e)
+	candidates := debug_collect_candidates(e, context.temp_allocator)
+	for c in candidates {
+		append(&e.debug.pending_configs, debug_config_clone(c.configuration, e.model.allocator))
+	}
+	if len(e.debug.pending_configs) == 0 {
+		clear(&e.vim.search_input)
+		append(&e.vim.search_input, ..transmute([]u8)string("debug "))
+		e.vim.pending_kind = .Ex_Command
+		log_message(e, "debug: no configs — enter :debug <program> [args…]")
+		return true
+	}
+	if len(e.debug.pending_configs) == 1 {
+		config := debug_config_clone(e.debug.pending_configs[0], context.temp_allocator)
+		debug_clear_pending_configs(e)
+		return debug_start_configuration(e, config)
+	}
+	return open_picker(e, .Dap_Configs)
+}
+
+@(private)
+debug_clear_pending_configs :: proc(e: ^Editor) {
+	for c in e.debug.pending_configs {
+		debug_config_free(c, e.model.allocator)
+	}
+	clear(&e.debug.pending_configs)
+}
+
+fill_dap_config_rows :: proc(e: ^Editor) {
+	for config, i in e.debug.pending_configs {
+		label := picker_own_printf(e, "%s  %s", config.name, config.program)
+		append(&e.picker.items, Picker_Row{label = label, index = i, line = 0})
+	}
+}
+
+select_dap_config_row :: proc(e: ^Editor, row: Picker_Row) -> bool {
+	if row.index < 0 || row.index >= len(e.debug.pending_configs) {
+		debug_clear_pending_configs(e)
+		return false
+	}
+	config := debug_config_clone(e.debug.pending_configs[row.index], context.temp_allocator)
+	debug_clear_pending_configs(e)
+	return debug_start_configuration(e, config)
 }
 
 // Starts with a catalog adapter id. Uses the focused file when present; otherwise opens `:debug `.
@@ -617,11 +707,21 @@ debug_expressions_remove :: proc(e: ^Editor) {
 		log_message(e, "debug: no watches")
 		return
 	}
-	last := pop(&e.debug.watches)
-	delete(last, e.model.allocator)
-	if len(e.debug.watch_values) > 0 {
-		value := pop(&e.debug.watch_values)
-		delete(value, e.model.allocator)
+	idx := len(e.debug.watches) - 1
+	if b := model.focused_buffer(&e.model); b != nil && (b.kind == .Dap_Locals || b.name == DEBUG_LOCALS_BUFFER) {
+		line, _ := buffer.line_col(&b.text, b.text.cursor)
+		if line >= 0 && line < len(e.debug.local_rows) {
+			row := e.debug.local_rows[line]
+			if row.kind == .Watch && row.var_index >= 0 && row.var_index < len(e.debug.watches) {
+				idx = row.var_index
+			}
+		}
+	}
+	delete(e.debug.watches[idx], e.model.allocator)
+	ordered_remove(&e.debug.watches, idx)
+	if idx < len(e.debug.watch_values) {
+		delete(e.debug.watch_values[idx], e.model.allocator)
+		ordered_remove(&e.debug.watch_values, idx)
 	}
 	debug_refresh_surfaces(e)
 }
@@ -692,12 +792,18 @@ debug_toggle_variable :: proc(e: ^Editor) {
 		return
 	}
 	b := model.focused_buffer(&e.model)
-	if b == nil || (b.name != DEBUG_LOCALS_BUFFER && b.name != DEBUG_BUFFER) {
+	if b == nil {
+		return
+	}
+	if b.kind == .Dap_Locals || b.name == DEBUG_LOCALS_BUFFER {
+		dap_locals_activate_row(e, b)
+		return
+	}
+	if b.name != DEBUG_BUFFER {
 		log_message(e, "debug: put the cursor on a locals row")
 		return
 	}
 	line, _ := buffer.line_col(&b.text, b.text.cursor)
-	// Count Locals rows only (skip headers). Match by walking visible variable lines.
 	idx := -1
 	seen := -1
 	start_looking := false
@@ -714,7 +820,7 @@ debug_toggle_variable :: proc(e: ^Editor) {
 		if !start_looking {
 			continue
 		}
-		if trimmed == "Watches" || trimmed == "Stack" || trimmed == "Threads" || trimmed == "Output" {
+		if trimmed == "Expressions" || trimmed == "Watches" || trimmed == "Stack" || trimmed == "Threads" || trimmed == "Output" {
 			break
 		}
 		if len(trimmed) == 0 {
@@ -827,16 +933,27 @@ debug_poll :: proc(e: ^Editor) {
 	debug_apply_eval(e)
 	if s.state == .Stopped && s.stop_seq != e.debug.seen_stop {
 		e.debug.seen_stop = s.stop_seq
+		location_changed := false
 		if len(s.frames) > 0 {
 			frame := s.frames[s.frame_index]
 			if len(frame.path) > 0 {
-				debug_clear_stopped(e)
-				e.debug.stopped_path = model.normalize_path(frame.path, e.model.allocator)
-				e.debug.stopped_line = max(frame.line - 1, 0)
-				open_location(e, frame.path, frame.line - 1, max(frame.col - 1, 0))
+				path := model.normalize_path(frame.path, e.model.allocator)
+				line := max(frame.line - 1, 0)
+				if path != e.debug.stopped_path || line != e.debug.stopped_line {
+					debug_clear_stopped(e)
+					e.debug.stopped_path = path
+					e.debug.stopped_line = line
+					location_changed = true
+					debug_focus_editor_pane(e)
+					open_location(e, frame.path, line, max(frame.col - 1, 0))
+				} else {
+					delete(path, e.model.allocator)
+				}
 			}
 		}
-		debug_reevaluate_watches(e)
+		if location_changed {
+			debug_reevaluate_watches(e)
+		}
 		debug_refresh_surfaces(e)
 	}
 	if s.state == .Ended {
@@ -850,6 +967,10 @@ debug_poll :: proc(e: ^Editor) {
 @(private)
 debug_destroy :: proc(e: ^Editor) {
 	debug_stop(e)
+	debug_clear_pending_configs(e)
+	delete(e.debug.pending_configs)
+	delete(e.debug.local_rows)
+	delete(e.debug.expr_draft)
 	for path, list in e.debug.breakpoints {
 		delete(path, e.model.allocator)
 		for bp in list {

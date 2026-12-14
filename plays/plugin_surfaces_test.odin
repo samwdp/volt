@@ -172,6 +172,37 @@ play_rainbow_parens_toggle_and_depth :: proc(t: ^testing.T) {
 	play.assert_rainbow_depth(t, &p, 8, 0)
 }
 
+// Regression: Odin rune literals like kc(']') must not feed brackets into the rainbow stack
+// (syntax.character spans; used to be skipped only while character mapped to syntax.string).
+@(test)
+play_rainbow_parens_skips_odin_rune_literal_brackets :: proc(t: ^testing.T) {
+	src := "package x\nks := [?]int{\nkc(']'),\nkc('['),\n}\n"
+	path, fixture_ok := play.write_fixture("rainbow_rune_brackets.odin", src)
+	testing.expect(t, fixture_ok, "fixture should be written")
+	defer delete(path)
+
+	p, ok := play.open()
+	testing.expect(t, ok, "Play should open through the User Library")
+	defer play.close(&p)
+
+	testing.expect(t, play.open_file(&p, path), "Play should open the odin fixture")
+	play.assert_language(t, &p, "odin")
+	play.assert_highlight_active(t, &p)
+	play.assert_rainbow_parens(t, &p, true)
+
+	open_brace := strings.index(src, "{")
+	close_brace := strings.last_index(src, "}")
+	testing.expect(t, open_brace >= 0 && close_brace > open_brace, "fixture braces")
+	play.assert_rainbow_depth(t, &p, open_brace, 0)
+	play.assert_rainbow_depth(t, &p, close_brace, 0)
+	// Brackets inside '…' must not register as delimiter sites.
+	inner_close := strings.index(src, "']'")
+	inner_open := strings.index(src, "'['")
+	testing.expect(t, inner_close >= 0 && inner_open >= 0, "fixture rune literals")
+	play.assert_no_rainbow_depth(t, &p, inner_close + 1) // the ] byte
+	play.assert_no_rainbow_depth(t, &p, inner_open + 1) // the [ byte
+}
+
 @(test)
 play_show_paren_matches_delimiters_and_toggles :: proc(t: ^testing.T) {
 	p, ok := play.open()

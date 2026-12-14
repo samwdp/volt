@@ -69,6 +69,8 @@ Picker_Source :: enum {
 	// Catalog Debug Adapters that have an install recipe; selecting a row installs (or updates)
 	// that adapter.
 	Dap_Install,
+	// Debug launch configs (project / recent / inferred); selecting starts that session.
+	Dap_Configs,
 	// Every active key binding (chord, command, mode); selecting a row runs the command.
 	Keybindings,
 	// Git branches, commits or remotes; selecting a row applies `Editor.git.ref_action`.
@@ -247,6 +249,8 @@ open_picker :: proc(e: ^Editor, source: Picker_Source) -> bool {
 		title = "install language server"
 	case .Dap_Install:
 		title = "install debug adapter"
+	case .Dap_Configs:
+		title = "debug configurations"
 	case .Buffer_Search:
 		title = "Search /" if e.buffer_search.forward else "Search ?"
 	case .Keybindings:
@@ -453,7 +457,7 @@ select_picker_row :: proc(e: ^Editor) -> bool {
 		return len(row.path) > 0 && open_project_workspace(e, row.path)
 	case .Marks, .Projects, .Search, .Close_Buffers, .Delete_Workspaces, .Diagnostics, .Quickfix,
 	     .Icon_Fonts, .Themes, .Acp_Clients, .Acp_Sessions, .Acp_Permission, .Acp_Modes, .Acp_Models, .Acp_Slash,
-	     .Acp_File, .Lsp_Code_Actions, .Lsp_Symbols, .Bookmarks, .Dap_Install, .Rex_Blocks:
+	     .Acp_File, .Lsp_Code_Actions, .Lsp_Symbols, .Bookmarks, .Dap_Install, .Dap_Configs, .Rex_Blocks:
 		return select_command_picker_row(e, source, row)
 	case .Grammars:
 		return len(row.path) > 0 && grammar_install(e, row.path)
@@ -535,6 +539,18 @@ refilter_picker :: proc(e: ^Editor) {
 		e.search_refilling = true
 		picker_refill(e)
 		e.search_refilling = false
+		return
+	}
+	// Acp_Slash / Acp_File: items are already filtered from the ACP input; picker.query is only
+	// mirrored so the `>` line can show the typed fragment (refiltering would drop placeholders).
+	if e.picker.source == .Acp_Slash || e.picker.source == .Acp_File {
+		clear(&e.picker.rows)
+		append(&e.picker.rows, ..e.picker.items[:])
+		e.picker.selected = first_selectable_picker_row(e)
+		e.picker.scroll = 0
+		refresh_picker_buffer(e)
+		sync_picker_cursor(e)
+		refresh_picker_preview(e)
 		return
 	}
 	clear(&e.picker.rows)
@@ -787,6 +803,8 @@ buffer_kind_picker_label :: proc(kind: model.Buffer_Kind) -> string {
 		return "directory"
 	case .Git_Status:
 		return "git"
+	case .Dap_Breakpoints, .Dap_Locals:
+		return "debug"
 	case .Help:
 		return "help"
 	case:

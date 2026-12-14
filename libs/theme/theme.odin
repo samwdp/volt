@@ -11,10 +11,24 @@ import "libs:toml"
 
 DEFAULT_THEME_ID :: "gruvbox-dark"
 
+// Font style bits from theme token suffixes (`color;bold;italic`).
+Style_Flag :: enum u8 {
+	Bold,
+	Italic,
+}
+
+Style :: distinct bit_set[Style_Flag; u8]
+
+// Colour plus optional bold/italic from a `[tokens]` value.
+Token :: struct {
+	rgba:  u32, // 0xRRGGBBAA
+	style: Style,
+}
+
 Theme :: struct {
 	id:      string,
 	name:    string,
-	tokens:  map[string]u32, // token -> 0xRRGGBBAA
+	tokens:  map[string]Token,
 	// Why the file could not be used, or which entries were skipped (owned; empty when fine).
 	problem: string,
 }
@@ -38,7 +52,7 @@ load :: proc(id := DEFAULT_THEME_ID, allocator := context.allocator) -> Theme {
 	t: Theme
 	t.id = strings.clone(theme_id, allocator)
 	t.name = strings.clone(theme_id, allocator)
-	t.tokens = make(map[string]u32, allocator)
+	t.tokens = make(map[string]Token, allocator)
 	if len(path) == 0 || !os.exists(path) {
 		return t
 	}
@@ -58,16 +72,34 @@ list_ids :: proc(allocator := context.allocator) -> []string {
 }
 
 color :: proc(t: ^Theme, token: string) -> (shell.Color, bool) {
-	rgba, ok := t.tokens[token]
+	entry, ok := t.tokens[token]
 	if !ok {
 		return {}, false
 	}
-	return shell.color_from_rgba(rgba), true
+	return shell.color_from_rgba(entry.rgba), true
+}
+
+token_style :: proc(t: ^Theme, token: string) -> (Token, bool) {
+	entry, ok := t.tokens[token]
+	return entry, ok
+}
+
+// Maps theme Style to shell Text_Style for paint.
+to_text_style :: proc(style: Style) -> shell.Text_Style {
+	out: shell.Text_Style
+	if .Bold in style {
+		out += {.Bold}
+	}
+	if .Italic in style {
+		out += {.Italic}
+	}
+	return out
 }
 
 // `id`/`name`, a `[pallet]` (or `[palette]`) of named colours, and `[tokens]` whose values are
-// `#rrggbb[aa]` or `pallet.<name>` (a `;style` suffix is ignored). A syntax error leaves no tokens;
-// a bad colour or unknown palette name skips that token. Both are reported in `problem`.
+// `#rrggbb[aa]` or `pallet.<name>`, with optional `;bold` / `;italic` suffixes (chainable).
+// A syntax error leaves no tokens; a bad colour, unknown palette name, or unsupported style
+// skips that token. Both are reported in `problem`.
 @(private)
 parse_theme_toml :: proc(text: string, t: ^Theme, allocator := context.allocator) {
 	root, parse_err := toml.parse(text, context.temp_allocator)
@@ -103,12 +135,13 @@ parse_theme_toml :: proc(text: string, t: ^Theme, allocator := context.allocator
 	if tokens, ok := root.values["tokens"].(^toml.Table); ok {
 		for key, i in tokens.keys {
 			value, is_string := tokens.values[key].(string)
-			rgba, resolved := resolve_token_value(value, palette)
+			entry, resolved, style_err := resolve_token_value(value, palette)
 			if !is_string || !resolved {
-				append(&problems, fmt.tprintf("line %d: token %q: %q is not a colour or known pallet name", tokens.key_lines[i], key, value))
+				msg := style_err if len(style_err) > 0 else fmt.tprintf("%q is not a colour or known pallet name", value)
+				append(&problems, fmt.tprintf("line %d: token %q: %s", tokens.key_lines[i], key, msg))
 				continue
 			}
-			t.tokens[strings.clone(key, allocator)] = rgba
+			t.tokens[strings.clone(key, allocator)] = entry
 		}
 	}
 	if len(problems) > 0 {
@@ -117,22 +150,39 @@ parse_theme_toml :: proc(text: string, t: ^Theme, allocator := context.allocator
 }
 
 @(private)
-resolve_token_value :: proc(value: string, palette: map[string]u32) -> (u32, bool) {
-	// "pallet.foreground;bold" → take colour part only.
-	base := value
-	if semi := strings.index_byte(base, ';'); semi >= 0 {
-		base = base[:semi]
+resolve_token_value :: proc(value: string, palette: map[string]u32) -> (Token, bool, string) {
+	parts := strings.split(value, ";", context.temp_allocator)
+	if len(parts) == 0 {
+		return {}, false, ""
 	}
-	base = strings.trim_space(base)
+	base := strings.trim_space(parts[0])
+	rgba: u32
+	ok: bool
 	if strings.has_prefix(base, "pallet.") || strings.has_prefix(base, "palette.") {
 		name := base[strings.index_byte(base, '.') + 1:]
-		rgba, ok := palette[name]
-		return rgba, ok
+		rgba, ok = palette[name]
+	} else if strings.has_prefix(base, "#") {
+		rgba, ok = parse_hex_color(base)
 	}
-	if strings.has_prefix(base, "#") {
-		return parse_hex_color(base)
+	if !ok {
+		return {}, false, ""
 	}
-	return 0, false
+	style: Style
+	for part in parts[1:] {
+		mod := strings.trim_space(part)
+		if mod == "" {
+			continue
+		}
+		switch mod {
+		case "bold":
+			style += {.Bold}
+		case "italic":
+			style += {.Italic}
+		case:
+			return {}, false, fmt.tprintf("style `%s` is not supported; expected `bold` or `italic`", mod)
+		}
+	}
+	return Token{rgba = rgba, style = style}, true, ""
 }
 
 @(private)

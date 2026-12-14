@@ -918,8 +918,11 @@ draw_focused_buffer_unwrapped :: proc(a: ^App, focused: ^model.Buffer) {
 		if !ok {
 			break
 		}
-		if has_cursor && row == cursor_line {
+		if draw_debug_stopped_band(a, focused, row, y, width) {
+		} else if has_cursor && row == cursor_line {
 			ui.row_band(&a.ui, 0, y, width, a.ui.style.current_line)
+		}
+		if has_cursor && row == cursor_line {
 			caret_y = y
 		}
 		if show_gutter {
@@ -1117,8 +1120,11 @@ draw_focused_buffer_wrapped :: proc(a: ^App, focused: ^model.Buffer) {
 			break
 		}
 		if image, img_ok := editor.markdown_pretty_line_image(pretty, row); img_ok {
-			if has_cursor && row == cursor_line {
+			if draw_debug_stopped_band(a, focused, row, y, width) {
+			} else if has_cursor && row == cursor_line {
 				ui.row_band(&a.ui, 0, y, width, a.ui.style.current_line)
+			}
+			if has_cursor && row == cursor_line {
 				cursor_visual = visual_row
 				cursor_display_col = 0
 				cursor_caret_ch = " "
@@ -1155,7 +1161,8 @@ draw_focused_buffer_wrapped :: proc(a: ^App, focused: ^model.Buffer) {
 			if y + line_step(a) > limit_y {
 				break
 			}
-			if has_cursor && row == cursor_line {
+			if draw_debug_stopped_band(a, focused, row, y, width) {
+			} else if has_cursor && row == cursor_line {
 				ui.row_band(&a.ui, 0, y, width, a.ui.style.current_line)
 			}
 			if show_gutter && seg_i == 0 {
@@ -1467,8 +1474,12 @@ draw_picker :: proc(a: ^App, focused: ^model.Buffer) {
 		title = workspace.popup.title
 	}
 	ui.text(c, panel_x + MARGIN, panel_y + MARGIN, title, fg)
+	query_y := panel_y + MARGIN + c.style.line_h
+	query_bg := theme_color_first(a, {"ui.input.background", "ui.picker.background"}, p.background)
+	query_fg := theme_color_first(a, {"ui.input.foreground", "ui.picker.foreground"}, fg)
+	ui.fill(c, {panel_x + MARGIN, query_y, panel_w - 2 * MARGIN, c.style.line_h}, query_bg)
 	query_line := strings.concatenate({"> ", editor.picker_query(&a.editor)}, context.temp_allocator)
-	ui.text(c, panel_x + MARGIN, panel_y + MARGIN + c.style.line_h, query_line, fg)
+	ui.text(c, panel_x + MARGIN, query_y, query_line, query_fg)
 
 	editor.refresh_picker_preview(&a.editor)
 
@@ -1721,6 +1732,23 @@ gutter_number :: proc(row, cursor_line: int, has_cursor, relative: bool) -> int 
 	return row + 1
 }
 
+// Full-width wash for the DAP stopped line (`ui.debug.stopped`). True when this row is the stop.
+@(private)
+draw_debug_stopped_band :: proc(a: ^App, b: ^model.Buffer, row: int, y, width: f32) -> bool {
+	_, stopped := editor.debug_line_marks(&a.editor, b, row)
+	if !stopped {
+		return false
+	}
+	ui.row_band(
+		&a.ui,
+		0,
+		y,
+		width,
+		theme_color(a, "ui.debug.stopped", shell.Color{0x5a, 0x4a, 0x10, 0xff}),
+	)
+	return true
+}
+
 // Draws the line number and git fringe bar for buffer line `row` at screen `y`.
 @(private)
 draw_gutter_row :: proc(
@@ -1735,16 +1763,11 @@ draw_gutter_row :: proc(
 	if gutter_bg, ok := optional_theme_color(a, "ui.gutter"); ok {
 		shell.fill_rect(&a.shell, 0, y - 1, g.text_x, step + 2, gutter_bg)
 	}
-	// Debugging: the line the program is stopped on, and breakpoints.
-	if breakpoint, stopped := editor.debug_line_marks(&a.editor, b, row); breakpoint || stopped {
-		if stopped {
-			shell.fill_rect(&a.shell, 0, y - 1, g.text_x, step + 2, theme_color(a, "ui.debug.stopped", shell.Color{0x5a, 0x4a, 0x10, 0xff}))
-		}
-		if breakpoint {
-			dot := step * 0.5
-			color := theme_color_first(a, {"ui.debug.breakpoint", "ui.diagnostic.error"}, shell.Color{0xe0, 0x6c, 0x75, 0xff})
-			shell.fill_rounded_rect(&a.shell, 2, y + (step - dot) / 2, dot, dot, int(dot / 2), color)
-		}
+	// Debugging: breakpoint dots live in the gutter; the stopped-line wash is full-width (draw_debug_stopped_band).
+	if breakpoint, _ := editor.debug_line_marks(&a.editor, b, row); breakpoint {
+		dot := step * 0.5
+		color := theme_color_first(a, {"ui.debug.breakpoint", "ui.diagnostic.error"}, shell.Color{0xe0, 0x6c, 0x75, 0xff})
+		shell.fill_rounded_rect(&a.shell, 2, y + (step - dot) / 2, dot, dot, int(dot / 2), color)
 	}
 	active := has_cursor && row == cursor_line
 	number_color: shell.Color
@@ -1753,6 +1776,15 @@ draw_gutter_row :: proc(
 			a,
 			{"ui.line-number.active", "ui.line-number.current"},
 			theme_color(a, "ui.foreground", shell.DEFAULT_FOREGROUND),
+		)
+	} else if !a.drawing_focused_pane {
+		number_color = theme_color_first(
+			a,
+			{"ui.statusline.inactive.foreground", "ui.line-number", "ui.gutter.foreground"},
+			dim_color(
+				theme_color(a, "ui.foreground", shell.DEFAULT_FOREGROUND),
+				theme_color(a, "ui.background", shell.DEFAULT_BACKGROUND),
+			),
 		)
 	} else {
 		number_color = theme_color_first(
@@ -1900,14 +1932,15 @@ draw_line_expanded :: proc(
 	display_col := 0
 	run_x := text_x
 	run_color := fallback
+	run_style: theme.Style
 	run_started := false
 	i := 0
 
-	flush_run :: proc(a: ^App, b: ^strings.Builder, run_x, y: f32, color: shell.Color) {
+	flush_run :: proc(a: ^App, b: ^strings.Builder, run_x, y: f32, color: shell.Color, style: theme.Style) {
 		if strings.builder_len(b^) == 0 {
 			return
 		}
-		shell.draw_text(&a.shell, run_x, y, strings.to_string(b^), color)
+		shell.draw_text(&a.shell, run_x, y, strings.to_string(b^), color, theme.to_text_style(style))
 		strings.builder_reset(b)
 	}
 
@@ -1917,6 +1950,7 @@ draw_line_expanded :: proc(
 			size = 1
 		}
 		color := fallback
+		style: theme.Style
 		if len(runs) > 0 {
 			abs := line_start + i
 			for run_i + 1 < len(runs) && abs >= runs[run_i].end {
@@ -1927,6 +1961,7 @@ draw_line_expanded :: proc(
 			   abs >= runs[run_i].start &&
 			   abs < runs[run_i].end {
 				color = shell.color_from_rgba(runs[run_i].rgba)
+				style = runs[run_i].style
 			}
 		}
 		if b != nil && line_start >= 0 && is_bracket(line[i]) && editor.rainbow_parens_enabled(&a.editor) {
@@ -1936,14 +1971,17 @@ draw_line_expanded :: proc(
 		}
 		if !run_started {
 			run_color = color
+			run_style = style
 			run_x = x
 			run_started = true
 		} else if color.r != run_color.r ||
 		   color.g != run_color.g ||
 		   color.b != run_color.b ||
-		   color.a != run_color.a {
-			flush_run(a, &builder, run_x, y, run_color)
+		   color.a != run_color.a ||
+		   run_style != style {
+			flush_run(a, &builder, run_x, y, run_color, run_style)
 			run_color = color
+			run_style = style
 			run_x = x
 		}
 
@@ -1967,7 +2005,7 @@ draw_line_expanded :: proc(
 		display_col += width
 		i += size
 	}
-	flush_run(a, &builder, run_x, y, run_color)
+	flush_run(a, &builder, run_x, y, run_color, run_style)
 }
 
 @(private)
@@ -2169,6 +2207,12 @@ segment_color :: proc(a: ^App, segment: sdk.Statusline_Segment, fg: shell.Color)
 		return diagnostic_color(a, .Error if errors > 0 else .Warning)
 	case .Git_Branch:
 		return theme_color(a, "ui.modeline.git.branch", fg)
+	case .Buffer_Name:
+		focused := editor.focused_buffer(&a.editor)
+		if focused != nil && focused.kind == .Directory {
+			return theme_color(a, "oil.header", fg)
+		}
+		return theme_color_first(a, {"ui.modeline.foreground", "ui.statusline.foreground"}, fg)
 	case .Language:
 		return theme_color(a, "oil.file.code", fg)
 	case .Language_Server:
@@ -2182,21 +2226,41 @@ draw_statusline :: proc(a: ^App) {
 	width, height := shell.output_size(&a.shell)
 	bar_height := line_step(a) + 4
 	y := height - bar_height
+	// Pending cmdline (`:`/`/`/`?`) uses commandline/input tokens; unfocused chrome uses inactive.
+	prompt, prompt_ok := editor.vim_pending_prompt(&a.editor)
+	cmdline := prompt_ok && (
+		strings.has_prefix(prompt, ":") ||
+		strings.has_prefix(prompt, "/") ||
+		strings.has_prefix(prompt, "?")
+	)
+	bar_bg: shell.Color
+	if cmdline {
+		bar_bg = theme_color_first(
+			a,
+			{"ui.commandline.background", "ui.modal.scrim", "ui.statusline.background"},
+			shell.DEFAULT_BACKGROUND,
+		)
+	} else if editor.dock_focused(&a.editor) || editor.popup_focused(&a.editor) {
+		bar_bg = theme_color_first(a, {"ui.statusline.inactive", "ui.statusline.background"}, shell.DEFAULT_BACKGROUND)
+	} else {
+		bar_bg = theme_color(a, "ui.statusline.background", shell.DEFAULT_BACKGROUND)
+	}
 	shell.fill_rect(
 		&a.shell,
 		0,
 		y,
 		width,
 		bar_height,
-		shell.window_surface_color(
-			theme_color(a, "ui.statusline.background", shell.DEFAULT_BACKGROUND),
-			a.settings,
-		),
+		shell.window_surface_color(bar_bg, a.settings),
 	)
 
 	x := MARGIN
 	mode_label := mode_chip_label(a)
 	chip_fg, chip_bg := mode_chip_colors(a)
+	if cmdline {
+		chip_fg = theme_color_first(a, {"ui.input.foreground", "ui.statusline.foreground"}, chip_fg)
+		chip_bg = theme_color_first(a, {"ui.input.background", "ui.commandline.background"}, chip_bg)
+	}
 	chip_pad := f32(6)
 	chip_w := f32(len(mode_label)) * glyph_w(a) + 2 * chip_pad
 	chip_r := min(a.settings.corner_radius, int(bar_height / 2))
@@ -2206,7 +2270,15 @@ draw_statusline :: proc(a: ^App) {
 
 	// The other segments, each in its own colour: left ones after the mode chip, right ones
 	// right-aligned in order.
-	fg := theme_color(a, "ui.statusline.foreground", shell.DEFAULT_FOREGROUND)
+	fg := theme_color_first(
+		a,
+		{"ui.statusline.foreground", "ui.modeline.foreground"},
+		shell.DEFAULT_FOREGROUND,
+	)
+	if editor.dock_focused(&a.editor) || editor.popup_focused(&a.editor) {
+		fg = theme_color_first(a, {"ui.statusline.inactive.foreground", "ui.statusline.muted"}, fg)
+	}
+	muted := theme_color_first(a, {"ui.statusline.muted", "ui.modeline.muted"}, fg)
 	gap := 2 * glyph_w(a)
 	Drawn :: struct {
 		text:  string,
@@ -2218,6 +2290,13 @@ draw_statusline :: proc(a: ^App) {
 		if segment.kind == .Mode {
 			continue
 		}
+		if segment.kind == .Git_Branch {
+			drawn, w := draw_git_branch_segment(a, x, y + 2, fg)
+			if drawn {
+				x += w + gap
+			}
+			continue
+		}
 		text := segment_text(a, segment)
 		if len(text) == 0 {
 			delete(text)
@@ -2226,6 +2305,13 @@ draw_statusline :: proc(a: ^App) {
 		owned := strings.clone(text, context.temp_allocator)
 		delete(text)
 		color := segment_color(a, segment, fg)
+		if segment.kind == .Cursor_Position || segment.kind == .Text {
+			if c, ok := optional_theme_color(a, fmt.tprintf("ui.statusline.%s", segment.id)); ok {
+				color = c
+			} else {
+				color = muted
+			}
+		}
 		if segment.align == .Left {
 			shell.draw_text(&a.shell, x, y + 2, owned, color)
 			x += text_width(a, owned) + gap
@@ -2242,6 +2328,33 @@ draw_statusline :: proc(a: ^App) {
 		shell.draw_text(&a.shell, right_x, y + 2, part.text, part.color)
 		right_x += text_width(a, part.text) + gap
 	}
+}
+
+// Git branch + ahead/behind counts: branch uses modeline.git.branch; counts use added/removed.
+@(private)
+draw_git_branch_segment :: proc(a: ^App, x, y: f32, fg: shell.Color) -> (drawn: bool, width: f32) {
+	branch := editor.workspace_branch(&a.editor)
+	if len(branch) == 0 {
+		return false, 0
+	}
+	added, removed := editor.fringe_diff_counts(&a.editor)
+	branch_fg := theme_color(a, "ui.modeline.git.branch", fg)
+	added_fg := theme_color(a, "ui.modeline.git.added", branch_fg)
+	removed_fg := theme_color(a, "ui.modeline.git.removed", branch_fg)
+	parts := [?]struct {
+		text:  string,
+		color: shell.Color,
+	} {
+		{fmt.tprintf("%s %s ", editor.DEV_GIT_BRANCH, branch), branch_fg},
+		{fmt.tprintf("%s %d ", editor.COD_ARROW_UP, added), added_fg},
+		{fmt.tprintf("%s %d", editor.COD_ARROW_DOWN, removed), removed_fg},
+	}
+	cx := x
+	for part in parts {
+		shell.draw_text(&a.shell, cx, y, part.text, part.color)
+		cx += text_width(a, part.text)
+	}
+	return true, cx - x
 }
 
 // Width of `text` in cells of the monospace grid.

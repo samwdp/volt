@@ -8,6 +8,7 @@ import "core:path/filepath"
 import "core:slice"
 import "core:strings"
 import "libs:model"
+import "libs:theme"
 import "libs:treesitter"
 import "user:sdk"
 
@@ -28,7 +29,7 @@ Entry :: struct {
 }
 
 // Views User Library memory (languages, themes); destroy before the User Library unloads.
-// `overrides` holds TOML theme token → rgba (preferred over User Library themes).
+// `overrides` holds TOML theme token → colour+style (preferred over User Library themes).
 Service :: struct {
 	runtime:         treesitter.Runtime,
 	runtime_error:   treesitter.Error,
@@ -38,9 +39,9 @@ Service :: struct {
 	entries:         [dynamic]Entry,
 	themes:          []sdk.Theme,
 	active_theme:    int,
-	overrides:       map[string]u32,
-	// Resolved token → rgba; cleared when overrides/theme change.
-	token_color_cache: map[string]u32,
+	overrides:       map[string]theme.Token,
+	// Resolved token → colour+style; cleared when overrides/theme change.
+	token_color_cache: map[string]theme.Token,
 	// Interned `syntax.{capture}` fallbacks (Highlight_Span tokens must outlive the frame).
 	fallback_tokens: map[string]string,
 	// Kept parses per Buffer (see `highlight_document`), keyed by the caller.
@@ -60,6 +61,7 @@ Color_Run :: struct {
 	start: int,
 	end:   int,
 	rgba:  u32,
+	style: theme.Style,
 	ok:    bool,
 }
 
@@ -72,8 +74,8 @@ init :: proc(s: ^Service, runtime_path, grammar_dir, query_dir: string, language
 		query_dir    = strings.clone(query_dir),
 		themes       = themes,
 		runtime_error = .Runtime_Not_Found,
-		overrides    = make(map[string]u32),
-		token_color_cache = make(map[string]u32),
+		overrides    = make(map[string]theme.Token),
+		token_color_cache = make(map[string]theme.Token),
 		fallback_tokens = make(map[string]string),
 		documents    = make(map[u64]Document),
 	}
@@ -113,14 +115,14 @@ destroy :: proc(s: ^Service) {
 	s^ = {}
 }
 
-// Replaces token color overrides (typically TOML `syntax.*` / `ui.*`). Keys are cloned.
-set_token_overrides :: proc(s: ^Service, tokens: map[string]u32) {
+// Replaces token colour+style overrides (typically TOML `syntax.*` / `ui.*`). Keys are cloned.
+set_token_overrides :: proc(s: ^Service, tokens: map[string]theme.Token) {
 	clear_overrides(s)
 	if s.overrides == nil {
-		s.overrides = make(map[string]u32)
+		s.overrides = make(map[string]theme.Token)
 	}
-	for key, rgba in tokens {
-		s.overrides[strings.clone(key)] = rgba
+	for key, entry in tokens {
+		s.overrides[strings.clone(key)] = entry
 	}
 	clear(&s.token_color_cache)
 }
@@ -542,8 +544,9 @@ color_runs_for_range :: proc(
 		token, hit := token_at_overlapping(spans, i, prev, range_end)
 		run := Color_Run{start = prev, end = b}
 		if hit {
-			if rgba, ok := resolve_token_cached(s, token); ok {
-				run.rgba = rgba
+			if entry, ok := resolve_token_cached(s, token); ok {
+				run.rgba = entry.rgba
+				run.style = entry.style
 				run.ok = true
 			}
 		}
@@ -554,8 +557,9 @@ color_runs_for_range :: proc(
 		token, hit := token_at_overlapping(spans, i, prev, range_end)
 		run := Color_Run{start = prev, end = range_end}
 		if hit {
-			if rgba, ok := resolve_token_cached(s, token); ok {
-				run.rgba = rgba
+			if entry, ok := resolve_token_cached(s, token); ok {
+				run.rgba = entry.rgba
+				run.style = entry.style
 				run.ok = true
 			}
 		}
@@ -563,61 +567,61 @@ color_runs_for_range :: proc(
 	}
 }
 
-// Color (0xRRGGBBAA) of `token`. Prefers TOML overrides, then the active User Library theme.
+// Colour+style of `token`. Prefers TOML overrides, then the active User Library theme (plain style).
 // Missing tokens fall back to dotted parents (`syntax.constant.builtin` → `syntax.constant`).
-resolve_token :: proc(s: ^Service, token: string) -> (color: u32, ok: bool) {
-	if rgba, hit := resolve_override(s, token); hit {
-		return rgba, true
+resolve_token :: proc(s: ^Service, token: string) -> (entry: theme.Token, ok: bool) {
+	if resolved, hit := resolve_override(s, token); hit {
+		return resolved, true
 	}
 	if s.active_theme >= len(s.themes) {
-		return 0, false
+		return {}, false
 	}
-	theme := s.themes[s.active_theme]
+	sdk_theme := s.themes[s.active_theme]
 	name := token
 	for {
-		for entry in sdk.theme_tokens(theme) {
-			if string(entry.name) == name {
-				return entry.rgba, true
+		for tok in sdk.theme_tokens(sdk_theme) {
+			if string(tok.name) == name {
+				return theme.Token{rgba = tok.rgba}, true
 			}
 		}
 		dot := strings.last_index_byte(name, '.')
 		if dot < 0 {
-			return 0, false
+			return {}, false
 		}
 		name = name[:dot]
 	}
 }
 
 // Like resolve_token but memoizes hits in `token_color_cache`.
-resolve_token_cached :: proc(s: ^Service, token: string) -> (color: u32, ok: bool) {
+resolve_token_cached :: proc(s: ^Service, token: string) -> (entry: theme.Token, ok: bool) {
 	if s.token_color_cache != nil {
-		if rgba, hit := s.token_color_cache[token]; hit {
-			return rgba, true
+		if cached, hit := s.token_color_cache[token]; hit {
+			return cached, true
 		}
 	}
-	rgba, hit := resolve_token(s, token)
+	resolved, hit := resolve_token(s, token)
 	if hit {
 		if s.token_color_cache == nil {
-			s.token_color_cache = make(map[string]u32)
+			s.token_color_cache = make(map[string]theme.Token)
 		}
-		s.token_color_cache[token] = rgba
+		s.token_color_cache[token] = resolved
 	}
-	return rgba, hit
+	return resolved, hit
 }
 
 @(private)
-resolve_override :: proc(s: ^Service, token: string) -> (color: u32, ok: bool) {
+resolve_override :: proc(s: ^Service, token: string) -> (entry: theme.Token, ok: bool) {
 	if len(s.overrides) == 0 {
-		return 0, false
+		return {}, false
 	}
 	name := token
 	for {
-		if rgba, hit := s.overrides[name]; hit {
-			return rgba, true
+		if resolved, hit := s.overrides[name]; hit {
+			return resolved, true
 		}
 		dot := strings.last_index_byte(name, '.')
 		if dot < 0 {
-			return 0, false
+			return {}, false
 		}
 		name = name[:dot]
 	}

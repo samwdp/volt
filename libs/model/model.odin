@@ -22,6 +22,9 @@ Buffer_Kind :: enum {
 	// An oil listing of the directory at path: one entry per line, directories end in /.
 	Directory,
 	Git_Status,
+	// DAP Debug Layout side panes (Breakpoints / Locals+Expressions).
+	Dap_Breakpoints,
+	Dap_Locals,
 	// A root Agent Client Protocol transcript. ACP Subagents render inside this Buffer.
 	Acp,
 	// The read-only help text shown in the Popup by the help command.

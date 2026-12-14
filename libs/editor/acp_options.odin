@@ -278,6 +278,31 @@ maybe_open_acp_input_completion :: proc(e: ^Editor) -> bool {
 	return false
 }
 
+// Filter fragment shown next to `>` for inline ACP pickers (typed into the ACP input, not picker.query).
+@(private)
+acp_inline_picker_query :: proc(e: ^Editor, source: Picker_Source) -> string {
+	session := acp_picker_target(e)
+	if session == nil {
+		return ""
+	}
+	input := acp_input(e, session)
+	#partial switch source {
+	case .Acp_File:
+		target := model.find_buffer(acp_workspace(e, session.workspace), session.buffer)
+		cursor := len(input)
+		if target != nil {
+			cursor = max(target.text.cursor - session.transcript_len, 0)
+		}
+		_, _, query, ok := acp_file_mention_at_cursor(input, cursor)
+		return query if ok else ""
+	case .Acp_Slash:
+		if prefix, ok := acp_slash_completion_query(input); ok {
+			return prefix
+		}
+	}
+	return ""
+}
+
 @(private)
 acp_open_or_refresh_picker :: proc(e: ^Editor, session: ^Acp_Session, source: Picker_Source) -> bool {
 	e.acp_picker_session = session.client.process_id
@@ -285,7 +310,8 @@ acp_open_or_refresh_picker :: proc(e: ^Editor, session: ^Acp_Session, source: Pi
 		workspace := model.active_workspace(&e.model)
 		clear_picker_rows(e)
 		fill_command_picker_rows(e, workspace, source)
-		refilter_picker(e)
+		// Mirror the @/ fragment into picker.query so the `>` line paints what was typed.
+		set_picker_query(e, acp_inline_picker_query(e, source))
 		return true
 	}
 	if e.picker.open {
@@ -297,6 +323,7 @@ acp_open_or_refresh_picker :: proc(e: ^Editor, session: ^Acp_Session, source: Pi
 		}
 	}
 	open_picker(e, source)
+	set_picker_query(e, acp_inline_picker_query(e, source))
 	return true
 }
 
@@ -329,8 +356,7 @@ acp_complete_slash :: proc(e: ^Editor) {
 	}
 	if _, _, query, ok := acp_file_mention_at_cursor(input, cursor); ok {
 		_ = query
-		e.acp_picker_session = session.client.process_id
-		open_picker(e, .Acp_File)
+		_ = acp_open_or_refresh_picker(e, session, .Acp_File)
 		return
 	}
 	_, prefix, found := acp_slash_token(input)
@@ -345,8 +371,7 @@ acp_complete_slash :: proc(e: ^Editor) {
 	case 1:
 		acp_apply_slash(e, session, matches[0])
 	case:
-		e.acp_picker_session = session.client.process_id
-		open_picker(e, .Acp_Slash)
+		_ = acp_open_or_refresh_picker(e, session, .Acp_Slash)
 	}
 }
 

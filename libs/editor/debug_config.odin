@@ -237,7 +237,7 @@ json_obj_int :: proc(obj: json.Object, key: string) -> int {
 	return 0
 }
 
-// Infers a single launch config from the focused file (Python / native executable heuristic).
+// Infers a single launch config from the focused file (Python / C# / native executable heuristic).
 debug_infer_config :: proc(e: ^Editor, allocator := context.allocator) -> (Debug_Configuration, bool) {
 	workspace := model.active_workspace(&e.model)
 	b := model.focused_buffer(&e.model)
@@ -248,11 +248,20 @@ debug_infer_config :: proc(e: ^Editor, allocator := context.allocator) -> (Debug
 	if len(cwd) == 0 {
 		cwd = filepath.dir(b.path)
 	}
+	adapter_id := ""
+	if debug_is_csharp_source(b.path) || debug_is_dotnet_assembly(b.path) {
+		if launch := debug_resolve_adapter_id("sharpdbg"); launch.ok {
+			adapter_id = "sharpdbg"
+		} else {
+			adapter_id = "netcoredbg"
+		}
+	}
 	return Debug_Configuration {
-			name    = strings.clone(filepath.base(b.path), allocator),
-			request = .Launch,
-			program = strings.clone(b.path, allocator),
-			cwd     = strings.clone(cwd, allocator),
+			name       = strings.clone(filepath.base(b.path), allocator),
+			request    = .Launch,
+			program    = strings.clone(b.path, allocator),
+			cwd        = strings.clone(cwd, allocator),
+			adapter_id = strings.clone(adapter_id, allocator),
 		}, true
 }
 

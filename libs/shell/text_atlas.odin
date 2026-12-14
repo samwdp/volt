@@ -73,13 +73,14 @@ Frame_Stats :: struct {
 }
 
 @(private)
-atlas_key :: proc(line: string, rgba: u32, generation: u32) -> u64 {
+atlas_key :: proc(line: string, rgba: u32, generation: u32, style := Text_Style{}) -> u64 {
 	h: u64 = 0xcbf29ce484222325
 	for b in transmute([]u8)line {
 		h = (h ~ u64(b)) * 0x100000001b3
 	}
 	h = (h ~ u64(rgba)) * 0x100000001b3
 	h = (h ~ u64(generation)) * 0x100000001b3
+	h = (h ~ u64(transmute(u8)style)) * 0x100000001b3
 	return h
 }
 
@@ -187,9 +188,13 @@ atlas_alloc :: proc(s: ^Shell, w, h: i32) -> (page: int, x, y: i32, ok: bool) {
 }
 
 @(private)
-render_run_surface :: proc(s: ^Shell, line: string, color: Color) -> ^sdl.Surface {
+render_run_surface :: proc(s: ^Shell, line: string, color: Color, style := Text_Style{}) -> ^sdl.Surface {
+	font := font_for_style(s, style)
+	if font == nil {
+		return nil
+	}
 	bytes, length := ttf.ExpandString(line)
-	return ttf.RenderText_Blended(s.font, bytes, length, sdl.Color{color.r, color.g, color.b, color.a})
+	return ttf.RenderText_Blended(font, bytes, length, sdl.Color{color.r, color.g, color.b, color.a})
 }
 
 // One-shot path for runs the atlas cannot hold.
@@ -294,22 +299,22 @@ atlas_blit_fit :: proc(s: ^Shell, x, y: f32, entry: Atlas_Entry, color: Color, t
 // Buffer/UI text. Ligatures on → shaped ASCII run (HB liga/calt) fitted to the cell grid;
 // ligatures off → one glyph per cell.
 @(private)
-draw_text_ttf :: proc(s: ^Shell, x, y: f32, line: string, color: Color) {
+draw_text_ttf :: proc(s: ^Shell, x, y: f32, line: string, color: Color, style := Text_Style{}) {
 	if is_blank_run(line) {
 		return
 	}
 	if s.ligatures && is_ascii_run(line) && !run_has_zero_width(line) {
 		cells := rune_cell_count(line)
 		if cells > 0 {
-			atlas_draw_run(s, x, y, line, color, f32(cells) * cell_size(s))
+			atlas_draw_run(s, x, y, line, color, f32(cells) * cell_size(s), style)
 			return
 		}
 	}
-	draw_text_per_cell(s, x, y, line, color)
+	draw_text_per_cell(s, x, y, line, color, style)
 }
 
 @(private)
-draw_text_per_cell :: proc(s: ^Shell, x, y: f32, line: string, color: Color) {
+draw_text_per_cell :: proc(s: ^Shell, x, y: f32, line: string, color: Color, style := Text_Style{}) {
 	cw := cell_size(s)
 	col := 0
 	i := 0
@@ -323,7 +328,7 @@ draw_text_per_cell :: proc(s: ^Shell, x, y: f32, line: string, color: Color) {
 			continue
 		}
 		if r != ' ' && r != '\t' {
-			atlas_draw_glyph(s, x + f32(col) * cw, y, line[i:i + size], color)
+			atlas_draw_glyph(s, x + f32(col) * cw, y, line[i:i + size], color, style)
 		}
 		col += 1
 		i += size
@@ -362,13 +367,13 @@ rune_zero_width_cell :: proc(r: rune) -> bool {
 
 // Shaped multi-char ASCII run (HB liga/calt via RenderText_Blended), fitted to target_w.
 @(private)
-atlas_draw_run :: proc(s: ^Shell, x, y: f32, run: string, color: Color, target_w: f32) {
+atlas_draw_run :: proc(s: ^Shell, x, y: f32, run: string, color: Color, target_w: f32, style := Text_Style{}) {
 	if len(run) == 0 {
 		return
 	}
 	tint := is_ascii_run(run)
 	rgba := u32(0) if tint else pack_rgba(color)
-	key := atlas_key(run, rgba, s.atlas.generation)
+	key := atlas_key(run, rgba, s.atlas.generation, style)
 
 	if entry, found := s.atlas.entries[key]; found {
 		if entry.text == run {
@@ -377,13 +382,13 @@ atlas_draw_run :: proc(s: ^Shell, x, y: f32, run: string, color: Color, target_w
 			return
 		}
 		s.atlas.uncached += 1
-		draw_run_uncached_fit(s, x, y, run, color, target_w)
+		draw_run_uncached_fit(s, x, y, run, color, target_w, style)
 		return
 	}
 
 	s.atlas.misses += 1
 	raster_color := Color{255, 255, 255, 255} if tint else color
-	surface := render_run_surface(s, run, raster_color)
+	surface := render_run_surface(s, run, raster_color, style)
 	if surface == nil {
 		return
 	}
@@ -395,15 +400,15 @@ atlas_draw_run :: proc(s: ^Shell, x, y: f32, run: string, color: Color, target_w
 		return
 	}
 	s.atlas.uncached += 1
-	draw_run_uncached_fit(s, x, y, run, color, target_w)
+	draw_run_uncached_fit(s, x, y, run, color, target_w, style)
 }
 
 @(private)
 // One-shot shaped run (atlas full or wider than ATLAS_MAX_RUN_W). Color is baked into the
 // surface — do not ColorMod again (that double-tints and muddies long ACP/input lines once
 // they cross the atlas width cap; short cached runs stay white+mod and looked fine).
-draw_run_uncached_fit :: proc(s: ^Shell, x, y: f32, run: string, color: Color, target_w: f32) {
-	surface := render_run_surface(s, run, color)
+draw_run_uncached_fit :: proc(s: ^Shell, x, y: f32, run: string, color: Color, target_w: f32, style := Text_Style{}) {
+	surface := render_run_surface(s, run, color, style)
 	if surface == nil {
 		return
 	}
@@ -420,13 +425,13 @@ draw_run_uncached_fit :: proc(s: ^Shell, x, y: f32, run: string, color: Color, t
 
 // Rasterize / cache / blit one codepoint (or short cluster string) at a pixel origin.
 @(private)
-atlas_draw_glyph :: proc(s: ^Shell, x, y: f32, glyph: string, color: Color) {
+atlas_draw_glyph :: proc(s: ^Shell, x, y: f32, glyph: string, color: Color, style := Text_Style{}) {
 	if len(glyph) == 0 {
 		return
 	}
 	tint := is_ascii_run(glyph)
 	rgba := u32(0) if tint else pack_rgba(color)
-	key := atlas_key(glyph, rgba, s.atlas.generation)
+	key := atlas_key(glyph, rgba, s.atlas.generation, style)
 
 	cw := cell_size(s)
 	if entry, found := s.atlas.entries[key]; found {
@@ -436,13 +441,13 @@ atlas_draw_glyph :: proc(s: ^Shell, x, y: f32, glyph: string, color: Color) {
 			return
 		}
 		s.atlas.uncached += 1
-		draw_glyph_uncached(s, x, y, glyph, color, cw)
+		draw_glyph_uncached(s, x, y, glyph, color, cw, style)
 		return
 	}
 
 	s.atlas.misses += 1
 	raster_color := Color{255, 255, 255, 255} if tint else color
-	surface := render_run_surface(s, glyph, raster_color)
+	surface := render_run_surface(s, glyph, raster_color, style)
 	if surface == nil {
 		return
 	}
@@ -474,8 +479,8 @@ atlas_draw_glyph :: proc(s: ^Shell, x, y: f32, glyph: string, color: Color) {
 }
 
 @(private)
-draw_glyph_uncached :: proc(s: ^Shell, x, y: f32, glyph: string, color: Color, max_w: f32 = 0) {
-	surface := render_run_surface(s, glyph, color)
+draw_glyph_uncached :: proc(s: ^Shell, x, y: f32, glyph: string, color: Color, max_w: f32 = 0, style := Text_Style{}) {
+	surface := render_run_surface(s, glyph, color, style)
 	if surface == nil {
 		return
 	}

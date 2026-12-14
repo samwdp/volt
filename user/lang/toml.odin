@@ -10,10 +10,10 @@ toml_extensions := [?]cstring{"toml"}
 
 @(private)
 toml_captures := [?]sdk.Capture_Mapping {
-	{"boolean", "syntax.constant.builtin"},
+	{"boolean", "syntax.boolean"},
 	{"comment", "syntax.comment"},
 	{"number", "syntax.number"},
-	{"number.float", "syntax.number"},
+	{"number.float", "syntax.number.float"},
 	{"operator", "syntax.operator"},
 	{"property", "syntax.property"},
 	{"punctuation.bracket", "syntax.punctuation.bracket"},

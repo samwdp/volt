@@ -5,7 +5,9 @@ import "core:strings"
 import "core:testing"
 import "core:time"
 import "libs:app"
+import "libs:buffer"
 import "libs:editor"
+import "libs:model"
 import "libs:play"
 import "libs:process"
 
@@ -54,10 +56,32 @@ play_debug_session_with_fixture_adapter :: proc(t: ^testing.T) {
 		return stopped
 	}), "stops at the breakpoint")
 	play.assert_cursor(t, &p, 1, 0)
+	testing.expect(t, p.app.editor.debug.layout_active, "Debug Layout installs on start")
+	testing.expect(t, editor.pane_count(&p.app.editor) == 3, "Breakpoints | editor | Locals")
+	ws := editor.active_workspace(&p.app.editor)
+	testing.expect(t, ws != nil && len(ws.panes) == 3, "three layout panes")
+	if ws != nil && len(ws.panes) == 3 {
+		bp_buf := model.find_buffer(ws, ws.panes[0].buffer)
+		ed_buf := model.find_buffer(ws, ws.panes[1].buffer)
+		loc_buf := model.find_buffer(ws, ws.panes[2].buffer)
+		testing.expect(t, bp_buf != nil && bp_buf.kind == .Dap_Breakpoints, "*breakpoints* kind")
+		testing.expect(t, ed_buf != nil && ed_buf.kind == .File, "editor column is source")
+		testing.expect(t, loc_buf != nil && loc_buf.kind == .Dap_Locals, "*locals* kind")
+		testing.expect(t, loc_buf != nil && loc_buf.highlight_active, "*locals* uses theme spans")
+		if loc_buf != nil {
+			loc_text := buffer.contents(&loc_buf.text, context.temp_allocator)
+			testing.expect(t, strings.contains(loc_text, "Locals"), "locals section header")
+			testing.expect(t, strings.contains(loc_text, "Expressions"), "expressions section")
+			testing.expect(t, strings.contains(loc_text, "x:"), "local x shown")
+			testing.expect(t, strings.contains(loc_text, "> "), "expressions input row")
+		}
+	}
 	editor.debug_view(&p.app.editor)
+	testing.expect(t, p.app.editor.debug.layout_active, "layout survives debug.view")
+	testing.expect(t, editor.pane_count(&p.app.editor) == 3, "side panes survive debug.view")
 	play.assert_buffer_contains(t, &p, "Stopped: breakpoint")
 	play.assert_buffer_contains(t, &p, "#0 main  debugged.c:2")
-	play.assert_buffer_contains(t, &p, "x: int = 20")
+	play.assert_buffer_contains(t, &p, "x: 20")
 
 	testing.expect(t, play.open_file(&p, path), "back to the file")
 	play.chord(&p, "f10")

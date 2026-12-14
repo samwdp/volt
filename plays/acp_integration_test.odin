@@ -599,7 +599,18 @@ play_acp_file_mention_opens_on_at :: proc(t: ^testing.T) {
 	play.run_command(&p, "acp.focus-input")
 	play.type_text(&p, "@")
 	play.assert_picker_focus(t, &p, .Acp_File)
+	play.assert_picker_query(t, &p, "")
 	testing.expect(t, play.picker_select_label(&p, "tracked.txt"), "lists tracked.txt")
+	play.type_text(&p, "zzznomatch")
+	play.assert_picker_focus(t, &p, .Acp_File)
+	// Inline @ typing lives in the ACP input; picker.query must still mirror it for the `>` line.
+	play.assert_picker_query(t, &p, "zzznomatch")
+	for _ in 0..<10 {
+		play.chord(&p, "backspace")
+	}
+	play.type_text(&p, "tracked")
+	play.assert_picker_query(t, &p, "tracked")
+	testing.expect(t, play.picker_select_label(&p, "tracked.txt"), "filter still lists tracked.txt")
 	play.chord(&p, "enter")
 	session := editor.acp_focused_session(&p.app.editor)
 	testing.expect_value(t, editor.acp_input(&p.app.editor, session), "@tracked.txt ")

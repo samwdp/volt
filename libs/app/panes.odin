@@ -14,6 +14,8 @@ import "libs:ui"
 DOCK_COLS :: 24
 PANE_GAP :: f32(1)
 GOLDEN_RATIO :: f32(1.61803398875)
+// Debug Layout column weights (Rust DEBUG_LAYOUT_*_WEIGHT): Breakpoints | editor | Locals.
+DEBUG_LAYOUT_WEIGHTS :: [3]f32{1, 3, 2}
 
 @(private)
 Rect :: ui.Rect
@@ -117,6 +119,7 @@ golden_split_size :: proc(total: f32) -> f32 {
 
 // Rectangle of Pane `index` of `count` in `area`. With exactly two panes and golden ratio on,
 // the focused pane takes the larger share of width (vertical split) or height (horizontal).
+// When `weights` has one entry per pane, sizes follow those ratios (Debug Layout uses 1:3:2).
 @(private)
 pane_rect :: proc(
 	area: Rect,
@@ -124,9 +127,13 @@ pane_rect :: proc(
 	split: model.Split_Orientation,
 	active: int = 0,
 	golden: bool = false,
+	weights: []f32 = nil,
 ) -> Rect {
 	if count <= 1 {
 		return area
+	}
+	if len(weights) == count {
+		return pane_rect_weighted(area, index, count, split, weights)
 	}
 	if count == 2 && golden && active >= 0 && active <= 1 {
 		#partial switch split {
@@ -153,6 +160,63 @@ pane_rect :: proc(
 	}
 	w := (area.w - PANE_GAP * (n - 1)) / n
 	return {area.x + f32(index) * (w + PANE_GAP), area.y, w, area.h}
+}
+
+@(private)
+pane_rect_weighted :: proc(
+	area: Rect,
+	index, count: int,
+	split: model.Split_Orientation,
+	weights: []f32,
+) -> Rect {
+	sum: f32 = 0
+	for w in weights {
+		sum += max(w, 0)
+	}
+	if sum <= 0 {
+		sum = f32(count)
+	}
+	#partial switch split {
+	case .Horizontal:
+		free := max(area.h - PANE_GAP * f32(count - 1), 1)
+		y := area.y
+		for i in 0 ..< count {
+			h := math.round(free * max(weights[i], 0) / sum)
+			if i == count - 1 {
+				h = area.y + area.h - y
+			}
+			if i == index {
+				return {area.x, y, area.w, max(h, 1)}
+			}
+			y += h + PANE_GAP
+		}
+	}
+	free := max(area.w - PANE_GAP * f32(count - 1), 1)
+	x := area.x
+	for i in 0 ..< count {
+		w := math.round(free * max(weights[i], 0) / sum)
+		if i == count - 1 {
+			w = area.x + area.w - x
+		}
+		if i == index {
+			return {x, area.y, max(w, 1), area.h}
+		}
+		x += w + PANE_GAP
+	}
+	return area
+}
+
+// Golden off + 1:3:2 weights while Debug Layout owns three panes.
+@(private)
+pane_rect_for_app :: proc(a: ^App, area: Rect, index, count: int, split: model.Split_Orientation, active: int) -> Rect {
+	golden := editor.golden_ratio_panes_enabled(&a.editor)
+	weights: []f32
+	if editor.debug_layout_active(&a.editor) && count == 3 {
+		golden = false
+		w := DEBUG_LAYOUT_WEIGHTS
+		weights = w[:]
+	}
+	return pane_rect(area, index, count, split, active, golden, weights)
 }
 
 // Points drawing at a Pane. The buffer drawing code reserves a statusline row at the bottom of
@@ -216,14 +280,7 @@ focused_pane_rect :: proc(a: ^App) -> Rect {
 	}
 	count := max(editor.pane_count(&a.editor), 1)
 	active := editor.pane_active_index(&a.editor)
-	return pane_rect(
-		panes,
-		active,
-		count,
-		editor.pane_split_orientation(&a.editor),
-		active,
-		editor.golden_ratio_panes_enabled(&a.editor),
-	)
+	return pane_rect_for_app(a, panes, active, count, editor.pane_split_orientation(&a.editor), active)
 }
 
 // Cursor for the buffer being drawn: only the focused Pane shows it.
@@ -266,11 +323,13 @@ draw_workspace :: proc(a: ^App) {
 	}
 	count := len(workspace.panes)
 	active := workspace.active_pane
-	golden := editor.golden_ratio_panes_enabled(&a.editor)
 	separator := theme_color_first(a, {"ui.pane.separator", "ui.border"}, dim_color(
 		theme_color(a, "ui.foreground", shell.DEFAULT_FOREGROUND),
 		theme_color(a, "ui.background", shell.DEFAULT_BACKGROUND),
 	))
+	pane_inactive := theme_color_first(a, {"ui.pane.inactive", "ui.background"}, theme_color(a, "ui.background", shell.DEFAULT_BACKGROUND))
+	pane_border := theme_color_first(a, {"ui.pane.border", "ui.border", "ui.pane.separator"}, separator)
+	pane_active_border := theme_color_first(a, {"ui.pane.active-border", "ui.cursor"}, separator)
 	for i in 0 ..< count {
 		if i == active {
 			continue
@@ -279,7 +338,9 @@ draw_workspace :: proc(a: ^App) {
 		if b == nil {
 			continue
 		}
-		r := pane_rect(panes_area, i, count, workspace.split, active, golden)
+		r := pane_rect_for_app(a, panes_area, i, count, workspace.split, active)
+		shell.fill_rect(&a.shell, r.x, r.y, r.w, r.h, shell.window_surface_color(pane_inactive, a.settings))
+		draw_pane_edge(a, r, pane_border)
 		enter_pane(a, r, pane_bottom)
 		a.drawing_focused_pane = false
 		draw_pane_buffer(a, b)
@@ -291,7 +352,11 @@ draw_workspace :: proc(a: ^App) {
 		active_buf = model.find_buffer(workspace, workspace.panes[active].buffer)
 	}
 	if active_buf != nil {
-		enter_pane(a, pane_rect(panes_area, active, max(count, 1), workspace.split, active, golden), pane_bottom)
+		active_r := pane_rect_for_app(a, panes_area, active, max(count, 1), workspace.split, active)
+		if count > 1 {
+			draw_pane_edge(a, active_r, pane_active_border)
+		}
+		enter_pane(a, active_r, pane_bottom)
 		a.drawing_focused_pane = !popup_focus
 		draw_pane_buffer(a, active_buf)
 		if !popup_focus {
@@ -329,13 +394,25 @@ draw_workspace :: proc(a: ^App) {
 		shell.fill_rect(&a.shell, browser_dock.x - PANE_GAP, browser_dock.y, PANE_GAP, browser_dock.h, separator)
 	}
 	for i in 1 ..< count {
-		r := pane_rect(panes_area, i, count, workspace.split, active, golden)
+		r := pane_rect_for_app(a, panes_area, i, count, workspace.split, active)
 		if workspace.split == .Horizontal {
 			shell.fill_rect(&a.shell, r.x, r.y - PANE_GAP, r.w, PANE_GAP, separator)
 		} else {
 			shell.fill_rect(&a.shell, r.x - PANE_GAP, r.y, PANE_GAP, r.h, separator)
 		}
 	}
+}
+
+// 1px inset edge so inactive/active pane borders stay visible without eating the separator gap.
+@(private)
+draw_pane_edge :: proc(a: ^App, r: Rect, color: shell.Color) {
+	if r.w <= 2 || r.h <= 2 {
+		return
+	}
+	shell.fill_rect(&a.shell, r.x, r.y, r.w, 1, color)
+	shell.fill_rect(&a.shell, r.x, r.y + r.h - 1, r.w, 1, color)
+	shell.fill_rect(&a.shell, r.x, r.y, 1, r.h, color)
+	shell.fill_rect(&a.shell, r.x + r.w - 1, r.y, 1, r.h, color)
 }
 
 // The Workspace Dock: one row per open Workspace, the active one highlighted; a brighter edge

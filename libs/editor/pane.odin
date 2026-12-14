@@ -4,15 +4,20 @@ import "libs:model"
 
 // The `pane` Builtin Plugin's operations on the active Workspace's Panes.
 
-// A Workspace shows at most two Panes side by side or stacked (as in Rust).
-MAX_PANES :: 2
+// Ordinary splits stay at two Panes. Debug Layout may use three (Breakpoints | editor | Locals).
+MAX_PANES :: 3
+MAX_USER_PANES :: 2
 
 // Splits the active Pane: a new Pane showing the same Buffer is added and focused. With two
-// Panes already open nothing changes. False when no Pane was added.
+// Panes already open nothing changes (Debug Layout owns the third). False when no Pane was added.
 pane_split :: proc(e: ^Editor, orientation: model.Split_Orientation) -> bool {
 	workspace := model.active_workspace(&e.model)
 	pane := model.active_pane(workspace) if workspace != nil else nil
-	if pane == nil || len(workspace.panes) >= MAX_PANES {
+	if pane == nil || len(workspace.panes) >= MAX_USER_PANES {
+		return false
+	}
+	if e.debug.layout_active {
+		log_message(e, "debug: pane splits blocked while the Debug Layout is active")
 		return false
 	}
 	append(&workspace.panes, model.Pane{buffer = pane.buffer})

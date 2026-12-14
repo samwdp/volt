@@ -232,14 +232,7 @@ browser_surfaces :: proc(a: ^App, allocator := context.allocator) -> []webview.S
 		}
 		s.rect = browser_page_rect(
 			a,
-			pane_rect(
-				panes_area,
-				pane,
-				max(count, 1),
-				workspace.split,
-				workspace.active_pane,
-				editor.golden_ratio_panes_enabled(&a.editor),
-			),
+			pane_rect_for_app(a, panes_area, pane, max(count, 1), workspace.split, workspace.active_pane),
 		)
 		s.visible = s.rect.w > 0 && s.rect.h > 0
 		if s.visible && toast_covers_browser(a, s.rect) {

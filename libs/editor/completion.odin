@@ -489,37 +489,126 @@ lsp_kind_icon :: proc(kind: int) -> string {
 	return ICON_METHOD
 }
 
-// Theme token for kind icon color (better than Rust's flat fg — kinds stay scannable).
+// Static candidate chains so paint can `theme_color_first` without stack slice returns.
+@(private)
+LSP_KIND_TOKENS_TEXT := [?]string{"syntax.lsp.type.comment", "ui.autocomplete.foreground"}
+@(private)
+LSP_KIND_TOKENS_METHOD := [?]string{"syntax.lsp.type.method", "syntax.function.method"}
+@(private)
+LSP_KIND_TOKENS_FUNCTION := [?]string{"syntax.lsp.type.function", "syntax.lsp.type.macro", "syntax.function"}
+@(private)
+LSP_KIND_TOKENS_CONSTRUCTOR := [?]string{"syntax.lsp.type.method", "syntax.constructor"}
+@(private)
+LSP_KIND_TOKENS_FIELD := [?]string{"syntax.lsp.type.property", "syntax.field"}
+@(private)
+LSP_KIND_TOKENS_VARIABLE := [?]string{"syntax.lsp.type.variable", "syntax.lsp.type.parameter", "syntax.variable"}
+@(private)
+LSP_KIND_TOKENS_CLASS := [?]string{"syntax.lsp.type.class", "syntax.lsp.type.type", "syntax.type"}
+@(private)
+LSP_KIND_TOKENS_INTERFACE := [?]string{"syntax.lsp.type.interface", "syntax.lsp.type.type", "syntax.type"}
+@(private)
+LSP_KIND_TOKENS_MODULE := [?]string{"syntax.lsp.type.namespace", "syntax.namespace", "syntax.module"}
+@(private)
+LSP_KIND_TOKENS_PROPERTY := [?]string{"syntax.lsp.type.property", "syntax.lsp.type.decorator", "syntax.property"}
+@(private)
+LSP_KIND_TOKENS_VALUE := [?]string{"syntax.constant.numeric", "syntax.number"}
+@(private)
+LSP_KIND_TOKENS_ENUM := [?]string{"syntax.lsp.type.enum", "syntax.lsp.type.type", "syntax.type"}
+@(private)
+LSP_KIND_TOKENS_KEYWORD := [?]string{"syntax.keyword", "syntax.lsp.type.modifier.java"}
+@(private)
+LSP_KIND_TOKENS_SNIPPET := [?]string{"syntax.special", "ui.autocomplete.foreground"}
+@(private)
+LSP_KIND_TOKENS_COLOR := [?]string{"syntax.lsp.type.decorator", "syntax.special"}
+@(private)
+LSP_KIND_TOKENS_PATH := [?]string{"syntax.string"}
+@(private)
+LSP_KIND_TOKENS_REFERENCE := [?]string{"syntax.lsp.type.type", "syntax.type"}
+@(private)
+LSP_KIND_TOKENS_ENUM_MEMBER := [?]string{"syntax.lsp.type.enumMember", "syntax.constant"}
+@(private)
+LSP_KIND_TOKENS_CONSTANT := [?]string{"syntax.constant", "syntax.lsp.type.macro"}
+@(private)
+LSP_KIND_TOKENS_STRUCT := [?]string{"syntax.lsp.type.struct", "syntax.lsp.type.type", "syntax.structure"}
+@(private)
+LSP_KIND_TOKENS_EVENT := [?]string{"syntax.special"}
+@(private)
+LSP_KIND_TOKENS_OPERATOR := [?]string{"syntax.operator"}
+@(private)
+LSP_KIND_TOKENS_TYPE_PARAM := [?]string {
+	"syntax.lsp.type.typeParameter",
+	"syntax.lsp.type.parameter",
+	"syntax.lsp.type.type",
+}
+@(private)
+LSP_KIND_TOKENS_DEFAULT := [?]string{"ui.autocomplete.foreground"}
+
+// Primary theme token for an LSP CompletionItemKind (first hit in `lsp_kind_color_tokens`).
 lsp_kind_color_token :: proc(kind: int) -> string {
-	switch kind {
-	case 2, 3, 4:
-		return "syntax.function"
-	case 5, 10:
-		return "syntax.property"
-	case 6:
-		return "syntax.variable"
-	case 7, 8, 22, 25:
-		return "syntax.type"
-	case 9:
-		return "syntax.namespace"
-	case 11, 12:
-		return "syntax.constant.numeric"
-	case 13, 20:
-		return "syntax.type.enum"
-	case 14:
-		return "syntax.keyword"
-	case 15:
-		return "syntax.special"
-	case 17, 19:
-		return "syntax.string"
-	case 21:
-		return "syntax.constant"
-	case 23:
-		return "syntax.special"
-	case 24:
-		return "syntax.operator"
+	tokens := lsp_kind_color_tokens(kind)
+	return tokens[0]
+}
+
+// Secondary token for autocomplete trailing kind label (so fallback `syntax.lsp.type.*` keys paint).
+lsp_kind_trailing_token :: proc(kind: int) -> string {
+	tokens := lsp_kind_color_tokens(kind)
+	if len(tokens) > 1 {
+		return tokens[1]
 	}
-	return "ui.autocomplete.foreground"
+	return tokens[0]
+}
+
+// Theme token candidates for an LSP CompletionItemKind. Index 0 = icon; index 1 = trailing label.
+lsp_kind_color_tokens :: proc(kind: int) -> []string {
+	switch kind {
+	case 1:
+		return LSP_KIND_TOKENS_TEXT[:]
+	case 2:
+		return LSP_KIND_TOKENS_METHOD[:]
+	case 3:
+		return LSP_KIND_TOKENS_FUNCTION[:]
+	case 4:
+		return LSP_KIND_TOKENS_CONSTRUCTOR[:]
+	case 5:
+		return LSP_KIND_TOKENS_FIELD[:]
+	case 6:
+		return LSP_KIND_TOKENS_VARIABLE[:]
+	case 7:
+		return LSP_KIND_TOKENS_CLASS[:]
+	case 8:
+		return LSP_KIND_TOKENS_INTERFACE[:]
+	case 9:
+		return LSP_KIND_TOKENS_MODULE[:]
+	case 10:
+		return LSP_KIND_TOKENS_PROPERTY[:]
+	case 11, 12:
+		return LSP_KIND_TOKENS_VALUE[:]
+	case 13:
+		return LSP_KIND_TOKENS_ENUM[:]
+	case 14:
+		return LSP_KIND_TOKENS_KEYWORD[:]
+	case 15:
+		return LSP_KIND_TOKENS_SNIPPET[:]
+	case 16:
+		return LSP_KIND_TOKENS_COLOR[:]
+	case 17, 19:
+		return LSP_KIND_TOKENS_PATH[:]
+	case 18:
+		return LSP_KIND_TOKENS_REFERENCE[:]
+	case 20:
+		return LSP_KIND_TOKENS_ENUM_MEMBER[:]
+	case 21:
+		return LSP_KIND_TOKENS_CONSTANT[:]
+	case 22:
+		return LSP_KIND_TOKENS_STRUCT[:]
+	case 23:
+		return LSP_KIND_TOKENS_EVENT[:]
+	case 24:
+		return LSP_KIND_TOKENS_OPERATOR[:]
+	case 25:
+		return LSP_KIND_TOKENS_TYPE_PARAM[:]
+	}
+	return LSP_KIND_TOKENS_DEFAULT[:]
 }
 
 // Public accessors used by libs/app draw.

@@ -75,6 +75,8 @@ Launch :: struct {
 	program: string,
 	args:    []string,
 	cwd:     string,
+	// DAP `type` field (empty → "volt"). Use "coreclr" for netcoredbg/sharpdbg.
+	type:    string,
 	// Adapter-specific extra launch fields as a JSON object body without braces (may be empty).
 	extra:   string,
 }
@@ -223,6 +225,7 @@ start_with_transport :: proc(
 		session.launch = {
 			program = strings.clone(launch.program, allocator),
 			cwd     = strings.clone(launch.cwd, allocator),
+			type    = strings.clone(launch.type, allocator),
 			extra   = strings.clone(launch.extra, allocator),
 			args    = make([]string, len(launch.args), allocator),
 		}
@@ -352,6 +355,7 @@ destroy :: proc(s: ^Session) {
 free_launch :: proc(s: ^Session) {
 	delete(s.launch.program)
 	delete(s.launch.cwd)
+	delete(s.launch.type)
 	delete(s.launch.extra)
 	for arg in s.launch.args {
 		delete(arg)
@@ -508,6 +512,49 @@ expand :: proc(s: ^Session, variables_reference: int) -> bool {
 	return true
 }
 
+// Removes children of `variables_reference` from the locals list and clears its expanded flag.
+collapse :: proc(s: ^Session, variables_reference: int) -> bool {
+	if s.state != .Stopped || variables_reference <= 0 {
+		return false
+	}
+	parent_i := -1
+	parent_depth := 0
+	for v, i in s.variables {
+		if v.ref == variables_reference {
+			if !v.expanded {
+				return true
+			}
+			parent_i = i
+			parent_depth = v.depth
+			break
+		}
+	}
+	if parent_i < 0 {
+		return false
+	}
+	s.variables[parent_i].expanded = false
+	start := parent_i + 1
+	end := start
+	for end < len(s.variables) && s.variables[end].depth > parent_depth {
+		end += 1
+	}
+	if end > start {
+		for i in start ..< end {
+			delete(s.variables[i].name, s.allocator)
+			delete(s.variables[i].value, s.allocator)
+			delete(s.variables[i].type, s.allocator)
+		}
+		old := s.variables[:]
+		kept := make([dynamic]Variable, 0, len(old) - (end - start), s.allocator)
+		append(&kept, ..old[:start])
+		append(&kept, ..old[end:])
+		delete(s.variables)
+		s.variables = kept
+	}
+	s.stop_seq += 1
+	return true
+}
+
 // Asks the adapter for its thread list.
 refresh_threads :: proc(s: ^Session) {
 	request(s, "threads", `{}`)
@@ -615,7 +662,10 @@ send_breakpoints :: proc(s: ^Session, path: string) {
 @(private)
 send_launch :: proc(s: ^Session) {
 	b := strings.builder_make(context.temp_allocator)
-	strings.write_string(&b, `{"name":"volt","type":"volt","request":"launch","program":`)
+	type_name := s.launch.type if len(s.launch.type) > 0 else "volt"
+	strings.write_string(&b, `{"name":"volt","type":`)
+	jsonrpc.write_quoted(&b, type_name)
+	strings.write_string(&b, `,"request":"launch","program":`)
 	jsonrpc.write_quoted(&b, native_path(s.launch.program))
 	strings.write_string(&b, `,"cwd":`)
 	jsonrpc.write_quoted(&b, native_path(s.launch.cwd))

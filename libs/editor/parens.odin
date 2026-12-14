@@ -107,13 +107,18 @@ ensure_paren_depths :: proc(b: ^model.Buffer) {
 	}
 }
 
-// Whether a string/comment span starting at or after index `from` (spans sorted by start) covers `at`.
+// Whether a string/comment/rune span starting at or after index `from` (spans sorted by start)
+// covers `at`. Rune literals (`syntax.character`) must skip too — otherwise `kc(']')` in Odin
+// treats the bracket inside quotes as a real delimiter and breaks rainbow depths for the rest
+// of the file.
 @(private)
 in_string_or_comment :: proc(spans: []model.Highlight_Span, from, at: int) -> bool {
 	for j := from; j < len(spans) && spans[j].start <= at; j += 1 {
 		span := spans[j]
 		if at >= span.start && at < span.end &&
-		   (strings.has_prefix(span.token, "syntax.string") || strings.has_prefix(span.token, "syntax.comment")) {
+		   (strings.has_prefix(span.token, "syntax.string") ||
+			   strings.has_prefix(span.token, "syntax.comment") ||
+			   strings.has_prefix(span.token, "syntax.character")) {
 			return true
 		}
 	}

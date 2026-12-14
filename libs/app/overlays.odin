@@ -129,6 +129,23 @@ autocomplete_icon_token :: proc(entry: editor.Autocomplete_Entry) -> string {
 	return "ui.autocomplete.foreground"
 }
 
+// Icon uses the primary LSP kind token; trailing kind label uses the secondary (leftover theme keys).
+@(private)
+autocomplete_icon_color :: proc(a: ^App, entry: editor.Autocomplete_Entry, fallback: shell.Color) -> shell.Color {
+	if entry.provider == .Lsp {
+		return theme_color(a, editor.lsp_kind_color_token(entry.kind), fallback)
+	}
+	return theme_color(a, autocomplete_icon_token(entry), fallback)
+}
+
+@(private)
+autocomplete_trailing_color :: proc(a: ^App, entry: editor.Autocomplete_Entry, fallback: shell.Color) -> shell.Color {
+	if entry.provider == .Lsp {
+		return theme_color(a, editor.lsp_kind_trailing_token(entry.kind), fallback)
+	}
+	return fallback
+}
+
 @(private)
 draw_autocomplete :: proc(a: ^App, focused: ^model.Buffer) {
 	e := &a.editor
@@ -161,13 +178,13 @@ draw_autocomplete :: proc(a: ^App, focused: ^model.Buffer) {
 		icon, _ := utf8.decode_rune_in_string(entry.item_icon)
 		row := ui.List_Row {
 			icon       = icon if len(entry.item_icon) > 0 else 0,
-			icon_color = theme_color(a, autocomplete_icon_token(entry), p.foreground),
+			icon_color = autocomplete_icon_color(a, entry, p.foreground),
 			label      = entry.label,
 			detail     = entry.detail,
 		}
 		if len(entry.kind_label) > 0 {
 			row.trailing = fmt.tprintf("(%s)", entry.kind_label)
-			row.trailing_color = row.icon_color
+			row.trailing_color = autocomplete_trailing_color(a, entry, p.muted)
 			kind_cols = max(kind_cols, utf8.rune_count_in_string(row.trailing))
 		}
 		append(&items, row)
@@ -307,7 +324,12 @@ draw_hover :: proc(a: ^App, focused: ^model.Buffer) {
 	case .Diagnostics:
 		body_color = theme_color(a, "ui.diagnostic.error", p.foreground)
 	case .Signature:
-		body_color = theme_color(a, "syntax.function", p.foreground)
+		// Active parameter prefers `ui.hover.signature.active_parameter` (often bold).
+		body_color = theme_color_first(
+			a,
+			{"ui.hover.signature.active_parameter", "syntax.function"},
+			p.foreground,
+		)
 	case .Plugin:
 		body_color = theme_color(a, "syntax.special", p.foreground)
 	case .Test:
@@ -448,7 +470,10 @@ draw_buffer_panel :: proc(a: ^App, focused: ^model.Buffer) {
 	step := c.style.line_h
 	h := buffer_panel_height(a)
 	y := height - status_height(a) - h
-	ui.fill(c, {0, y, width, h}, p.background)
+	panel_bg := theme_color_first(a, {"ui.panel.background", "ui.picker.background"}, p.background)
+	header_bg := theme_color_first(a, {"ui.panel.header.background", "ui.hover.header.background"}, panel_bg)
+	ui.fill(c, {0, y, width, h}, panel_bg)
+	ui.fill(c, {0, y, width, step + OVERLAY_PAD}, header_bg)
 	ui.hline(c, 0, y, width, p.border)
 
 	row_y := y + OVERLAY_PAD

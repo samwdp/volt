@@ -10,7 +10,7 @@ json_extensions := [?]cstring{"json"}
 
 @(private)
 json_captures := [?]sdk.Capture_Mapping {
-	{"boolean", "syntax.constant.builtin"},
+	{"boolean", "syntax.boolean"},
 	{"comment", "syntax.comment"},
 	{"constant.builtin", "syntax.constant.builtin"},
 	{"number", "syntax.number"},

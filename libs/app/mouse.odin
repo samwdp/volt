@@ -324,13 +324,13 @@ mouse_drag_to :: proc(a: ^App, x, y: f32) {
 			a.mouse.dragging = false
 			return
 		}
-		r = pane_rect(
+		r = pane_rect_for_app(
+			a,
 			panes_area,
 			a.mouse.pane,
 			max(editor.pane_count(e), 1),
 			editor.pane_split_orientation(e),
 			editor.pane_active_index(e),
-			editor.golden_ratio_panes_enabled(e),
 		)
 	}
 	if b.kind == .Acp {
@@ -366,13 +366,13 @@ mouse_drag_autoscroll :: proc(a: ^App) {
 		}
 		r = popup_area
 	} else {
-		r = pane_rect(
+		r = pane_rect_for_app(
+			a,
 			panes_area,
 			a.mouse.pane,
 			max(editor.pane_count(e), 1),
 			editor.pane_split_orientation(e),
 			editor.pane_active_index(e),
-			editor.golden_ratio_panes_enabled(e),
 		)
 	}
 	if b.kind == .Acp {
@@ -506,9 +506,8 @@ pane_at :: proc(a: ^App, area: Rect, x, y: f32) -> (index: int, r: Rect, ok: boo
 	}
 	count := max(len(workspace.panes), 1)
 	active := workspace.active_pane
-	golden := editor.golden_ratio_panes_enabled(&a.editor)
 	for i in 0 ..< len(workspace.panes) {
-		pr := pane_rect(area, i, count, workspace.split, active, golden)
+		pr := pane_rect_for_app(a, area, i, count, workspace.split, active)
 		if rect_has(pr, x, y) {
 			return i, pr, true
 		}
@@ -608,13 +607,13 @@ cell_point :: proc(a: ^App, pane, row, col: int) -> (x, y: f32) {
 	_, _, _, area := layout_docks(a)
 	panes_area, _, _ := split_for_popup(a, area)
 	active := editor.pane_active_index(&a.editor)
-	r := pane_rect(
+	r := pane_rect_for_app(
+		a,
 		panes_area,
 		pane,
 		max(editor.pane_count(&a.editor), 1),
 		editor.pane_split_orientation(&a.editor),
 		active,
-		editor.golden_ratio_panes_enabled(&a.editor),
 	)
 	workspace := editor.active_workspace(&a.editor)
 	text_x := f32(0)

@@ -322,6 +322,9 @@ handle_chord :: proc(e: ^Editor, raw: input.Chord, minor: Minor_Mode) {
 	if focused := model.focused_buffer(&e.model); focused != nil && git_buffer_key(e, focused, chord) {
 		return
 	}
+	if focused := model.focused_buffer(&e.model); focused != nil && dap_buffer_key(e, focused, chord) {
+		return
+	}
 	if focused := model.focused_buffer(&e.model); focused != nil && dotnet_buffer_key(e, focused, chord) {
 		return
 	}
@@ -830,6 +833,9 @@ apply :: proc(e: ^Editor, b: ^buffer.Buffer, action: Action) {
 		// Oil: leaving Insert applies create/rename/delete (Rust Escape → apply_directory_edit_queue).
 		if was_insert {
 			oil_maybe_apply(e, b)
+			if focused := model.focused_buffer(&e.model); focused != nil {
+				dap_locals_sync_draft_from_buffer(e, focused)
+			}
 		}
 	case .Visual_Delete:
 		if terminal_blocks_edit(e) {
@@ -854,7 +860,9 @@ apply :: proc(e: ^Editor, b: ^buffer.Buffer, action: Action) {
 			markdown_table_apply(e, b, .Format)
 		}
 	case .Insert_Newline:
-		if !markdown_table_apply(e, b, .Insert_Row) {
+		if focused := model.focused_buffer(&e.model); focused != nil && dap_locals_commit_input(e, focused) {
+			settle_normal(e, b)
+		} else if !markdown_table_apply(e, b, .Insert_Row) {
 			insert_newline_indented(e, b)
 		}
 	case .Insert_Tab:
@@ -1116,6 +1124,11 @@ settle_normal :: proc(e: ^Editor, b: ^buffer.Buffer) {
 insert_edit_floor :: proc(e: ^Editor) -> int {
 	if session := focused_acp_session(e); session != nil {
 		return session.transcript_len
+	}
+	if focused := model.focused_buffer(&e.model); focused != nil {
+		if floor, ok := dap_locals_insert_floor(e, focused); ok {
+			return floor
+		}
 	}
 	return 0
 }

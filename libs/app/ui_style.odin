@@ -9,6 +9,7 @@ import "libs:ui"
 refresh_ui :: proc(a: ^App) {
 	fg := theme_color(a, "ui.foreground", shell.DEFAULT_FOREGROUND)
 	selection := theme_color(a, "ui.selection", shell.DEFAULT_PICKER_SEL)
+	picker_accent := theme_color_first(a, {"ui.picker.highlight", "ui.selection"}, selection)
 	a.ui = {
 		shell = &a.shell,
 		style = {
@@ -18,7 +19,7 @@ refresh_ui :: proc(a: ^App) {
 			caret_radius = a.settings.cursor_roundness,
 			scrim = theme_color(a, "ui.popup.scrim", shell.DEFAULT_SCRIM),
 			current_line = theme_color(a, "ui.current-line", shell.DEFAULT_CURRENT_LINE),
-			picker = palette_for(a, "ui.picker", fg, selection),
+			picker = palette_for(a, "ui.picker", fg, picker_accent),
 			autocomplete = palette_for(a, "ui.autocomplete", fg, selection),
 			hover = palette_for(a, "ui.hover", fg, selection),
 			notification = notification_palette(a, fg),
@@ -51,6 +52,9 @@ palette_for :: proc(a: ^App, family: string, fg, accent: shell.Color) -> ui.Pale
 		p.inset = surface(a, "ui.hover.header.background")
 	case "ui.autocomplete":
 		p.inset = surface(a, "ui.autocomplete.documentation.background")
+	case "ui.picker":
+		// Secondary labels prefer `ui.picker.subtle` when authored.
+		p.muted = theme_color_first(a, {"ui.picker.subtle", "ui.picker.muted"}, p.muted)
 	}
 	return p
 }

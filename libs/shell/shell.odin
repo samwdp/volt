@@ -32,6 +32,14 @@ Color :: struct {
 	r, g, b, a: u8,
 }
 
+// Theme `;bold` / `;italic` — painted with real weight faces when present (see font_for_style).
+Text_Style_Flag :: enum u8 {
+	Bold,
+	Italic,
+}
+
+Text_Style :: distinct bit_set[Text_Style_Flag; u8]
+
 DEFAULT_BACKGROUND :: Color{0x18, 0x1b, 0x22, 0xff}
 DEFAULT_FOREGROUND :: Color{0xd7, 0xdd, 0xe8, 0xff}
 DEFAULT_CURSOR :: Color{0x6e, 0xaa, 0xff, 0xff}
@@ -54,6 +62,12 @@ Shell :: struct {
 	running:   bool,
 	font:      ^ttf.Font,
 	font_path: string,
+	// Real weight/slant faces beside `font` (Regular). Missing faces fall back to Regular;
+	// italic-only may use a Regular copy with SDL italic when no Italic file exists.
+	// Never faux-bold via SetFontStyle — that breaks the monospace cell grid.
+	font_bold:         ^ttf.Font,
+	font_italic:       ^ttf.Font,
+	font_bold_italic:  ^ttf.Font,
 	// Optional color-emoji font, registered as an SDL_ttf fallback of `font`.
 	emoji_font: ^ttf.Font,
 	// Bundled icon fonts from assets/font (NFM, Font Awesome, …) chained after emoji.
@@ -164,6 +178,10 @@ set_font :: proc(
 	}
 	s.font = font
 	s.font_path = path
+	load_styled_fonts(s, path, size)
+	if s.font_bold != nil {
+		fmt.eprintfln("volt: bold face loaded beside %s", filepath.base(path))
+	}
 	height := f32(ttf.GetFontHeight(font))
 	if height <= 0 {
 		height = size
@@ -187,6 +205,64 @@ set_font :: proc(
 	return true
 }
 
+// Opens Bold / Italic / BoldItalic siblings of `regular_path`, or a Regular copy with
+// synthetic italic when no Italic file exists. Bold never uses SetFontStyle faux-bold.
+@(private)
+load_styled_fonts :: proc(s: ^Shell, regular_path: string, size: f32) {
+	s.font_bold = open_styled_face(regular_path, size, {.Bold}, false)
+	s.font_italic = open_styled_face(regular_path, size, {.Italic}, true)
+	s.font_bold_italic = open_styled_face(regular_path, size, {.Bold, .Italic}, true)
+}
+
+@(private)
+open_styled_face :: proc(regular_path: string, size: f32, style: Text_Style, allow_synthetic_italic: bool) -> ^ttf.Font {
+	if style == {} {
+		return nil
+	}
+	path := styled_font_path(regular_path, style, context.temp_allocator)
+	if path != "" && path != regular_path {
+		c_path := strings.clone_to_cstring(path, context.temp_allocator)
+		font := ttf.OpenFont(c_path, size)
+		if font != nil {
+			ttf.SetFontKerning(font, false)
+			return font
+		}
+	}
+	// No real face: italic may faux-slant a separate Regular open; bold stays Regular (no paint).
+	if allow_synthetic_italic && .Italic in style && .Bold not_in style {
+		c_path := strings.clone_to_cstring(regular_path, context.temp_allocator)
+		font := ttf.OpenFont(c_path, size)
+		if font != nil {
+			ttf.SetFontKerning(font, false)
+			ttf.SetFontStyle(font, {.ITALIC})
+			return font
+		}
+	}
+	return nil
+}
+
+// Font for theme text style; Regular when the styled face was not loaded.
+font_for_style :: proc(s: ^Shell, style: Text_Style) -> ^ttf.Font {
+	if .Bold in style && .Italic in style && s.font_bold_italic != nil {
+		return s.font_bold_italic
+	}
+	if .Bold in style && .Italic not_in style && s.font_bold != nil {
+		return s.font_bold
+	}
+	if .Italic in style && .Bold not_in style && s.font_italic != nil {
+		return s.font_italic
+	}
+	if .Bold in style && .Italic in style {
+		if s.font_bold != nil {
+			return s.font_bold
+		}
+		if s.font_italic != nil {
+			return s.font_italic
+		}
+	}
+	return s.font
+}
+
 // Ligature preference. FreeType kerning stays OFF (pair kerning vs cell grid). When enabled,
 // ASCII runs use HB-shaped RenderText_Blended (liga/calt) fitted to N*cell_w.
 apply_ligatures :: proc(s: ^Shell, enabled: bool) {
@@ -196,6 +272,15 @@ apply_ligatures :: proc(s: ^Shell, enabled: bool) {
 		return
 	}
 	ttf.SetFontKerning(s.font, false)
+	if s.font_bold != nil {
+		ttf.SetFontKerning(s.font_bold, false)
+	}
+	if s.font_italic != nil {
+		ttf.SetFontKerning(s.font_italic, false)
+	}
+	if s.font_bold_italic != nil {
+		ttf.SetFontKerning(s.font_bold_italic, false)
+	}
 	if changed {
 		atlas_invalidate(s)
 	}
@@ -674,7 +759,7 @@ line_needs_control_expand :: proc(line: string) -> bool {
 // Tabs/controls are expanded first (same rule as buffer paint) so overlays cannot tofu.
 // Icon/PUA runes are painted per cell (sized + centered); other glyphs use the atlas at
 // one codepoint per cell_w so syntax runs and the block caret share the same grid.
-draw_text :: proc(s: ^Shell, x, y: f32, line: string, color := DEFAULT_FOREGROUND) {
+draw_text :: proc(s: ^Shell, x, y: f32, line: string, color := DEFAULT_FOREGROUND, style := Text_Style{}) {
 	if len(line) == 0 {
 		return
 	}
@@ -684,10 +769,10 @@ draw_text :: proc(s: ^Shell, x, y: f32, line: string, color := DEFAULT_FOREGROUN
 	}
 	if s.font != nil {
 		if line_needs_icon_glyphs(drawn) {
-			draw_text_mixed(s, x, y, drawn, color)
+			draw_text_mixed(s, x, y, drawn, color, style)
 			return
 		}
-		draw_text_ttf(s, x, y, drawn, color)
+		draw_text_ttf(s, x, y, drawn, color, style)
 		return
 	}
 	c_line := strings.clone_to_cstring(drawn)
@@ -709,16 +794,16 @@ line_needs_icon_glyphs :: proc(line: string) -> bool {
 // Mixes atlas runs with cell-fitted icon glyphs so statusline / oil / autocomplete icons
 // stay one cell wide and vertically centered (Rust `rasterize_icon_glyph_for_cell`).
 @(private)
-draw_text_mixed :: proc(s: ^Shell, x, y: f32, line: string, color: Color) {
+draw_text_mixed :: proc(s: ^Shell, x, y: f32, line: string, color: Color, style := Text_Style{}) {
 	cw := cell_size(s)
 	run := strings.builder_make(context.temp_allocator)
 	run_x := x
 	col := 0
-	flush :: proc(s: ^Shell, b: ^strings.Builder, run_x, y: f32, color: Color) {
+	flush :: proc(s: ^Shell, b: ^strings.Builder, run_x, y: f32, color: Color, style: Text_Style) {
 		if strings.builder_len(b^) == 0 {
 			return
 		}
-		draw_text_ttf(s, run_x, y, strings.to_string(b^), color)
+		draw_text_ttf(s, run_x, y, strings.to_string(b^), color, style)
 		strings.builder_reset(b)
 	}
 	i := 0
@@ -728,7 +813,7 @@ draw_text_mixed :: proc(s: ^Shell, x, y: f32, line: string, color: Color) {
 			size = 1
 		}
 		if prefers_icon_glyph(r) {
-			flush(s, &run, run_x, y, color)
+			flush(s, &run, run_x, y, color, style)
 			draw_cell_glyph(s, x + f32(col) * cw, y, r, color)
 			col += 1
 			run_x = x + f32(col) * cw
@@ -739,7 +824,7 @@ draw_text_mixed :: proc(s: ^Shell, x, y: f32, line: string, color: Color) {
 		col += 1
 		i += size
 	}
-	flush(s, &run, run_x, y, color)
+	flush(s, &run, run_x, y, color, style)
 }
 
 // Renders `line` with an explicit TTF font (icon/emoji fallbacks). Uncached; cell-sized draws.
@@ -868,6 +953,18 @@ clear_font :: proc(s: ^Shell) {
 	}
 	delete(s.icon_fonts)
 	s.icon_fonts = {}
+	if s.font_bold != nil {
+		ttf.CloseFont(s.font_bold)
+		s.font_bold = nil
+	}
+	if s.font_italic != nil {
+		ttf.CloseFont(s.font_italic)
+		s.font_italic = nil
+	}
+	if s.font_bold_italic != nil {
+		ttf.CloseFont(s.font_bold_italic)
+		s.font_bold_italic = nil
+	}
 	if s.font != nil {
 		ttf.CloseFont(s.font)
 		s.font = nil
